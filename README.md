@@ -1,8 +1,16 @@
 # iglo-music
 
-Plays the music library of [Iglo-OS](https://github.com/NickBevers/iglo-os) on
-the TV, from a Raspberry Pi, without Jellyfin or Kodi. See
+Plays the music library of [Iglo-OS](https://github.com/NickBevers/iglo-os)
+without Jellyfin or Kodi. At home a Raspberry Pi plays it to the TV or a
+soundbar. The Android app is becoming an offline player. It will play songs
+it downloaded from the library, and it can control the Pi too. See
 [docs/plan.md](docs/plan.md).
+
+| Part | Where | State |
+| --- | --- | --- |
+| The library service | `cmd/iglo-music-library` | done |
+| The Pi player and its phone page | `cmd/iglo-music-player`, [deploy/](deploy/README.md) | done |
+| Iglo Music for Android | [android/](android/README.md) | a WebView remote today; the offline player is next |
 
 ## The library service
 

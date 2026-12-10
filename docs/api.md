@@ -20,6 +20,7 @@ restart and a new scan.
 | `GET /api/albums` | all albums, by artist and name |
 | `GET /api/albums/{id}` | an album with its tracks, in disc and track order |
 | `GET /api/albums/{id}/cover` | a JPEG of at most 600 by 600, or 404 |
+| `GET /api/albums/{id}/cover?size=320` | the same cover, smaller; see below |
 | `GET /api/genres` | all genres |
 | `GET /api/genres/{id}` | a genre with its albums |
 | `GET /api/genres/{id}/tracks` | all tracks of a genre, to play |
@@ -30,6 +31,18 @@ restart and a new scan.
 
 Tracks without tags still show: the title is the file name, the artist
 "Unknown artist" and the album "Singles".
+
+## Cover sizes
+
+`size` is the longest side in pixels that the client wants. The cover comes
+in three sizes: 160, 320 and 600. The service picks the smallest that is at
+least `size`, so `size=200` gives 320 and `size=1` gives 160. Above 600 it
+gives 600, the largest there is. A cover smaller than the size stays as it
+is; it is never scaled up. Without `size` the answer is the 600 cover, as
+before. A `size` that is not a whole number from 1 is a 400.
+
+The service keeps each size it made, so a few sizes keep the cache small and
+let browsers and the player share it.
 
 ## Tempo
 

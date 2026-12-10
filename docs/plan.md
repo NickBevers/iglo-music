@@ -12,9 +12,9 @@ Iglo-OS, Music container                    Raspberry Pi 4, LibreELEC
 │ iglo-music (worker)         │             │ iglo-music-player            │
 │   downloads into audio/     │             │   queue, shuffle, repeat     │
 │                             │   HTTP      │   PCM to ALSA, HDMI          │
-│ iglo-music-library          │◀────────────│   own UI on DRM/KMS          │
-│   index of audio/           │             │   TV remote (CEC), controller│
-│   playlists/*.m3u8          │             │   phone page                 │
+│ iglo-music-library          │◀────────────│   control API, phone page    │
+│   index of audio/           │             │   screen: iglo-home          │
+│   playlists/*.m3u8          │             │                              │
 │   PCM streams, covers       │             └──────────────────────────────┘
 └─────────────────────────────┘                        ▲
                                                        │ HTTP

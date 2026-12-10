@@ -68,6 +68,11 @@ input,select {
   background: var(--bg);
 }
 
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 input[type=range] {
   padding: 0;
   accent-color: var(--accent);

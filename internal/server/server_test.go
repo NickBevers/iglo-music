@@ -141,6 +141,86 @@ func TestBrowse(t *testing.T) {
 	}
 }
 
+// TestCoverSizes asks for covers with and without a size, with a fake
+// scaler that says what it was asked.
+func TestCoverSizes(t *testing.T) {
+	withCover := map[string]library.Meta{
+		"a/1.m4a": {Title: "One", Artist: "A", Album: "Pictures", Audio: true, Cover: true},
+	}
+	s := &Server{}
+	f := newFixture(t, withCover, s)
+	type call struct {
+		src  string
+		size int
+	}
+	var calls []call
+	s.Covers.Scale = func(_ context.Context, src string, size int) ([]byte, error) {
+		calls = append(calls, call{filepath.Base(src), size})
+		return fmt.Appendf([]byte{0xff, 0xd8}, "%d", size), nil
+	}
+	var albums []api.Album
+	f.call(t, "GET", "/api/albums", nil, &albums)
+	if len(albums) != 1 || albums[0].Cover == "" {
+		t.Fatalf("albums %+v", albums)
+	}
+	cover := f.srv.URL + "/api/albums/" + albums[0].ID + "/cover"
+	get := func(query string) (int, string) {
+		t.Helper()
+		resp, err := http.Get(cover + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
+
+	// No size is the full cover, made from the song, as before.
+	if code, body := get(""); code != 200 || body != "\xff\xd8600" {
+		t.Fatalf("no size: %d %q", code, body)
+	}
+	if len(calls) != 1 || calls[0].src != "1.m4a" || calls[0].size != 600 {
+		t.Fatalf("no size made %+v", calls)
+	}
+	calls = nil
+
+	// A size goes up to the next of 160, 320 and 600, made from the full
+	// cover, and is kept: 200 and 320 make one file.
+	for _, c := range []struct {
+		query string
+		want  int
+	}{{"?size=200", 320}, {"?size=320", 320}, {"?size=1", 160}, {"?size=600", 600}, {"?size=4000", 600}} {
+		if code, body := get(c.query); code != 200 || body != fmt.Sprintf("\xff\xd8%d", c.want) {
+			t.Errorf("%s: %d %q", c.query, code, body)
+		}
+	}
+	info, err := os.Stat(filepath.Join(f.root, "a", "1.m4a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := fmt.Sprintf("%s-%d.jpg", albums[0].Cover, info.ModTime().Unix())
+	if want := []call{{full, 320}, {full, 160}}; !slices.Equal(calls, want) {
+		t.Fatalf("sizes made %+v, want %+v", calls, want)
+	}
+	files, _ := filepath.Glob(filepath.Join(s.Covers.Dir, "*.jpg"))
+	if len(files) != 3 {
+		t.Fatalf("cover files %v", files)
+	}
+	calls = nil
+
+	for _, bad := range []string{"?size=", "?size=0", "?size=-5", "?size=big", "?size=1.5", "?size=99999999999999999999"} {
+		if code, _ := get(bad); code != 400 {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
+	if code, _ := get("?size=320"); code != 200 || len(calls) != 0 {
+		t.Fatalf("cached: %d %+v", code, calls)
+	}
+	if code := f.call(t, "GET", "/api/albums/x/cover?size=320", nil, nil); code != 404 {
+		t.Fatalf("no album: %d", code)
+	}
+}
+
 func TestPlaylists(t *testing.T) {
 	f := newFixture(t, meta, &Server{})
 	var tracks []api.Track
@@ -340,6 +420,15 @@ func TestRealFiles(t *testing.T) {
 	out, _ := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width", "-of", "csv=p=0", filepath.Join(share, "covers", mustOne(t, filepath.Join(share, "covers", "*.jpg")))).Output()
 	if strings.TrimSpace(string(out)) != "600" {
 		t.Fatalf("cover width %q", out)
+	}
+	resp, _ = http.Get(srv.URL + "/api/albums/" + albums[0].ID + "/cover?size=300")
+	img, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	thumb := filepath.Join(t.TempDir(), "thumb.jpg")
+	os.WriteFile(thumb, img, 0o644)
+	out, _ = exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", thumb).Output()
+	if resp.StatusCode != 200 || strings.TrimSpace(string(out)) != "320,320" {
+		t.Fatalf("small cover: %d, %q", resp.StatusCode, out)
 	}
 
 	resp, _ = http.Get(srv.URL + "/api/tracks/" + sine.ID + "/file")

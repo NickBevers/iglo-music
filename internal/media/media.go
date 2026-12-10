@@ -7,12 +7,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,19 +65,42 @@ func (l *limited) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Covers makes and keeps the covers, at most CoverSize pixels a side.
+// Covers makes and keeps the covers, at most CoverSize pixels a side, and
+// smaller copies of them in the sizes of CoverSizes.
 type Covers struct {
 	Dir string
-	mu  sync.Mutex // one FFmpeg for covers at a time
+	// Scale makes a JPEG of the picture in src, at most size pixels a side.
+	// It is ScaleJPEG; tests replace it.
+	Scale func(ctx context.Context, src string, size int) ([]byte, error)
+	mu    sync.Mutex // one FFmpeg for covers at a time
 }
 
 // CoverSize fits the TV and the phone.
 const CoverSize = 600
 
-// Cover is the path of the cover of track, made from the picture in its file
-// the first time. It is named after the track and its file's time, so a
-// changed file gets a new cover.
-func (c *Covers) Cover(ctx context.Context, lib *library.Library, t api.Track) (string, error) {
+// CoverSizes are the sizes a cover comes in, smallest first. They are few,
+// so the folder of covers holds at most this many files for each album.
+var CoverSizes = []int{160, 320, CoverSize}
+
+// CoverBucket is the smallest of CoverSizes that is at least size. A size
+// above CoverSize gets CoverSize.
+func CoverBucket(size int) int {
+	for _, b := range CoverSizes {
+		if size <= b {
+			return b
+		}
+	}
+	return CoverSize
+}
+
+// Cover is the path of the cover of track at size, which is one of
+// CoverSizes. The full cover is made from the picture in the file the first
+// time, and a smaller one from the full cover. They are named after the track
+// and its file's time, so a changed file gets new covers.
+func (c *Covers) Cover(ctx context.Context, lib *library.Library, t api.Track, size int) (string, error) {
+	if !slices.Contains(CoverSizes, size) {
+		return "", fmt.Errorf("no cover size %d", size)
+	}
 	file, err := lib.File(t)
 	if err != nil {
 		return "", err
@@ -84,31 +109,56 @@ func (c *Covers) Cover(ctx context.Context, lib *library.Library, t api.Track) (
 	if err != nil {
 		return "", err
 	}
-	out := filepath.Join(c.Dir, fmt.Sprintf("%s-%d.jpg", t.ID, info.ModTime().Unix()))
+	name := fmt.Sprintf("%s-%d", t.ID, info.ModTime().Unix())
+	full := filepath.Join(c.Dir, name+".jpg")
+	if err := c.make(ctx, file, full, CoverSize); err != nil || size == CoverSize {
+		return full, err
+	}
+	out := filepath.Join(c.Dir, fmt.Sprintf("%s-%d.jpg", name, size))
+	return out, c.make(ctx, full, out, size)
+}
+
+// make writes out from the picture in src at size, unless out is there.
+func (c *Covers) make(ctx context.Context, src, out string, size int) error {
 	if _, err := os.Stat(out); err == nil {
-		return out, nil
+		return nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, err := os.Stat(out); err == nil {
-		return out, nil
+		return nil
 	}
 	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
-		return "", err
+		return err
 	}
+	scale := c.Scale
+	if scale == nil {
+		scale = ScaleJPEG
+	}
+	img, err := scale(ctx, src, size)
+	if err != nil {
+		return err
+	}
+	return library.WriteFileAtomic(out, img, 0o600)
+}
+
+// ScaleJPEG makes a JPEG of the first picture in src, at most size pixels a
+// side. A smaller picture keeps its size.
+func ScaleJPEG(ctx context.Context, src string, size int) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	tmp := filepath.Join(c.Dir, "."+filepath.Base(out))
-	defer os.Remove(tmp)
-	scale := fmt.Sprintf("scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease", CoverSize, CoverSize)
-	var errOut bytes.Buffer
-	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", file,
-		"-map", "0:v:0", "-an", "-frames:v", "1", "-vf", scale, "-q:v", "3", "-f", "image2", "-c:v", "mjpeg", tmp)
-	cmd.Stderr = &limited{w: &errOut, n: 4096}
+	scale := fmt.Sprintf("scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease", size, size)
+	var out, errOut bytes.Buffer
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-i", src,
+		"-map", "0:v:0", "-an", "-frames:v", "1", "-vf", scale, "-q:v", "3", "-f", "image2", "-c:v", "mjpeg", "pipe:1")
+	cmd.Stdout, cmd.Stderr = &out, &limited{w: &errOut, n: 4096}
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("ffmpeg: %w: %s", err, strings.TrimSpace(errOut.String()))
+		return nil, fmt.Errorf("ffmpeg: %w: %s", err, strings.TrimSpace(errOut.String()))
 	}
-	return out, os.Rename(tmp, out)
+	if out.Len() == 0 {
+		return nil, errors.New("ffmpeg made no picture")
+	}
+	return out.Bytes(), nil
 }
 
 // Tempo measures the beats per minute of a song of duration seconds. It

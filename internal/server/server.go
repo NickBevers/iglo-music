@@ -240,6 +240,15 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cover(w http.ResponseWriter, r *http.Request) {
+	size := media.CoverSize
+	if q := r.URL.Query(); q.Has("size") {
+		n, err := strconv.Atoi(q.Get("size"))
+		if err != nil || n < 1 {
+			fail(w, http.StatusBadRequest, "size is a number of pixels, from 1")
+			return
+		}
+		size = media.CoverBucket(n)
+	}
 	x := s.Library.Index()
 	album, ok := x.Album(r.PathValue("id"))
 	if !ok || album.Cover == "" {
@@ -247,7 +256,7 @@ func (s *Server) cover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, _ := x.Track(album.Cover)
-	path, err := s.Covers.Cover(r.Context(), s.Library, t)
+	path, err := s.Covers.Cover(r.Context(), s.Library, t, size)
 	if err != nil {
 		log.Printf("cover of %s: %v", t.Path, err)
 		fail(w, http.StatusNotFound, "no cover")

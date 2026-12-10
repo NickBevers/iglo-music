@@ -241,6 +241,24 @@ func TestProxyPreservesPathsAndUsesOnlyLibraryToken(t *testing.T) {
 	}
 }
 
+// TestProxyPassesCoverSize asks for a small cover through the proxy, as the
+// phone does, and checks the size reaches the library and the JPEG comes back.
+func TestProxyPassesCoverSize(t *testing.T) {
+	var got string
+	s := newServer(t, Options{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		got = r.Method + " " + r.URL.RequestURI()
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"image/jpeg"}}, Body: io.NopCloser(strings.NewReader("\xff\xd8jpeg"))}, nil
+	})})
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/library/api/albums/abc/cover?size=320", nil))
+	if got != "GET /api/albums/abc/cover?size=320" {
+		t.Fatalf("upstream got %q", got)
+	}
+	if w.Code != 200 || w.Body.String() != "\xff\xd8jpeg" || w.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("answer: %d %q %v", w.Code, w.Body, w.Header())
+	}
+}
+
 func TestProxyWithoutLibraryTokenAndSafeFailures(t *testing.T) {
 	for _, mode := range []string{"ok", "error", "redirect", "not-modified"} {
 		s := newServer(t, Options{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {

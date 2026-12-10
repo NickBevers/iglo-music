@@ -24,11 +24,21 @@ restart and a new scan.
 | `GET /api/genres/{id}` | a genre with its albums |
 | `GET /api/genres/{id}/tracks` | all tracks of a genre, to play |
 | `GET /api/tracks` | all tracks in library order, or `?ids=a,b,c` in that order |
+| `GET /api/tracks?bpm=120-130&genre=ID` | the tracks in a tempo range, also at half or double tempo; `bpm=128` is 127 to 129; `genre` is optional |
 | `GET /api/tracks/{id}` | one track |
 | `GET /api/search?q=` | up to 50 artists, albums and tracks that hold every word |
 
 Tracks without tags still show: the title is the file name, the artist
 "Unknown artist" and the album "Singles".
+
+## Tempo
+
+A track's `bpm` comes from its BPM tag, or is measured once by the scan from
+one minute in the middle of the song, and kept in the cache. A song without a
+clear beat has none. Any detector can count a song at half or double its
+tempo, so a BPM list takes those too: 64 BPM is in a list of 120 to 130.
+
+Save a BPM list as a playlist by making one and sending its track IDs.
 
 ## Playing
 

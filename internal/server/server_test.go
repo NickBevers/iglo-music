@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,7 +41,7 @@ func newFixture(t *testing.T, meta map[string]library.Meta, s *Server) *fixture 
 		rel, _ := filepath.Rel(root, path)
 		return meta[filepath.ToSlash(rel)], nil
 	}
-	lib := library.New(root, "", probe, t.Logf)
+	lib := library.New(root, "", probe, nil, t.Logf)
 	if err := lib.Scan(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -77,9 +78,9 @@ func (f *fixture) call(t *testing.T, method, path string, body any, out any) int
 }
 
 var meta = map[string]library.Meta{
-	"beatles/1.m4a": {Title: "One", Artist: "The Beatles", Album: "Abbey Road", Number: 1, Genres: []string{"Rock"}, Duration: 60, Audio: true},
+	"beatles/1.m4a": {Title: "One", Artist: "The Beatles", Album: "Abbey Road", Number: 1, Genres: []string{"Rock"}, Duration: 60, Audio: true, BPM: 100, Analyzed: true},
 	"beatles/2.m4a": {Title: "Two", Artist: "The Beatles", Album: "Abbey Road", Number: 2, Genres: []string{"Rock"}, Duration: 90, Audio: true},
-	"adele.opus":    {Title: "Blue", Artist: "Adele", Album: "21", Genres: []string{"Pop"}, Duration: 200, Audio: true},
+	"adele.opus":    {Title: "Blue", Artist: "Adele", Album: "21", Genres: []string{"Pop"}, Duration: 200, Audio: true, BPM: 121, Analyzed: true},
 }
 
 func TestBrowse(t *testing.T) {
@@ -114,6 +115,19 @@ func TestBrowse(t *testing.T) {
 	f.call(t, "GET", "/api/tracks?ids="+album.TrackList[1].ID+",nope,"+album.TrackList[0].ID, nil, &some)
 	if len(some) != 2 || some[0].Title != "Two" {
 		t.Fatalf("tracks by id %+v", some)
+	}
+	var slow []api.Track
+	if code := f.call(t, "GET", "/api/tracks?bpm=118-122", nil, &slow); code != 200 || len(slow) != 1 || slow[0].Title != "Blue" {
+		t.Fatalf("bpm list %d %+v", code, slow)
+	}
+	// 50 BPM finds One at 100, its double; Blue is not rock.
+	if code := f.call(t, "GET", "/api/tracks?bpm=50&genre="+genres[1].ID, nil, &slow); code != 200 || len(slow) != 1 || slow[0].Title != "One" {
+		t.Fatalf("bpm list in rock %d %+v", code, slow)
+	}
+	for _, bad := range []string{"fast", "130-120", "0-10", "100-500"} {
+		if code := f.call(t, "GET", "/api/tracks?bpm="+bad, nil, nil); code != 400 {
+			t.Errorf("bpm=%s: %d", bad, code)
+		}
 	}
 	var found api.SearchResult
 	f.call(t, "GET", "/api/search?q=road+two", nil, &found)
@@ -261,7 +275,10 @@ func TestRealFiles(t *testing.T) {
 		"-metadata", "title=Low", "-metadata", "artist=Lab", "-metadata", "album=Tones", "-metadata", "track=2",
 		filepath.Join(root, "low.opus"))
 
-	lib := library.New(root, filepath.Join(share, "cache.json"), library.FFprobe, t.Logf)
+	// Ten seconds of a kick drum at 120 BPM: a short low thump every half second.
+	run(t, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "aevalsrc=0.8*sin(2*PI*60*t)*exp(-mod(t\\,0.5)*25):s=44100:d=20",
+		"-c:a", "aac", "-metadata", "title=Kick", "-metadata", "artist=Lab", "-metadata", "album=Beats", filepath.Join(root, "kick.m4a"))
+	lib := library.New(root, filepath.Join(share, "cache.json"), library.FFprobe, media.Tempo, t.Logf)
 	if err := lib.Scan(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -269,8 +286,14 @@ func TestRealFiles(t *testing.T) {
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 
+	var beats []api.Track
+	getJSON(t, srv.URL+"/api/tracks?bpm=119-121", &beats)
+	if len(beats) != 1 || beats[0].Title != "Kick" {
+		t.Fatalf("kick at 120 BPM: %+v", beats)
+	}
 	var albums []api.Album
-	getJSON(t, srv.URL+"/api/albums", &albums)
+	getJSON(t, srv.URL+"/api/albums?", &albums)
+	albums = slices.DeleteFunc(albums, func(a api.Album) bool { return a.Name == "Beats" })
 	if len(albums) != 1 || albums[0].Tracks != 2 || albums[0].Cover == "" || len(albums[0].Genres) != 2 {
 		t.Fatalf("albums %+v", albums)
 	}

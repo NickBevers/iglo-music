@@ -120,10 +120,21 @@ func (s *Server) genre(w http.ResponseWriter, r *http.Request) {
 	fail(w, http.StatusNotFound, "no genre with that ID")
 }
 
-// tracks are all tracks, or the ones of ?ids=a,b,c in that order.
+// tracks are all tracks, or the ones of ?ids=a,b,c in that order, or the
+// ones of ?bpm=LO-HI, optionally in ?genre=ID.
 func (s *Server) tracks(w http.ResponseWriter, r *http.Request) {
 	x := s.Library.Index()
-	ids := r.URL.Query().Get("ids")
+	q := r.URL.Query()
+	if bpm := q.Get("bpm"); bpm != "" {
+		lo, hi, ok := bpmRange(bpm)
+		if !ok {
+			fail(w, http.StatusBadRequest, "bpm is a range like 120-130")
+			return
+		}
+		send(w, x.Tempo(lo, hi, q.Get("genre")))
+		return
+	}
+	ids := q.Get("ids")
 	if ids == "" {
 		send(w, x.Tracks())
 		return
@@ -135,6 +146,24 @@ func (s *Server) tracks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	send(w, out)
+}
+
+// bpmRange reads "120-130", or "128" for 127 to 129.
+func bpmRange(s string) (lo, hi float64, ok bool) {
+	a, b, isRange := strings.Cut(s, "-")
+	lo, err := strconv.ParseFloat(a, 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	hi = lo
+	if isRange {
+		if hi, err = strconv.ParseFloat(b, 64); err != nil {
+			return 0, 0, false
+		}
+	} else {
+		lo, hi = lo-1, hi+1
+	}
+	return lo, hi, lo > 0 && hi >= lo && hi <= 400
 }
 
 func (s *Server) track(w http.ResponseWriter, r *http.Request) {

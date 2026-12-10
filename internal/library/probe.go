@@ -25,10 +25,18 @@ type Meta struct {
 	Cover       bool
 	// Audio says the file has an audio stream. A file without one is no song.
 	Audio bool
+	// BPM is the tempo from the tags, or measured by an Analyzer.
+	BPM float64
+	// Analyzed says the tempo was read or measured, also when it came out 0.
+	Analyzed bool
 }
 
 // Prober reads the tags of a file. Tests replace FFprobe.
 type Prober func(ctx context.Context, path string) (Meta, error)
+
+// Analyzer measures the tempo of a song of duration seconds. The service uses
+// media.Tempo.
+type Analyzer func(ctx context.Context, path string, duration float64) (float64, error)
 
 // probeOutput is the part of the JSON of ffprobe that we read.
 type probeOutput struct {
@@ -95,6 +103,9 @@ func parseProbe(data []byte) (Meta, error) {
 	m.Year = leadingInt(first(tags["date"], tags["year"], tags["originaldate"]))
 	if m.Year < 1000 || m.Year > 9999 {
 		m.Year = 0
+	}
+	if bpm, err := strconv.ParseFloat(strings.TrimSpace(first(tags["tbpm"], tags["bpm"])), 64); err == nil && bpm > 0 && bpm < 400 {
+		m.BPM, m.Analyzed = bpm, true
 	}
 	return m, nil
 }

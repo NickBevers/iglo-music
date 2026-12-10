@@ -35,6 +35,11 @@ func TestParseProbeReadsFormatAndStreamTags(t *testing.T) {
 	if m.Title != "Quiet" || m.AlbumArtist != "Various" || m.Number != 7 || m.Disc != 2 || m.Cover || !slices.Equal(m.Genres, []string{"Jazz"}) {
 		t.Fatalf("opus: %+v", m)
 	}
+	// A BPM tag, as DJ software writes it.
+	m, _ = parseProbe([]byte(`{"format":{"tags":{"TBPM":"128.00"}},"streams":[{"codec_type":"audio"}]}`))
+	if m.BPM != 128 || !m.Analyzed {
+		t.Fatalf("bpm tag: %+v", m)
+	}
 	// A picture alone is no song.
 	m, _ = parseProbe([]byte(`{"format":{},"streams":[{"codec_type":"video"}]}`))
 	if m.Audio {
@@ -170,7 +175,7 @@ func TestScanUsesTheCacheAndSkipsHiddenFiles(t *testing.T) {
 	write(t, filepath.Join(root, ".hidden", "x.m4a"))
 	cache := filepath.Join(data, "library.json")
 
-	lib := New(root, cache, probe.probe, t.Logf)
+	lib := New(root, cache, probe.probe, nil, t.Logf)
 	if err := lib.Scan(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +188,7 @@ func TestScanUsesTheCacheAndSkipsHiddenFiles(t *testing.T) {
 
 	// A restart answers from the cache before any scan, and a scan probes
 	// nothing that didn't change.
-	again := New(root, cache, probe.probe, t.Logf)
+	again := New(root, cache, probe.probe, nil, t.Logf)
 	if s := again.Status(); s.Tracks != 2 {
 		t.Fatalf("from cache: %+v", s)
 	}
@@ -217,7 +222,7 @@ func TestScanWithoutTheFolderKeepsTheIndex(t *testing.T) {
 	root := t.TempDir()
 	probe := &fakeProbe{meta: map[string]Meta{"b1.m4a": sampleTracks()[1]}}
 	write(t, filepath.Join(root, "b1.m4a"))
-	lib := New(root, "", probe.probe, t.Logf)
+	lib := New(root, "", probe.probe, nil, t.Logf)
 	if err := lib.Scan(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +237,7 @@ func TestScanWithoutTheFolderKeepsTheIndex(t *testing.T) {
 }
 
 func TestFileStaysInsideTheLibrary(t *testing.T) {
-	lib := New("/music", "", nil, nil)
+	lib := New("/music", "", nil, nil, nil)
 	for _, path := range []string{"../etc/passwd", "/etc/passwd", "a/../../b"} {
 		if _, err := lib.File(TrackFor(path, Meta{})); err == nil {
 			t.Errorf("%s was allowed", path)
@@ -240,5 +245,60 @@ func TestFileStaysInsideTheLibrary(t *testing.T) {
 	}
 	if got, err := lib.File(TrackFor("a/b.m4a", Meta{})); err != nil || got != "/music/a/b.m4a" {
 		t.Fatalf("%s %v", got, err)
+	}
+}
+
+func TestTempoIsMeasuredOnce(t *testing.T) {
+	root, data := t.TempDir(), t.TempDir()
+	cache := filepath.Join(data, "library.json")
+	tagged := Meta{Title: "Tagged", Audio: true, Duration: 100}
+	probe := &fakeProbe{meta: map[string]Meta{"a.m4a": {Title: "A", Audio: true, Duration: 100}, "b.m4a": {Title: "B", Audio: true, Duration: 100}}}
+	write(t, filepath.Join(root, "a.m4a"))
+	write(t, filepath.Join(root, "b.m4a"))
+
+	// A library from before tempos: scanned without an analyzer.
+	if err := New(root, cache, probe.probe, nil, t.Logf).Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var analyzed atomic.Int32
+	analyze := func(_ context.Context, path string, duration float64) (float64, error) {
+		analyzed.Add(1)
+		if filepath.Base(path) == "b.m4a" {
+			return 0, errors.New("no audio")
+		}
+		return 128, nil
+	}
+	lib := New(root, cache, probe.probe, analyze, t.Logf)
+	if err := lib.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// Both are measured without being probed again; b failed and stays 0.
+	if analyzed.Load() != 2 || probe.calls.Load() != 2 {
+		t.Fatalf("%d analyzed, %d probed", analyzed.Load(), probe.calls.Load())
+	}
+	if a, _ := lib.Index().TrackAt("a.m4a"); a.BPM != 128 {
+		t.Fatalf("a: %+v", a)
+	}
+	// Nothing is measured twice, also not the one that failed.
+	if err := New(root, cache, probe.probe, analyze, t.Logf).Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if analyzed.Load() != 2 {
+		t.Fatalf("measured again: %d", analyzed.Load())
+	}
+	// A BPM tag wins and needs no measuring.
+	tagged.BPM, tagged.Analyzed = 92, true
+	probe.meta["c.m4a"] = tagged
+	write(t, filepath.Join(root, "c.m4a"))
+	lib.Scan(context.Background())
+	if c, _ := lib.Index().TrackAt("c.m4a"); c.BPM != 92 || analyzed.Load() != 2 {
+		t.Fatalf("tagged: %+v, %d analyzed", c, analyzed.Load())
+	}
+	// A BPM list takes half and double tempos, within a genre too.
+	if got := lib.Index().Tempo(60, 66, ""); len(got) != 1 || got[0].Title != "A" {
+		t.Fatalf("64 BPM list: %+v", got)
+	}
+	if got := lib.Index().Tempo(60, 66, "nope"); len(got) != 0 {
+		t.Fatalf("unknown genre: %+v", got)
 	}
 }

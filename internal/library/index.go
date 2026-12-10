@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/NickBevers/iglo-music/internal/api"
+	"github.com/NickBevers/iglo-music/internal/tempo"
 )
 
 // Index is the library at one moment. It never changes after Build: a scan
@@ -47,7 +48,7 @@ func TrackFor(path string, m Meta) api.Track {
 		ID: id("track", path), Path: path,
 		Title: m.Title, Artist: m.Artist, AlbumArtist: m.AlbumArtist, Album: m.Album,
 		Genres: m.Genres, Number: m.Number, Disc: m.Disc, Year: m.Year,
-		Duration: m.Duration, Cover: m.Cover,
+		Duration: m.Duration, Cover: m.Cover, BPM: m.BPM,
 	}
 	if t.Title == "" {
 		t.Title = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
@@ -263,6 +264,27 @@ func (x *Index) albumList(ids []string) []api.Album {
 	out := make([]api.Album, 0, len(ids))
 	for _, id := range ids {
 		out = append(out, x.albums[id].item)
+	}
+	return out
+}
+
+// Tempo are the tracks from lo to hi BPM, also at half or double their
+// tempo, in a genre when genre isn't empty. A detector can count a song at
+// either speed, and so can a listener.
+func (x *Index) Tempo(lo, hi float64, genre string) []api.Track {
+	ids := x.order
+	if genre != "" {
+		g, ok := x.genres[genre]
+		if !ok {
+			return []api.Track{}
+		}
+		ids = g.tracks
+	}
+	out := []api.Track{}
+	for _, id := range ids {
+		if t := x.tracks[id]; tempo.Matches(t.BPM, lo, hi) {
+			out = append(out, t)
+		}
 	}
 	return out
 }

@@ -1,6 +1,7 @@
 import { el, button, ids } from '../../lib/dom.mjs';
 import { ask, confirmAction } from '../dialog/dialog.mjs';
 import { library, request } from '../../lib/api.mjs';
+import { icon } from '../../lib/icons.mjs';
 
 const path = name => `/library/api/playlists/${encodeURIComponent(name)}`;
 
@@ -53,9 +54,9 @@ export function playlists({ run, showTracks, browse, notify, openPlaylist, renam
           buttons[Math.min(index, buttons.length - 1)]?.focus();
         }
         return [
-          button('Up', () => run(() => edit(list => { [list[index - 1], list[index]] = [list[index], list[index - 1]]; })), { class: 'small-button', disabled: index === 0, 'aria-label': `Move ${track.title} up` }),
-          button('Down', () => run(() => edit(list => { [list[index], list[index + 1]] = [list[index + 1], list[index]]; })), { class: 'small-button', disabled: index === tracks.length - 1, 'aria-label': `Move ${track.title} down` }),
-          button('Remove', () => run(() => edit(list => list.splice(index, 1))), { class: 'small-button danger', 'aria-label': `Remove ${track.title} from playlist`, 'data-playlist-action': 'remove' }),
+          button(icon('arrowUp', 20), () => run(() => edit(list => { [list[index - 1], list[index]] = [list[index], list[index - 1]]; })), { class: 'track-icon is-edit is-edit-first', disabled: index === 0, 'aria-label': `Move ${track.title} up` }),
+          button(icon('arrowDown', 20), () => run(() => edit(list => { [list[index], list[index + 1]] = [list[index + 1], list[index]]; })), { class: 'track-icon is-edit', disabled: index === tracks.length - 1, 'aria-label': `Move ${track.title} down` }),
+          button(icon('bin', 20), () => run(() => edit(list => list.splice(index, 1))), { class: 'track-icon is-edit danger', 'aria-label': `Remove ${track.title} from playlist`, 'data-playlist-action': 'remove' }),
         ];
       },
     });

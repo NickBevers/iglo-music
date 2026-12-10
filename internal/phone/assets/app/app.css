@@ -267,12 +267,6 @@ button.danger-fill {
   padding-inline: var(--space-lg);
 }
 
-.small-button {
-  min-height: 44px;
-  padding: 8px 14px;
-  font-size: var(--size-label-sm);
-}
-
 .link-button {
   background: none;
   box-shadow: none;

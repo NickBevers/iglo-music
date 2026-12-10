@@ -1,37 +1,103 @@
 import { el, button, field, ids, clock } from '../../lib/dom.mjs';
 import { library, post } from '../../lib/api.mjs';
+import { icon } from '../../lib/icons.mjs';
 import { playlists } from '../playlists/playlists.mjs';
 
-export function libraryView(root, run, notify) {
+const lists = [['albums', 'Albums'], ['artists', 'Artists'], ['genres', 'Genres'], ['playlists', 'Playlists'], ['bpm', 'BPM']];
+const keyOf = layer => layer ? `${layer.type}\n${layer.id}` : '';
+
+// The Library is the home screen. Its list level shows one of the chips.
+// Details (an album, an artist, a genre, a playlist or search results) are
+// history layers that the app asks it to show.
+export function libraryView(root, { run, notify, covers, navigate, replace, back, toList }) {
+  let listType = 'albums';
+  let listLoaded = '';
+  let listStale = false;
   let generation = 0;
-  let current = ['albums', null];
-  let loaded = false;
-  const content = el('div', { id: 'library-results', 'aria-live': 'polite' });
-  const query = el('input', { type: 'search', placeholder: 'Artists, albums, songs', maxlength: 200, id: 'library-search' });
-  const tabs = el('nav', { class: 'library-nav', 'aria-label': 'Browse library' });
-  const search = el('form', { class: 'search-form', role: 'search', onsubmit: event => { event.preventDefault(); if (query.value.trim()) run(() => open('search', query.value.trim())); } }, field('Search the library', query), el('button', { type: 'submit' }, 'Search'));
-  root.append(el('h1', {}, 'Library'), search, tabs, content);
-  const editor = playlists({ run, showTracks, browse: () => run(() => open('albums')), open, notify });
-  const tabButtons = {};
-  for (const [type, name] of [['artists', 'Artists'], ['albums', 'Albums'], ['genres', 'Genres'], ['playlists', 'Playlists'], ['bpm', 'BPM']]) {
-    const node = button(name, () => run(() => open(type)), { 'aria-pressed': 'false' });
-    tabButtons[type] = node; tabs.append(node);
+  let shown = '';
+  let shownLayer = null;
+  const returnFocus = new Map();
+
+  const query = el('input', { type: 'search', id: 'library-search', placeholder: 'Search your music', 'aria-label': 'Search your music',
+    maxlength: 200, enterkeyhint: 'search', autocomplete: 'off', spellcheck: 'false' });
+  const search = el('form', { class: 'search-form', role: 'search', onsubmit: event => {
+    event.preventDefault();
+    const text = query.value.trim();
+    if (!text) return;
+    query.blur();
+    navigate({ kind: 'library', type: 'search', id: text });
+  } }, el('span', { class: 'search-icon' }, icon('search', 20)), query);
+  const chips = el('div', { class: 'chips', role: 'group', 'aria-label': 'Browse library' });
+  const chipButtons = {};
+  for (const [type, name] of lists) {
+    const chip = button(name, () => run(() => setList(type)), { class: 'chip', 'aria-pressed': String(type === listType) });
+    chipButtons[type] = chip; chips.append(chip);
   }
+  const listBox = el('div', { class: 'library-list' });
+  const detailBox = el('div', { class: 'library-detail', hidden: true });
+  root.append(
+    el('div', { class: 'library-head' }, el('h1', { id: 'library-title' }, 'Library'), search, chips),
+    listBox, detailBox);
+
+  const editor = playlists({ run, showTracks, notify,
+    browse: () => run(async () => { await toList(); await setList('albums'); }),
+    openPlaylist: name => navigate({ kind: 'library', type: 'playlists', id: name }),
+    renamed: name => { listStale = true; return replace({ kind: 'library', type: 'playlists', id: name }); },
+    deleted: () => { listStale = true; return back(); },
+    changed: () => { listStale = true; },
+    refresh: () => renderDetail(shownLayer) });
+
+  const actionButton = (text, action, label, attrs = {}) => button(text, action, { 'aria-label': label, class: 'small-button', ...attrs });
 
   function showTracks(target, tracks, options = {}) {
     if (!tracks.length) { target.append(el('p', { class: 'empty' }, 'No tracks here yet.')); return; }
-    target.append(el('div', { class: 'actions track-tools' }, button('Play all', () => run(() => post('play', { tracks: ids(tracks), index: 0, shuffle: false })), { class: 'primary' }), button('Shuffle play', () => run(() => post('play', { tracks: ids(tracks), index: 0, shuffle: true }))), button('Queue all', () => run(() => post('queue/add', { tracks: ids(tracks), next: false }))), button('Add all to playlist', () => run(() => editor.add(tracks)))));
-    target.append(el('ol', { class: 'track-list' }, tracks.map((track, i) => el('li', { class: 'track-row' }, el('div', {}, el('p', { class: 'track-title' }, track.title), el('p', { class: 'track-meta' }, `${track.artist} · ${clock(track.duration)}${track.bpm ? ` · ${Math.round(track.bpm)} BPM` : ''}`)), el('div', { class: 'actions' }, button('Play', () => run(() => post('play', { tracks: ids(tracks), index: i, shuffle: false })), { 'aria-label': `Play ${track.title}` }), button('Next', () => run(() => post('queue/add', { tracks: [track.id], next: true })), { 'aria-label': `Play ${track.title} next` }), button('Queue', () => run(() => post('queue/add', { tracks: [track.id], next: false })), { 'aria-label': `Queue ${track.title}` }), button('Playlist', () => run(() => editor.add([track])), { 'aria-label': `Add ${track.title} to playlist` }), ...(options.extra?.(track, i) || []))))));
+    target.append(el('div', { class: 'actions track-tools' },
+      button([icon('play', 20), 'Play all'], () => run(() => post('play', { tracks: ids(tracks), index: 0, shuffle: false })), { class: 'primary' }),
+      button([icon('shuffle', 20), 'Shuffle play'], () => run(() => post('play', { tracks: ids(tracks), index: 0, shuffle: true }))),
+      button('Queue all', () => run(() => post('queue/add', { tracks: ids(tracks), next: false }))),
+      button('Add all to playlist', () => run(() => editor.add(tracks)))));
+    target.append(el('ol', { class: 'track-list' }, tracks.map((track, i) => el('li', { class: 'track-row' },
+      el('div', { class: 'track-copy' },
+        el('p', { class: 'track-title' }, track.title),
+        el('p', { class: 'track-meta' }, `${track.artist} · ${clock(track.duration)}${track.bpm ? ` · ${Math.round(track.bpm)} BPM` : ''}`)),
+      el('div', { class: 'actions track-actions' },
+        actionButton('Play', () => run(() => post('play', { tracks: ids(tracks), index: i, shuffle: false })), `Play ${track.title}`),
+        actionButton('Next', () => run(() => post('queue/add', { tracks: [track.id], next: true })), `Play ${track.title} next`),
+        actionButton('Queue', () => run(() => post('queue/add', { tracks: [track.id], next: false })), `Queue ${track.title}`),
+        actionButton('Playlist', () => run(() => editor.add([track])), `Add ${track.title} to playlist`),
+        ...(options.extra?.(track, i) || []))))));
   }
 
-  function cards(target, type, items) {
+  function open(type, id, from) {
+    const layer = { kind: 'library', type, id: String(id) };
+    if (from) returnFocus.set(keyOf(layer), from);
+    navigate(layer);
+  }
+
+  function albumGrid(target, items) {
+    if (!items?.length) { target.append(el('p', { class: 'empty' }, 'No albums here yet.')); return; }
+    target.append(el('ul', { class: 'album-grid' }, items.map(item => {
+      const card = button([
+        covers.artwork(item.cover ? item.id : '', 'artwork-card'),
+        el('span', { class: 'card-title' }, item.name),
+        el('span', { class: 'card-meta' }, item.artist || ''),
+      ], () => open('albums', item.id, card), { class: 'album-card' });
+      return el('li', {}, card);
+    })));
+  }
+
+  function rows(target, type, items) {
     if (!items?.length) { target.append(el('p', { class: 'empty' }, 'Nothing here yet.')); return; }
-    target.append(el('ul', { class: 'browse-grid' }, items.map(item => el('li', {}, button('', () => run(() => open(type, type === 'playlists' ? item.name : item.id)), { class: 'browse-card' }), ))));
-    const nodes = target.lastElementChild.querySelectorAll('button');
-    items.forEach((item, i) => {
-      const detail = type === 'albums' ? item.artist : `${type === 'playlists' ? item.count : item.tracks} tracks`;
-      nodes[i].append(el('span', { class: 'browse-card-name' }, item.name), el('span', { class: 'muted' }, detail));
-    });
+    target.append(el('ul', { class: 'browse-list' }, items.map(item => {
+      const id = type === 'playlists' ? item.name : item.id;
+      const detail = type === 'playlists' ? `${item.count} ${item.count === 1 ? 'track' : 'tracks'}`
+        : `${item.tracks} ${item.tracks === 1 ? 'track' : 'tracks'}${item.albums ? ` · ${item.albums} ${item.albums === 1 ? 'album' : 'albums'}` : ''}`;
+      const row = button([
+        el('span', { class: 'browse-copy' }, el('span', { class: 'card-title' }, item.name), el('span', { class: 'card-meta' }, detail)),
+        el('span', { class: 'browse-chevron' }, icon('back', 20)),
+      ], () => open(type, id, row), { class: 'browse-row' });
+      return el('li', {}, row);
+    })));
   }
 
   async function bpm(target, ticket) {
@@ -42,57 +108,151 @@ export function libraryView(root, run, notify) {
     lo.addEventListener('input', () => { if (+lo.value > +hi.value) hi.value = lo.value; lower.value = lo.value; upper.value = hi.value; });
     hi.addEventListener('input', () => { if (+hi.value < +lo.value) lo.value = hi.value; lower.value = lo.value; upper.value = hi.value; });
     const genre = el('select', { id: 'bpm-genre' }, el('option', { value: '' }, 'All genres'));
-    const results = el('div', { 'aria-live': 'polite' });
+    const results = el('div', { class: 'bpm-results' });
     let resultGeneration = 0;
-    target.append(el('h2', {}, 'Find your tempo'), el('p', { class: 'muted' }, 'Choose a range. Matches include half and double tempo.'), el('form', { class: 'bpm-form', onsubmit: event => { event.preventDefault(); run(async () => {
-      const requestID = ++resultGeneration;
-      const range = `${lo.value}-${hi.value}`;
-      const params = new URLSearchParams({ bpm: range });
-      if (genre.value) params.set('genre', genre.value);
-      const tracks = await library(`tracks?${params}`);
-      if (ticket !== generation || requestID !== resultGeneration) return;
-      results.replaceChildren(el('h3', {}, `${tracks.length} tracks · ${range} BPM`));
-      if (tracks.length) results.append(button('Save as playlist', () => run(() => editor.create(tracks)), { class: 'primary' }));
-      showTracks(results, tracks);
-    }); } }, field(el('span', {}, 'Minimum BPM: ', lower), lo), field(el('span', {}, 'Maximum BPM: ', upper), hi), field('Genre', genre), el('button', { type: 'submit' }, 'Find tracks')), results);
+    target.append(el('section', { class: 'card bpm-card' },
+      el('h2', {}, 'Find your tempo'),
+      el('p', { class: 'muted' }, 'Choose a range. Matches include half and double tempo.'),
+      el('form', { class: 'bpm-form', onsubmit: event => { event.preventDefault(); run(async () => {
+        const requestID = ++resultGeneration;
+        const range = `${lo.value}-${hi.value}`;
+        const params = new URLSearchParams({ bpm: range });
+        if (genre.value) params.set('genre', genre.value);
+        const tracks = await library(`tracks?${params}`);
+        if (ticket !== generation || requestID !== resultGeneration) return;
+        const heading = el('h3', { tabindex: '-1' }, `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'} · ${range} BPM`);
+        results.replaceChildren(heading);
+        if (tracks.length) results.append(button('Save as playlist', () => run(() => editor.create(tracks)), { class: 'primary' }));
+        showTracks(results, tracks);
+        heading.focus();
+      }); } },
+      field(el('span', {}, 'Minimum BPM: ', lower), lo),
+      field(el('span', {}, 'Maximum BPM: ', upper), hi),
+      field('Genre', genre),
+      el('button', { type: 'submit', class: 'primary' }, 'Find tracks'))),
+    results);
     const genres = await library('genres');
     if (ticket === generation) genre.append(...(genres || []).map(item => el('option', { value: item.id }, item.name)));
   }
 
-  async function open(type, id = null) {
-    current = [type, id]; loaded = true;
+  const loading = () => el('p', { class: 'muted loading' }, 'Loading library…');
+  function failed(box, retry) {
+    box.replaceChildren(el('p', { class: 'empty' }, 'The library could not be loaded.'), button('Try again', () => run(retry)));
+  }
+
+  async function renderList() {
+    const type = listType;
     const ticket = ++generation;
-    for (const [key, node] of Object.entries(tabButtons)) node.setAttribute('aria-pressed', String(key === type));
-    content.setAttribute('aria-busy', 'true');
-    content.replaceChildren(el('p', { class: 'muted' }, 'Loading library…'));
+    listLoaded = type; listStale = false;
+    listBox.setAttribute('aria-busy', 'true');
+    listBox.replaceChildren(loading());
     try {
       const result = el('div');
-      if (id && type !== 'search') result.append(button('Back to list', () => run(() => open(type)), { class: 'back-button' }));
-      if (type === 'bpm') { content.replaceChildren(result); await bpm(result, ticket); }
-      else if (type === 'search') {
-        const data = await library(`search?${new URLSearchParams({ q: id })}`);
-        result.append(el('h2', {}, `Results for “${id}”`), el('h3', {}, 'Artists')); cards(result, 'artists', data.artists);
-        result.append(el('h3', {}, 'Albums')); cards(result, 'albums', data.albums);
-        result.append(el('h3', {}, 'Songs')); showTracks(result, data.tracks || []);
-      } else if (type === 'playlists' && id) {
-        const data = await library(`playlists/${encodeURIComponent(id)}`); editor.detail(result, data);
-      } else if (type === 'albums' && id) {
-        const data = await library(`albums/${encodeURIComponent(id)}`);
-        result.append(el('h2', {}, data.name), el('p', { class: 'muted' }, data.artist)); showTracks(result, data.trackList || []);
-      } else if (id) {
-        const [data, tracks] = await Promise.all([library(`${type}/${encodeURIComponent(id)}`), library(`${type}/${encodeURIComponent(id)}/tracks`)]);
-        result.append(el('h2', {}, data.name)); showTracks(result, tracks || []);
-        result.append(el('h3', { class: 'albums-heading' }, 'Albums')); cards(result, 'albums', data.albumList);
-      } else {
-        const data = await library(type);
-        result.append(el('div', { class: 'section-heading' }, el('h2', {}, type[0].toUpperCase() + type.slice(1)), type === 'playlists' ? button('Create playlist', () => run(() => editor.create()), { class: 'primary' }) : null));
-        cards(result, type, data);
-      }
-      if (ticket === generation && type !== 'bpm') content.replaceChildren(result);
+      if (type === 'bpm') { listBox.replaceChildren(result); await bpm(result, ticket); return; }
+      const data = await library(type);
+      if (ticket !== generation) return;
+      const name = lists.find(entry => entry[0] === type)[1];
+      result.append(el('div', { class: 'section-heading' }, el('h2', { class: 'visually-hidden' }, name),
+        type === 'playlists' ? button('Create playlist', () => run(() => editor.create()), { class: 'primary' }) : null));
+      if (type === 'albums') albumGrid(result, data); else rows(result, type, data);
+      listBox.replaceChildren(result);
     } catch (error) {
-      if (ticket === generation) content.replaceChildren(el('p', { class: 'empty' }, 'The library could not be loaded.'), button('Try again', () => run(() => open(...current))));
+      if (ticket === generation) { listLoaded = ''; failed(listBox, renderList); }
       throw error;
-    } finally { if (ticket === generation) content.removeAttribute('aria-busy'); }
+    } finally { if (ticket === generation) listBox.removeAttribute('aria-busy'); }
   }
-  return { load: () => loaded ? Promise.resolve() : open(...current), reload: () => open(...current) };
+
+  async function setList(type) {
+    listType = type;
+    for (const [key, node] of Object.entries(chipButtons)) node.setAttribute('aria-pressed', String(key === type));
+    chipButtons[type].scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    window.scrollTo(0, 0);
+    await renderList();
+  }
+
+  function detailHeader(title, extra = []) {
+    return el('div', { class: 'detail-head' },
+      button(icon('back', 22), () => back(), { class: 'icon-button', 'aria-label': 'Back' }),
+      el('h2', { class: 'detail-title', tabindex: '-1' }, title), ...extra);
+  }
+
+  async function renderDetail(layer) {
+    if (!layer) return;
+    const { type, id } = layer;
+    const ticket = ++generation;
+    detailBox.setAttribute('aria-busy', 'true');
+    detailBox.replaceChildren(detailHeader(type === 'search' ? `Results for “${id}”` : ''), loading());
+    try {
+      const result = el('div');
+      if (type === 'search') {
+        const data = await library(`search?${new URLSearchParams({ q: id })}`);
+        if (ticket !== generation) return;
+        result.append(detailHeader(`Results for “${id}”`));
+        const none = !data.artists?.length && !data.albums?.length && !data.tracks?.length;
+        if (none) result.append(el('p', { class: 'empty' }, 'Nothing matches that search.'));
+        else {
+          if (data.artists?.length) { result.append(el('h3', {}, 'Artists')); rows(result, 'artists', data.artists); }
+          if (data.albums?.length) { result.append(el('h3', {}, 'Albums')); albumGrid(result, data.albums); }
+          if (data.tracks?.length) { result.append(el('h3', {}, 'Songs')); showTracks(result, data.tracks); }
+        }
+      } else if (type === 'playlists') {
+        const data = await library(`playlists/${encodeURIComponent(id)}`);
+        if (ticket !== generation) return;
+        result.append(detailHeader(data.name));
+        editor.detail(result, data);
+      } else if (type === 'albums') {
+        const data = await library(`albums/${encodeURIComponent(id)}`);
+        if (ticket !== generation) return;
+        result.append(detailHeader(data.name),
+          el('div', { class: 'album-hero' },
+            covers.artwork(data.cover ? data.id : '', 'artwork-hero'),
+            el('div', { class: 'album-facts' },
+              data.artistId
+                ? button(data.artist, () => open('artists', data.artistId), { class: 'link-button', 'aria-label': `${data.artist}, open artist` })
+                : el('p', { class: 'muted' }, data.artist),
+              el('p', { class: 'muted' }, [data.year, `${data.tracks} ${data.tracks === 1 ? 'track' : 'tracks'}`].filter(Boolean).join(' · ')))));
+        showTracks(result, data.trackList || []);
+      } else {
+        const [data, tracks] = await Promise.all([library(`${type}/${encodeURIComponent(id)}`), library(`${type}/${encodeURIComponent(id)}/tracks`)]);
+        if (ticket !== generation) return;
+        result.append(detailHeader(data.name));
+        showTracks(result, tracks || []);
+        if (data.albumList?.length) { result.append(el('h3', { class: 'albums-heading' }, 'Albums')); albumGrid(result, data.albumList); }
+      }
+      detailBox.replaceChildren(result);
+    } catch (error) {
+      if (ticket === generation) failed(detailBox, () => renderDetail(layer));
+      throw error;
+    } finally { if (ticket === generation) detailBox.removeAttribute('aria-busy'); }
+  }
+
+  // Show a layer, or the list level for null, and restore its scroll.
+  async function show(layer, scroll = 0, focus = true) {
+    const key = keyOf(layer);
+    if (key === shown && (layer || listLoaded === listType) && !(listStale && !layer)) return;
+    const leaving = shown;
+    shown = key; shownLayer = layer;
+    chips.hidden = Boolean(layer);
+    listBox.hidden = Boolean(layer);
+    detailBox.hidden = !layer;
+    if (!layer) {
+      detailBox.replaceChildren();
+      if (listLoaded !== listType || listStale) await renderList();
+      requestAnimationFrame(() => window.scrollTo(0, scroll));
+      const opener = returnFocus.get(leaving);
+      if (focus && opener?.isConnected) opener.focus({ preventScroll: true });
+      return;
+    }
+    window.scrollTo(0, 0);
+    await renderDetail(layer);
+    if (shown !== key) return;
+    if (scroll) requestAnimationFrame(() => window.scrollTo(0, scroll));
+    if (focus) detailBox.querySelector('.detail-title')?.focus({ preventScroll: true });
+  }
+
+  return {
+    show,
+    reload: () => shownLayer ? renderDetail(shownLayer) : renderList(),
+    load: () => listLoaded === listType ? Promise.resolve() : renderList(),
+  };
 }

@@ -7,9 +7,9 @@ export async function request(path, method = 'GET', body, options = {}) {
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(path, { ...options, method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', credentials: 'omit', redirect: 'error' });
   if (!response.ok) {
-    let message = response.status === 401 ? 'A player token is needed. Open Player connection to connect.' : `Request failed (${response.status}).`;
+    let message = response.status === 401 ? 'Check your player token.' : `Request failed (${response.status}).`;
     if (response.status !== 401) { try { message = (await response.json()).error || message; } catch {} }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: response.status });
   }
   return response.status === 204 ? null : response.json();
 }

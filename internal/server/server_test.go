@@ -1,0 +1,355 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/NickBevers/iglo-music/internal/api"
+	"github.com/NickBevers/iglo-music/internal/library"
+	"github.com/NickBevers/iglo-music/internal/media"
+	"github.com/NickBevers/iglo-music/internal/playlist"
+)
+
+type fixture struct {
+	srv  *httptest.Server
+	lib  *library.Library
+	root string
+}
+
+// newFixture serves a library of the files in meta, read with a fake probe.
+func newFixture(t *testing.T, meta map[string]library.Meta, s *Server) *fixture {
+	t.Helper()
+	share := t.TempDir()
+	root := filepath.Join(share, "audio")
+	for name := range meta {
+		os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755)
+		os.WriteFile(filepath.Join(root, name), []byte("audio"), 0o644)
+	}
+	probe := func(_ context.Context, path string) (library.Meta, error) {
+		rel, _ := filepath.Rel(root, path)
+		return meta[filepath.ToSlash(rel)], nil
+	}
+	lib := library.New(root, "", probe, t.Logf)
+	if err := lib.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.Library = lib
+	s.Playlists = &playlist.Store{Dir: filepath.Join(share, "playlists"), Library: root}
+	s.Covers = &media.Covers{Dir: t.TempDir()}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	return &fixture{srv: srv, lib: lib, root: root}
+}
+
+func (f *fixture) call(t *testing.T, method, path string, body any, out any) int {
+	t.Helper()
+	var reader io.Reader
+	if body != nil {
+		data, _ := json.Marshal(body)
+		reader = bytes.NewReader(data)
+	}
+	req, _ := http.NewRequest(method, f.srv.URL+path, reader)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil && resp.StatusCode < 300 {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+	}
+	return resp.StatusCode
+}
+
+var meta = map[string]library.Meta{
+	"beatles/1.m4a": {Title: "One", Artist: "The Beatles", Album: "Abbey Road", Number: 1, Genres: []string{"Rock"}, Duration: 60, Audio: true},
+	"beatles/2.m4a": {Title: "Two", Artist: "The Beatles", Album: "Abbey Road", Number: 2, Genres: []string{"Rock"}, Duration: 90, Audio: true},
+	"adele.opus":    {Title: "Blue", Artist: "Adele", Album: "21", Genres: []string{"Pop"}, Duration: 200, Audio: true},
+}
+
+func TestBrowse(t *testing.T) {
+	f := newFixture(t, meta, &Server{})
+	var status api.Status
+	if f.call(t, "GET", "/api/status", nil, &status); status.Tracks != 3 || status.Albums != 2 || status.Genres != 2 {
+		t.Fatalf("status %+v", status)
+	}
+	var artists []api.Artist
+	f.call(t, "GET", "/api/artists", nil, &artists)
+	if len(artists) != 2 || artists[1].Name != "The Beatles" {
+		t.Fatalf("artists %+v", artists)
+	}
+	var artist api.ArtistView
+	f.call(t, "GET", "/api/artists/"+artists[1].ID, nil, &artist)
+	if len(artist.AlbumList) != 1 {
+		t.Fatalf("artist %+v", artist)
+	}
+	var album api.AlbumView
+	f.call(t, "GET", "/api/albums/"+artist.AlbumList[0].ID, nil, &album)
+	if len(album.TrackList) != 2 || album.TrackList[0].Title != "One" {
+		t.Fatalf("album %+v", album)
+	}
+	var genres []api.Genre
+	f.call(t, "GET", "/api/genres", nil, &genres)
+	var rock []api.Track
+	f.call(t, "GET", "/api/genres/"+genres[1].ID+"/tracks", nil, &rock)
+	if genres[1].Name != "Rock" || len(rock) != 2 {
+		t.Fatalf("rock %+v %+v", genres, rock)
+	}
+	var some []api.Track
+	f.call(t, "GET", "/api/tracks?ids="+album.TrackList[1].ID+",nope,"+album.TrackList[0].ID, nil, &some)
+	if len(some) != 2 || some[0].Title != "Two" {
+		t.Fatalf("tracks by id %+v", some)
+	}
+	var found api.SearchResult
+	f.call(t, "GET", "/api/search?q=road+two", nil, &found)
+	if len(found.Tracks) != 1 || found.Tracks[0].Title != "Two" {
+		t.Fatalf("search %+v", found)
+	}
+	for _, path := range []string{"/api/artists/x", "/api/albums/x", "/api/genres/x", "/api/tracks/x", "/api/tracks/x/pcm", "/api/albums/x/cover"} {
+		if code := f.call(t, "GET", path, nil, nil); code != 404 {
+			t.Errorf("%s: %d", path, code)
+		}
+	}
+}
+
+func TestPlaylists(t *testing.T) {
+	f := newFixture(t, meta, &Server{})
+	var tracks []api.Track
+	f.call(t, "GET", "/api/tracks", nil, &tracks)
+	if code := f.call(t, "POST", "/api/playlists", map[string]string{"name": "Mix"}, nil); code != 201 {
+		t.Fatalf("create: %d", code)
+	}
+	if code := f.call(t, "POST", "/api/playlists", map[string]string{"name": "../Mix"}, nil); code != 400 {
+		t.Fatalf("bad name: %d", code)
+	}
+	var p api.Playlist
+	if code := f.call(t, "PUT", "/api/playlists/Mix", map[string]any{"tracks": []string{tracks[2].ID, tracks[0].ID, tracks[2].ID}}, &p); code != 200 {
+		t.Fatalf("write: %d", code)
+	}
+	if p.Count != 3 || p.Tracks[0].ID != tracks[2].ID || p.Tracks[1].ID != tracks[0].ID {
+		t.Fatalf("playlist %+v", p)
+	}
+	if code := f.call(t, "PUT", "/api/playlists/Mix", map[string]any{"tracks": []string{"nope"}}, nil); code != 400 {
+		t.Fatalf("unknown track: %d", code)
+	}
+
+	// A song that is gone stays in the file and counts as missing; it plays
+	// again when it comes back.
+	os.Remove(filepath.Join(f.root, "adele.opus"))
+	f.lib.Scan(context.Background())
+	p = api.Playlist{}
+	f.call(t, "GET", "/api/playlists/Mix", nil, &p)
+	// The list was Two, Blue, Two; Blue is gone.
+	if p.Count != 2 || p.Missing != 1 {
+		t.Fatalf("after removal %+v", p)
+	}
+	var kept api.Playlist
+	f.call(t, "PUT", "/api/playlists/Mix", map[string]any{"tracks": []string{tracks[1].ID}}, &kept)
+	os.WriteFile(filepath.Join(f.root, "adele.opus"), []byte("audio"), 0o644)
+	f.lib.Scan(context.Background())
+	p = api.Playlist{}
+	f.call(t, "GET", "/api/playlists/Mix", nil, &p)
+	// Now One, then Blue, kept from before and back.
+	if p.Count != 2 || p.Missing != 0 || p.Tracks[0].ID != tracks[1].ID || p.Tracks[1].ID != tracks[0].ID {
+		t.Fatalf("after return %+v", p)
+	}
+
+	var list []api.Playlist
+	f.call(t, "GET", "/api/playlists", nil, &list)
+	if len(list) != 1 || list[0].Count != 2 || list[0].Tracks != nil {
+		t.Fatalf("list %+v", list)
+	}
+	if code := f.call(t, "POST", "/api/playlists/Mix/rename", map[string]string{"name": "Party"}, nil); code != 200 {
+		t.Fatalf("rename: %d", code)
+	}
+	if code := f.call(t, "DELETE", "/api/playlists/Party", nil, nil); code != 204 {
+		t.Fatalf("delete: %d", code)
+	}
+	if code := f.call(t, "GET", "/api/playlists/Party", nil, nil); code != 404 {
+		t.Fatalf("after delete: %d", code)
+	}
+}
+
+func TestTokenAndStreamLimits(t *testing.T) {
+	block := make(chan struct{})
+	s := &Server{Token: "0123456789abcdef", PCM: func(ctx context.Context, file string, start float64, w io.Writer) error {
+		fmt.Fprintf(w, "%s@%g", filepath.Base(file), start)
+		w.(http.Flusher).Flush()
+		select {
+		case <-block:
+		case <-ctx.Done():
+		}
+		return nil
+	}}
+	f := newFixture(t, meta, s)
+	if code := f.call(t, "GET", "/api/status", nil, nil); code != 401 {
+		t.Fatalf("without token: %d", code)
+	}
+	get := func(path string) *http.Response {
+		req, _ := http.NewRequest("GET", f.srv.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer 0123456789abcdef")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	var tracks []api.Track
+	resp := get("/api/tracks")
+	json.NewDecoder(resp.Body).Decode(&tracks)
+	resp.Body.Close()
+	id := tracks[0].ID
+	if resp := get("/api/tracks/" + id + "/pcm?start=999"); resp.StatusCode != 400 {
+		t.Fatalf("start past the end: %d", resp.StatusCode)
+	}
+	var open []*http.Response
+	for range maxStreams {
+		resp := get("/api/tracks/" + id + "/pcm?start=12.5")
+		head := make([]byte, 64)
+		n, _ := resp.Body.Read(head)
+		if resp.Header.Get("X-Sample-Rate") != "48000" || !strings.HasSuffix(string(head[:n]), "@12.5") {
+			t.Fatalf("stream %q %v", head[:n], resp.Header)
+		}
+		open = append(open, resp)
+	}
+	if resp := get("/api/tracks/" + id + "/pcm"); resp.StatusCode != 503 {
+		t.Fatalf("one stream too many: %d", resp.StatusCode)
+	}
+	close(block)
+	for _, resp := range open {
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+}
+
+// TestRealFiles makes tagged songs with FFmpeg, and reads, streams and
+// covers them as the service does.
+func TestRealFiles(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("no ffprobe")
+	}
+	share := t.TempDir()
+	root := filepath.Join(share, "audio")
+	os.MkdirAll(root, 0o755)
+	cover := filepath.Join(share, "cover.png")
+	run(t, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=800x800", "-frames:v", "1", cover)
+	// An M4A at 44.1 kHz with a cover, as yt-dlp makes them, and an Opus file
+	// with its tags on the stream.
+	run(t, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=2", "-i", cover,
+		"-map", "0:a", "-map", "1:v", "-c:a", "aac", "-c:v", "png", "-disposition:v", "attached_pic",
+		"-metadata", "title=Sine", "-metadata", "artist=Lab", "-metadata", "album=Tones", "-metadata", "genre=Test; Noise", "-metadata", "track=1",
+		filepath.Join(root, "sine.m4a"))
+	run(t, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=1", "-c:a", "libopus",
+		"-metadata", "title=Low", "-metadata", "artist=Lab", "-metadata", "album=Tones", "-metadata", "track=2",
+		filepath.Join(root, "low.opus"))
+
+	lib := library.New(root, filepath.Join(share, "cache.json"), library.FFprobe, t.Logf)
+	if err := lib.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Library: lib, Playlists: &playlist.Store{Dir: filepath.Join(share, "playlists"), Library: root}, Covers: &media.Covers{Dir: filepath.Join(share, "covers")}}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+
+	var albums []api.Album
+	getJSON(t, srv.URL+"/api/albums", &albums)
+	if len(albums) != 1 || albums[0].Tracks != 2 || albums[0].Cover == "" || len(albums[0].Genres) != 2 {
+		t.Fatalf("albums %+v", albums)
+	}
+	var album api.AlbumView
+	getJSON(t, srv.URL+"/api/albums/"+albums[0].ID, &album)
+	sine := album.TrackList[0]
+	if sine.Title != "Sine" || sine.Duration < 1.9 || sine.Duration > 2.2 {
+		t.Fatalf("sine %+v", sine)
+	}
+
+	// Two seconds at 48 kHz stereo 16-bit is about 384000 bytes, resampled
+	// from 44.1 kHz.
+	resp, err := http.Get(srv.URL + "/api/tracks/" + sine.ID + "/pcm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pcm, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	frames := len(pcm) / api.BytesPerFrame
+	if len(pcm)%api.BytesPerFrame != 0 || frames < 2*api.SampleRate-4800 || frames > 2*api.SampleRate+4800 {
+		t.Fatalf("pcm: %d bytes", len(pcm))
+	}
+	var peak int16
+	for i := 0; i+1 < len(pcm); i += 2 {
+		peak = max(peak, int16(binary.LittleEndian.Uint16(pcm[i:])))
+	}
+	if peak < 1000 {
+		t.Fatalf("the stream is silent: peak %d", peak)
+	}
+	// From 1.5 s, a quarter of it is left.
+	resp, _ = http.Get(srv.URL + "/api/tracks/" + sine.ID + "/pcm?start=1.5")
+	tail, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if len(tail) > len(pcm)/3 || len(tail) < len(pcm)/6 {
+		t.Fatalf("seek: %d of %d bytes", len(tail), len(pcm))
+	}
+
+	resp, _ = http.Get(srv.URL + "/api/albums/" + albums[0].ID + "/cover")
+	img, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !bytes.HasPrefix(img, []byte{0xff, 0xd8}) {
+		t.Fatalf("cover: %d, %d bytes", resp.StatusCode, len(img))
+	}
+	out, _ := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width", "-of", "csv=p=0", filepath.Join(share, "covers", mustOne(t, filepath.Join(share, "covers", "*.jpg")))).Output()
+	if strings.TrimSpace(string(out)) != "600" {
+		t.Fatalf("cover width %q", out)
+	}
+
+	resp, _ = http.Get(srv.URL + "/api/tracks/" + sine.ID + "/file")
+	resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("file: %d %v", resp.StatusCode, resp.Header)
+	}
+}
+
+func run(t *testing.T, name string, args ...string) {
+	t.Helper()
+	if out, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v: %s", name, err, out)
+	}
+}
+
+func getJSON(t *testing.T, url string, out any) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustOne(t *testing.T, pattern string) string {
+	t.Helper()
+	matches, _ := filepath.Glob(pattern)
+	if len(matches) != 1 {
+		t.Fatalf("%s: %v", pattern, matches)
+	}
+	return filepath.Base(matches[0])
+}

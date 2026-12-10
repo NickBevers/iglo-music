@@ -1,0 +1,60 @@
+# The API of the library service
+
+JSON over HTTP, on port 8790 by default. With `-token-file`, every request
+needs `Authorization: Bearer TOKEN`. Errors are `{"error": "..."}` with a
+fitting status. The types are in [internal/api](../internal/api/types.go).
+
+IDs are stable: a track's ID comes from its path, an album's from its album
+artist and name, an artist's and a genre's from their name. They survive a
+restart and a new scan.
+
+## Library
+
+| Call | Answer |
+| --- | --- |
+| `GET /api/status` | counts, and whether a scan runs or failed |
+| `POST /api/scan` | 202; a scan starts in the background |
+| `GET /api/artists` | all artists, by name ("The" sorts under its next word) |
+| `GET /api/artists/{id}` | an artist with its albums, newest first |
+| `GET /api/artists/{id}/tracks` | all tracks of an artist, to play |
+| `GET /api/albums` | all albums, by artist and name |
+| `GET /api/albums/{id}` | an album with its tracks, in disc and track order |
+| `GET /api/albums/{id}/cover` | a JPEG of at most 600 by 600, or 404 |
+| `GET /api/genres` | all genres |
+| `GET /api/genres/{id}` | a genre with its albums |
+| `GET /api/genres/{id}/tracks` | all tracks of a genre, to play |
+| `GET /api/tracks` | all tracks in library order, or `?ids=a,b,c` in that order |
+| `GET /api/tracks/{id}` | one track |
+| `GET /api/search?q=` | up to 50 artists, albums and tracks that hold every word |
+
+Tracks without tags still show: the title is the file name, the artist
+"Unknown artist" and the album "Singles".
+
+## Playing
+
+| Call | Answer |
+| --- | --- |
+| `GET /api/tracks/{id}/pcm?start=SECONDS` | the song as raw PCM: 48 kHz, signed 16-bit little endian, stereo |
+| `GET /api/tracks/{id}/file` | the file as it is, with range requests, for a browser |
+
+The headers `X-Sample-Rate`, `X-Channels` and `X-Sample-Format` repeat the
+PCM format. At most 4 streams run at once; a fifth gets 503. Seeking is a new
+request with `start`.
+
+## Playlists
+
+Playlists are `.m3u8` files in the playlists folder of the share. Their lines
+point at the songs relative to the file, so other players read them too.
+
+| Call | Answer |
+| --- | --- |
+| `GET /api/playlists` | all playlists, with their counts |
+| `POST /api/playlists` `{"name"}` | 201, an empty playlist; 409 when the name is taken |
+| `GET /api/playlists/{name}` | a playlist with its tracks |
+| `PUT /api/playlists/{name}` `{"tracks": [ids]}` | replaces the tracks, in order |
+| `POST /api/playlists/{name}/rename` `{"name"}` | renames it |
+| `DELETE /api/playlists/{name}` | 204; the songs stay |
+
+`PUT` is the one call to add, remove and move tracks. A line that points at a
+song that is gone stays in the file and counts as `missing`, so the song plays
+again when it comes back.

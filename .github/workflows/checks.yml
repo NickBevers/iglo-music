@@ -1,0 +1,41 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run for the push before it.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # The tests that read, stream and cover real files need FFmpeg.
+      - name: Install FFmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y ffmpeg
+
+      - name: Formatting
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
+
+      # The player runs on the Pi: it must build for arm64 without cgo.
+      - name: Build for the Pi
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./...

@@ -2,32 +2,37 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
   <title>Iglo music</title>
+  <link rel="preload" href="/phone/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/phone/app/app.css">
-  <link rel="stylesheet" href="/phone/components/now-playing/now-playing.css">
-  <link rel="stylesheet" href="/phone/components/queue/queue.css">
   <link rel="stylesheet" href="/phone/components/library/library.css">
   <link rel="stylesheet" href="/phone/components/playlists/playlists.css">
+  <link rel="stylesheet" href="/phone/components/mini-player/mini-player.css">
+  <link rel="stylesheet" href="/phone/components/now-playing/now-playing.css">
+  <link rel="stylesheet" href="/phone/components/queue/queue.css">
   <link rel="stylesheet" href="/phone/components/connection/connection.css">
   <link rel="stylesheet" href="/phone/components/dialog/dialog.css">
   <script type="module" src="/phone/app/app.mjs"></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to music</a>
-  <header class="topbar"><a class="brand" href="/" aria-label="Iglo music home">iglo<span>music</span></a><span id="connection-status" role="status">Connecting</span></header>
-  <main id="content">
-    <section id="connection" aria-label="Player connection"></section>
+  <header class="topbar" id="topbar">
+    <span class="brand"><svg class="icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M4 19v-8a8 8 0 0 1 16 0v8h-4.5v-7.5a3.5 3.5 0 0 0-7 0V19z"/><rect x="10.25" y="13" width="1.5" height="6" rx=".75" fill="currentColor"/><rect x="12.75" y="14.5" width="1.5" height="4.5" rx=".75" fill="currentColor"/></svg>Iglo Music</span>
+    <span id="connection-status" class="status-pill" role="status">Connecting</span>
+  </header>
+  <div class="message-box" id="message-box">
     <p id="message" role="status" aria-live="polite"></p>
-    <nav class="main-nav" aria-label="Music views">
-      <button type="button" data-view="playing" aria-current="page">Now playing</button>
-      <button type="button" data-view="queue">Queue</button>
-      <button type="button" data-view="library">Library</button>
-    </nav>
-    <section id="playing" aria-label="Now playing"></section>
-    <section id="queue" aria-label="Queue" hidden></section>
-    <section id="library" aria-label="Library" hidden></section>
+    <button type="button" id="message-dismiss" class="icon-button" aria-label="Dismiss message" hidden><svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+  <main id="content" tabindex="-1">
+    <section id="connection" aria-label="Sign in to player" hidden></section>
+    <section id="library" aria-labelledby="library-title" hidden></section>
   </main>
+  <section id="mini-player" aria-label="Playing now" hidden></section>
+  <section id="playing" aria-label="Now playing" hidden></section>
+  <div id="queue-scrim" class="scrim" hidden></div>
+  <section id="queue" class="sheet" role="dialog" aria-modal="true" aria-labelledby="queue-title" aria-describedby="queue-count" hidden></section>
 </body>
 </html>

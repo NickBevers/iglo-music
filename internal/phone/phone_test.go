@@ -20,6 +20,8 @@ func TestHandler(t *testing.T) {
 		{"GET", "/phone/app/app.mjs", 200, "text/javascript"},
 		{"GET", "/phone/app/app.css", 200, "text/css"},
 		{"GET", "/phone/components/library/library.mjs", 200, "text/javascript"},
+		{"GET", "/phone/fonts/plus-jakarta-sans-latin.woff2", 200, "font/woff2"},
+		{"GET", "/phone/fonts/OFL.txt", 200, "text/plain"},
 		{"GET", "/phone/", 404, ""},
 		{"GET", "/phone/app", 404, ""},
 		{"GET", "/phone/missing.mjs", 404, ""},
@@ -40,7 +42,8 @@ func TestHandler(t *testing.T) {
 				t.Fatalf("wrong content type: %s", w.Header().Get("Content-Type"))
 			}
 			if test.status == 200 {
-				if !strings.Contains(w.Header().Get("Content-Security-Policy"), "connect-src 'self'") {
+				policy := w.Header().Get("Content-Security-Policy")
+				if !strings.Contains(policy, "connect-src 'self'") || !strings.Contains(policy, "font-src 'self'") {
 					t.Fatal("missing content security policy")
 				}
 				if w.Header().Get("X-Content-Type-Options") != "nosniff" {

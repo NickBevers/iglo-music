@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Iglo Music</string>
+    <string name="connect_title">Connect to your player</string>
+    <string name="address_label">Player address</string>
+    <string name="address_hint">iglo-pi:8791</string>
+    <string name="address_help">Use your Pi’s Wi-Fi or Tailscale address.</string>
+    <string name="connect_action">Connect</string>
+    <string name="cancel_action">Cancel</string>
+    <string name="change_action">Change player</string>
+    <string name="player_menu_action">Player menu</string>
+    <string name="player_menu_address">Current player</string>
+    <string name="player_available">Player available</string>
+    <string name="player_connected">Connected</string>
+    <string name="player_disconnected">Disconnected</string>
+    <string name="player_reconnecting">Reconnecting</string>
+    <string name="player_sign_in_needed">Sign in required</string>
+    <string name="player_status_host">%1$s · %2$s</string>
+    <string name="back_to_library">Back to Library</string>
+    <string name="player_signed_out">Signed out</string>
+    <string name="logout_action">Log out</string>
+    <string name="settings_action">Settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="theme_label">Theme</string>
+    <string name="theme_system_short">System</string>
+    <string name="theme_light_short">Light</string>
+    <string name="theme_dark_short">Dark</string>
+    <string name="theme_system">System theme</string>
+    <string name="theme_light">Light theme</string>
+    <string name="theme_dark">Dark theme</string>
+    <string name="opening_player">Connecting</string>
+    <string name="error_title">Player unavailable</string>
+    <string name="connection_failed">Check the address and make sure your Pi is online.</string>
+    <string name="http_failed">The player couldn’t open its remote. Check the player service.</string>
+    <string name="tls_failed">Android couldn’t verify the player’s HTTPS certificate.</string>
+    <string name="retry_action">Try again</string>
+    <string name="navigation_blocked">This link leaves the player.</string>
+    <string name="download_blocked">Download unavailable.</string>
+    <string name="help_action">Help</string>
+    <string name="help_title">How Iglo Music works</string>
+    <string name="help_instructions">Your Pi plays the music. This app is your remote.\n\n1. Join your home Wi-Fi or connect to Tailscale.\n\n2. Enter your Pi’s address, such as iglo-pi:8791.\n\n3. Enter the player token if asked. Open Library and pick a track.\n\nTap the player bar at the bottom of Library to open Now playing. Swipe left or right over the cover to change tracks. Tap or drag Up next to open the queue, and hold a track there to move or remove it.</string>
+    <string name="help_done">Done</string>
+</resources>

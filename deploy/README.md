@@ -19,7 +19,7 @@ Copy the binary and the `deploy` folder to the Pi. Keep `install.sh` and
 sudo bash deploy/install.sh ./iglo-music-player
 ```
 
-The installer asks for the library origin, such as `http://iglo-os:8790`.
+The installer asks for the library origin, such as `http://music-container:8790`.
 Use a host and an optional port, without a path, query, fragment or user
 credentials. It also asks for the ALSA device and optional token file paths.
 HDMI defaults to `plughw:CARD=vc4hdmi0,DEV=0`. Use `aplay -L` to list other
@@ -51,3 +51,22 @@ The API listens on `:8791`. The saved queue lives at
 The service has a 256 MB memory limit and access to ALSA through the `audio`
 group. It restarts after a failure. The installer replaces the binary and
 unit, reloads systemd, enables the service at boot and restarts it.
+
+## Connect the services
+
+| From | Connect to | Token |
+| --- | --- | --- |
+| Pi player | `http://<music-container>:8790` | Library token if configured |
+| Android app or phone browser | `http://<pi-address>:8791` | Player token if configured |
+| iglo-home on the Pi | `http://127.0.0.1:8791` | Player token if configured |
+
+Use the Music container address that the Pi can reach. The library indexes
+the songs and serves PCM on port 8790. The Pi plays that PCM and serves the
+queue, phone page, and library proxy on port 8791. The phone and TV share
+that single queue. Only the player needs the library token.
+
+Start the library first. Confirm the Pi player can browse the library and
+play through the intended output. Use the Android app to test the player
+before adding iglo-home. The TV can join when its Music screen is available.
+Then start a track on the TV, pause it from the phone, and confirm both show
+the same track, queue and position.

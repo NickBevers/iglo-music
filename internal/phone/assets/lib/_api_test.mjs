@@ -32,6 +32,7 @@ test('empty replies and authentication errors are handled without echoing a toke
     globalThis.fetch = async () => new Response(null, { status: 204 });
     assert.equal(await request('/api/stop', 'POST'), null);
     globalThis.fetch = async () => new Response('{"error":"secret response"}', { status: 401 });
-    await assert.rejects(request('/api/state'), error => error.message.includes('player token') && !error.message.includes('secret response'));
+    await assert.rejects(request('/api/state'), error =>
+      error.status === 401 && error.message.includes('player token') && !error.message.includes('secret response'));
   } finally { globalThis.fetch = original; }
 });

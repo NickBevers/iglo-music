@@ -1,73 +1,134 @@
-import { el, button, field, clock } from '../../lib/dom.mjs';
-import { post, authHeaders } from '../../lib/api.mjs';
+import { el, button, clock } from '../../lib/dom.mjs';
+import { post } from '../../lib/api.mjs';
+import { icon, setIcon } from '../../lib/icons.mjs';
+import { onSwipe } from '../../lib/swipe.mjs';
+import { livePosition, nextRepeat, repeatLabel, progress } from '../../lib/playback.mjs';
+import { coverCarousel, trackIndex } from './cover-carousel.mjs';
 
-export function nowPlaying(root, run) {
+const iconButton = (name, label, action, attrs = {}, size = 24) =>
+  button(icon(name, size), action, { 'aria-label': label, ...attrs });
+
+// Now Playing fills the screen above the Library. Its parent decides when it
+// shows; this component draws the track and the controls.
+export function nowPlaying(root, { run, browse, back, openArtist, openAlbum }) {
   let state = null;
-  let coverAlbum;
-  let coverURL;
-  let coverRequest;
-  let generation = 0;
   let received = performance.now();
-  const image = el('img', { alt: '', hidden: true, width: 360, height: 360 });
-  const fallback = el('span', { class: 'cover-placeholder', 'aria-hidden': 'true' }, '♪');
-  image.addEventListener('error', () => {
-    image.hidden = true;
-    fallback.hidden = false;
-    if (coverURL) URL.revokeObjectURL(coverURL);
-    coverURL = null;
-  });
-  const title = el('h1', {}, 'Ready when you are');
-  const artist = el('p', { class: 'muted' }, 'Choose something from your library.');
-  const badge = el('p', { class: 'play-status' }, 'Stopped');
-  const toggle = button('Play', () => run(() => post('toggle')), { class: 'primary play-button' });
-  const previous = button('Previous', () => run(() => post('previous')));
-  const next = button('Next', () => run(() => post('next')));
-  const stop = button('Stop', () => run(() => post('stop')));
-  const seek = el('input', { type: 'range', min: 0, max: 0, step: 1, value: 0, 'aria-label': 'Seek position', onchange: () => run(() => post('seek', { position: Number(seek.value) })) });
+  const covers = coverCarousel();
+
+  const bar = el('header', { class: 'overlay-bar' },
+    iconButton('down', 'Back to library', back, { class: 'icon-button' }),
+    el('span', { class: 'brand' }, icon('mark', 22), 'Iglo Music'));
+
+  const title = el('h2', { class: 'track-title-large', id: 'playing-title', tabindex: '-1' });
+  const artistLink = el('a', { href: '#artist', class: 'track-link artist-link' });
+  const albumLink = el('a', { href: '#album', class: 'track-link album-link' });
+  const artistText = el('span', { class: 'track-link-text' });
+  const albumText = el('span', { class: 'track-link-text' });
+  const separator = el('span', { 'aria-hidden': 'true' }, ' · ');
+  const links = el('p', { class: 'track-links' });
+  artistLink.addEventListener('click', event => { event.preventDefault(); if (state?.track?.artistId) openArtist(state.track.artistId); });
+  albumLink.addEventListener('click', event => { event.preventDefault(); if (state?.track?.albumId) openAlbum(state.track.albumId); });
+
+  const seek = el('input', { type: 'range', class: 'seek-range', min: 0, max: 0, step: 1, value: 0, 'aria-label': 'Seek position',
+    onchange: () => run(() => post('seek', { position: Number(seek.value) })) });
   const elapsed = el('span', {}, '0:00');
   const duration = el('span', {}, '0:00');
-  const shuffle = button('Shuffle', () => run(() => post('shuffle', { on: !state?.shuffle })), { 'aria-pressed': 'false' });
-  const repeat = el('select', { 'aria-label': 'Repeat', onchange: () => run(() => post('repeat', { mode: repeat.value })) }, ['off', 'one', 'all'].map(mode => el('option', { value: mode }, `Repeat ${mode}`)));
-  const volume = el('input', { type: 'range', min: 0, max: 100, value: 100, 'aria-label': 'Volume', onchange: () => run(() => post('volume', { volume: Number(volume.value) })) });
-  const volumeValue = el('output', {}, '100%');
-  volume.addEventListener('input', () => { volumeValue.textContent = `${volume.value}%`; });
-  seek.addEventListener('input', () => { elapsed.textContent = clock(seek.value); });
-  root.append(el('div', { class: 'player-card' }, el('div', { class: 'cover' }, fallback, image), el('div', { class: 'player-details' }, badge, title, artist, el('div', { class: 'seek' }, seek, el('div', { class: 'time' }, elapsed, duration)), el('div', { class: 'transport' }, previous, toggle, next), el('div', { class: 'actions playback-options' }, shuffle, repeat, stop), field('Volume', el('div', { class: 'volume-control' }, volume, volumeValue)))));
-  async function cover(album) {
-    coverRequest?.abort();
-    const ticket = ++generation;
-    if (coverURL) URL.revokeObjectURL(coverURL);
-    coverURL = null; image.removeAttribute('src'); image.hidden = true; fallback.hidden = false;
-    if (!album) return;
-    coverRequest = new AbortController();
-    try {
-      const response = await fetch(`/library/api/albums/${encodeURIComponent(album)}/cover`, { headers: authHeaders(), signal: coverRequest.signal, credentials: 'omit', redirect: 'error' });
-      if (!response.ok) return;
-      const blob = await response.blob();
-      if (ticket !== generation) return;
-      coverURL = URL.createObjectURL(blob); image.src = coverURL; image.hidden = false; fallback.hidden = true;
-    } catch { /* A missing cover leaves the music note visible. */ }
+  seek.addEventListener('input', () => { elapsed.textContent = clock(seek.value); paintRange(seek); });
+
+  const shuffle = iconButton('shuffle', 'Shuffle', () => run(() => post('shuffle', { on: !state?.shuffle })), { class: 'mode-button', 'aria-pressed': 'false' });
+  const previous = iconButton('previous', 'Previous', () => run(() => post('previous')), { class: 'skip-button' }, 28);
+  const toggleIcon = icon('play', 32);
+  const toggle = button(toggleIcon, () => run(() => post('toggle')), { 'aria-label': 'Play', class: 'play-button' });
+  const next = iconButton('next', 'Next', () => run(() => post('next')), { class: 'skip-button' }, 28);
+  const repeatIcon = icon('repeat', 24);
+  const repeat = button(repeatIcon, () => run(() => post('repeat', { mode: nextRepeat(state?.repeat) })), { class: 'mode-button', 'aria-label': 'Repeat off' });
+
+  const volume = el('input', { type: 'range', class: 'volume-range', min: 0, max: 100, value: 100, 'aria-label': 'Volume',
+    onchange: () => run(() => post('volume', { volume: Number(volume.value) })) });
+  volume.addEventListener('input', () => paintRange(volume));
+
+  const zone = el('div', { class: 'cover-gesture-zone' }, covers.element);
+  const stage = el('div', { class: 'cover-stage' }, zone, covers.peek);
+  const player = el('div', { class: 'player-card', hidden: true },
+    stage,
+    el('div', { class: 'player-details' },
+      title, links,
+      el('div', { class: 'seek' }, seek, el('div', { class: 'time' }, elapsed, duration)),
+      el('div', { class: 'transport' }, shuffle, previous, toggle, next, repeat),
+      el('div', { class: 'volume' }, icon('volume', 22), volume)));
+  const empty = el('div', { class: 'player-empty', hidden: true },
+    el('span', { class: 'empty-mark', 'aria-hidden': 'true' }, icon('mark', 56)),
+    el('h2', {}, 'Nothing playing'),
+    el('p', { class: 'muted' }, 'Pick an album or a playlist to start.'),
+    button('Browse library', browse, { class: 'primary' }));
+  const body = el('div', { class: 'playing-body' }, player, empty);
+  root.append(bar, body);
+
+  onSwipe(zone, 'x', direction => swipeTrack(direction), () => true, distance => covers.drag(distance));
+
+  function paintRange(input) {
+    const max = Number(input.max) || 0;
+    input.style.setProperty('--fill', `${max ? (Number(input.value) - Number(input.min)) / (max - Number(input.min)) * 100 : 0}%`);
   }
+
+  function setLink(link, text, label, id, value) {
+    text.textContent = value || '';
+    if (!link.contains(text)) link.append(text);
+    if (id) {
+      link.setAttribute('href', `#${label}`);
+      link.setAttribute('aria-label', `${value}, open ${label}`);
+      return link;
+    }
+    return text;
+  }
+
   function update(value) {
     state = value; received = performance.now();
     const track = state.track;
-    title.textContent = track?.title || 'Ready when you are';
-    artist.textContent = track ? `${track.artist} · ${track.album}` : 'Choose something from your library.';
-    badge.textContent = ({ playing: 'Playing now', paused: 'Paused', loading: 'Loading', stopped: 'Stopped' })[state.state] || state.state;
-    toggle.textContent = state.state === 'playing' || state.state === 'loading' ? 'Pause' : 'Play';
-    [toggle, previous, next, stop, seek].forEach(node => { node.disabled = !track; });
-    seek.max = track?.duration || 0;
+    player.hidden = !track;
+    empty.hidden = Boolean(track);
+    title.textContent = track?.title || '';
+    const parts = [];
+    if (track?.artist) parts.push(setLink(artistLink, artistText, 'artist', track.artistId, track.artist));
+    if (track?.album) parts.push(setLink(albumLink, albumText, 'album', track.albumId, track.album));
+    links.replaceChildren(...parts.flatMap((part, i) => i ? [separator, part] : [part]));
+    const active = state.state === 'playing' || state.state === 'loading';
+    toggle.setAttribute('aria-label', active ? 'Pause' : 'Play');
+    setIcon(toggleIcon, active ? 'pause' : 'play');
+    [toggle, previous, next, seek].forEach(node => { node.disabled = !track; });
+    seek.max = Math.floor(track?.duration || 0);
     if (document.activeElement !== seek) seek.value = state.position || 0;
-    elapsed.textContent = clock(state.position); duration.textContent = clock(track?.duration);
-    shuffle.setAttribute('aria-pressed', String(state.shuffle));
-    if (document.activeElement !== repeat) repeat.value = state.repeat;
-    if (document.activeElement !== volume) { volume.value = state.volume; volumeValue.textContent = `${state.volume}%`; }
-    if (coverAlbum !== track?.albumId) { coverAlbum = track?.albumId; cover(coverAlbum); }
+    paintRange(seek);
+    elapsed.textContent = clock(seek.value); duration.textContent = clock(track?.duration);
+    shuffle.setAttribute('aria-pressed', String(Boolean(state.shuffle)));
+    repeat.setAttribute('aria-label', repeatLabel(state.repeat));
+    repeat.classList.toggle('is-on', state.repeat === 'all' || state.repeat === 'one');
+    setIcon(repeatIcon, state.repeat === 'one' ? 'repeatOne' : 'repeat');
+    if (document.activeElement !== volume) { volume.value = state.volume; paintRange(volume); }
+    covers.update(state.queue || [], state.index, state.repeat);
   }
+
   const timer = setInterval(() => {
-    if (!state?.track || document.activeElement === seek) return;
-    const position = Math.min(state.track.duration, state.position + (state.state === 'playing' ? (performance.now() - received) / 1000 : 0));
-    seek.value = position; elapsed.textContent = clock(position);
+    if (!state?.track || document.activeElement === seek || root.hidden) return;
+    const position = livePosition(state, performance.now() - received);
+    seek.value = position; elapsed.textContent = clock(position); paintRange(seek);
   }, 1000);
-  return { update, resetCover: () => { coverAlbum = undefined; cover(null); }, destroy: () => { clearInterval(timer); cover(null); } };
+
+  function swipeTrack(direction) {
+    const index = trackIndex(state?.index ?? -1, -direction, state?.queue?.length || 0, state?.repeat);
+    if (index < 0 || index === state.index) return;
+    if (!covers.advance(direction, index)) return;
+    run(async () => {
+      try { await post('jump', { index }); }
+      catch (error) { covers.cancel(); throw error; }
+    });
+  }
+
+  return {
+    update,
+    focus: () => (player.hidden ? empty.querySelector('button') : title).focus({ preventScroll: true }),
+    resetCover: covers.reset,
+    destroy: () => { clearInterval(timer); covers.reset(); },
+    progress: () => state?.track ? progress(livePosition(state, performance.now() - received), state.track.duration) : 0,
+  };
 }

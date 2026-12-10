@@ -1,16 +1,242 @@
-.current-track {
-  border-left: 3px solid var(--accent);
-  padding-left: 12px;
+/* The queue sheet. It is as tall as the expanded height and moves with
+   --sheet-y: 0 when expanded, more for partial height and closed. */
+.sheet {
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--sheet-h, 92dvh);
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+  background: var(--sheet);
+  box-shadow: 0 -12px 40px rgb(0 0 0 / .3), inset 0 1px 0 var(--outline-variant);
+  transform: translateY(var(--sheet-y, 100%));
+  transition: transform var(--surface-enter);
 }
 
-.current-label {
-  display: inline-block;
-  margin-left: 10px;
-  font-size: .7rem;
-  vertical-align: middle;
-  border-radius: 5px;
-  padding: 2px 6px;
-  background: var(--accent);
-  color: #14261b;
+.sheet.is-dragging {
+  transition: none;
+}
+
+.sheet:focus {
+  outline: none;
+}
+
+.sheet:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.scrim {
+  transition: opacity var(--surface-enter);
+}
+
+.sheet-handle {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-md) 0 var(--space-xs);
+  touch-action: none;
+  cursor: grab;
+}
+
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 0 var(--page-margin) var(--space-md);
+  border-bottom: 1px solid var(--outline-variant);
+  touch-action: none;
+}
+
+.sheet-heading {
+  min-width: 0;
+}
+
+.sheet-heading h2 {
+  margin: 0;
+}
+
+.queue-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-body);
+}
+
+.sheet-tools {
+  display: flex;
+  gap: var(--space-sm);
+  flex: none;
+}
+
+.sheet-tools .icon-button {
+  color: var(--danger);
+}
+
+.queue-scroller {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-sm) var(--page-margin) calc(var(--space-sm) + max(var(--space-sm), env(safe-area-inset-bottom)));
+  touch-action: none;
+}
+
+/* At partial height the lower part of the sheet is off screen. Padding
+   keeps the last row reachable. */
+.queue-scroller[data-size=partial] {
+  padding-bottom: calc(var(--hidden, 0px) + var(--space-lg));
+}
+
+.queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.queue-track {
+  width: 100%;
+  min-height: 56px;
+  justify-content: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-sm);
+  border-radius: var(--radius-md);
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+}
+
+.queue-row.is-current .queue-track {
+  background: var(--row-current);
+}
+
+.queue-track[aria-expanded=true] {
+  background: var(--raised-hover);
+}
+
+.queue-mark {
+  width: 24px;
+  flex: none;
+  text-align: center;
+  font-size: var(--size-label-sm);
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  display: grid;
+  place-items: center;
+}
+
+.queue-mark.is-current {
+  color: var(--ember);
+}
+
+.equalizer .bar {
+  transform-box: fill-box;
+  transform-origin: bottom;
+}
+
+.is-playing .equalizer .bar {
+  animation: eq 900ms ease-in-out infinite alternate;
+}
+
+.is-playing .equalizer .bar-2 {
+  animation-delay: -300ms;
+}
+
+.is-playing .equalizer .bar-3 {
+  animation-delay: -600ms;
+}
+
+@keyframes eq {
+  from { transform: scaleY(.45); }
+  to { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-playing .equalizer .bar {
+    animation: none;
+  }
+}
+
+.queue-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.queue-title,
+.queue-artist {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.queue-title {
+  font-family: var(--font-head);
+  font-size: var(--size-title);
   font-weight: 600;
+  color: var(--text);
+}
+
+.queue-artist {
+  font-size: var(--size-body);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.queue-time {
+  flex: none;
+  font-size: var(--size-label-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-empty {
+  margin: var(--space-xl) 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.queue-actions {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 35;
+  width: 210px;
+  padding: var(--space-xs);
+  display: grid;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--sheet);
+  color: var(--text);
+  box-shadow: var(--shadow), inset 0 0 0 1px var(--outline-variant);
+}
+
+.menu-item {
+  justify-content: flex-start;
+  gap: var(--space-md);
+  width: 100%;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--size-body);
+  font-weight: 400;
+}
+
+.menu-item.danger {
+  color: var(--danger);
+}
+
+@media (hover: hover) {
+  .menu-item:hover:not(:disabled) {
+    background: var(--raised-hover);
+  }
 }

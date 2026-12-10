@@ -7,7 +7,7 @@ and has no advanced features like suggested tracks.
 ## The parts
 
 ```
-Iglo-OS, Music container                    Raspberry Pi 4, LibreELEC
+Iglo-OS, Music container                    Raspberry Pi 4, Pi OS Lite
 ┌─────────────────────────────┐             ┌──────────────────────────────┐
 │ iglo-music (worker)         │             │ iglo-music-player            │
 │   downloads into audio/     │             │   queue, shuffle, repeat     │

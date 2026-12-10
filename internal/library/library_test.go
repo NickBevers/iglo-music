@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/NickBevers/iglo-music/internal/api"
+	"github.com/NickBevers/iglo-music/api"
 )
 
 func TestParseProbeReadsFormatAndStreamTags(t *testing.T) {

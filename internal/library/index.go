@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/NickBevers/iglo-music/internal/api"
+	"github.com/NickBevers/iglo-music/api"
 	"github.com/NickBevers/iglo-music/internal/tempo"
 )
 

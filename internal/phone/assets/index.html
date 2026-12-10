@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Iglo music</title>
+  <link rel="stylesheet" href="/phone/app/app.css">
+  <link rel="stylesheet" href="/phone/components/now-playing/now-playing.css">
+  <link rel="stylesheet" href="/phone/components/queue/queue.css">
+  <link rel="stylesheet" href="/phone/components/library/library.css">
+  <link rel="stylesheet" href="/phone/components/playlists/playlists.css">
+  <link rel="stylesheet" href="/phone/components/connection/connection.css">
+  <link rel="stylesheet" href="/phone/components/dialog/dialog.css">
+  <script type="module" src="/phone/app/app.mjs"></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to music</a>
+  <header class="topbar"><a class="brand" href="/" aria-label="Iglo music home">iglo<span>music</span></a><span id="connection-status" role="status">Connecting</span></header>
+  <main id="content">
+    <section id="connection" aria-label="Player connection"></section>
+    <p id="message" role="status" aria-live="polite"></p>
+    <nav class="main-nav" aria-label="Music views">
+      <button type="button" data-view="playing" aria-current="page">Now playing</button>
+      <button type="button" data-view="queue">Queue</button>
+      <button type="button" data-view="library">Library</button>
+    </nav>
+    <section id="playing" aria-label="Now playing"></section>
+    <section id="queue" aria-label="Queue" hidden></section>
+    <section id="library" aria-label="Library" hidden></section>
+  </main>
+</body>
+</html>

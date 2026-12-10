@@ -1,0 +1,22 @@
+dialog {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  color: var(--text);
+  padding: 24px;
+  width: min(440px,calc(100% - 32px));
+  max-height: 85dvh;
+}
+
+dialog::backdrop {
+  background: #000a;
+}
+
+dialog form {
+  display: grid;
+  gap: 16px;
+}
+
+dialog h2,dialog p {
+  margin-bottom: 0;
+}

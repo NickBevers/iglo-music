@@ -18,6 +18,7 @@ import (
 	"github.com/NickBevers/iglo-music/internal/control"
 	"github.com/NickBevers/iglo-music/internal/libclient"
 	"github.com/NickBevers/iglo-music/internal/output"
+	"github.com/NickBevers/iglo-music/internal/phone"
 	"github.com/NickBevers/iglo-music/internal/player"
 )
 
@@ -77,7 +78,7 @@ func run(ctx context.Context, cfg config) (result error) {
 	defer func() { result = errors.Join(result, p.Close()) }()
 	api, err := control.New(control.Options{
 		Player: p, LibraryURL: cfg.library, LibraryToken: libraryToken,
-		Token: token,
+		Token: token, Phone: phone.Handler(),
 		ErrorStatus: func(err error) int {
 			switch {
 			case errors.Is(err, player.ErrInvalid):

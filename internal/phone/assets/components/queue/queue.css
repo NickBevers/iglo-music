@@ -1,0 +1,16 @@
+.current-track {
+  border-left: 3px solid var(--accent);
+  padding-left: 12px;
+}
+
+.current-label {
+  display: inline-block;
+  margin-left: 10px;
+  font-size: .7rem;
+  vertical-align: middle;
+  border-radius: 5px;
+  padding: 2px 6px;
+  background: var(--accent);
+  color: #14261b;
+  font-weight: 600;
+}

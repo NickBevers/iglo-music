@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/NickBevers/iglo-music/internal/api"
+	"github.com/NickBevers/iglo-music/api"
 	"github.com/NickBevers/iglo-music/internal/library"
 	"github.com/NickBevers/iglo-music/internal/media"
 	"github.com/NickBevers/iglo-music/internal/playlist"

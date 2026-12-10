@@ -2,7 +2,7 @@
 
 JSON over HTTP, on port 8790 by default. With `-token-file`, every request
 needs `Authorization: Bearer TOKEN`. Errors are `{"error": "..."}` with a
-fitting status. The types are in [internal/api](../internal/api/types.go).
+fitting status. The types are in [api](../api/types.go).
 
 IDs are stable: a track's ID comes from its path, an album's from its album
 artist and name, an artist's and a genre's from their name. They survive a

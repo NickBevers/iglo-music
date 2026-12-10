@@ -17,7 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/NickBevers/iglo-music/internal/api"
+	"github.com/NickBevers/iglo-music/api"
 )
 
 // Extensions are the files a scan reads. The Iglo-OS music worker writes

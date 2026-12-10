@@ -28,14 +28,15 @@ Iglo-OS, Music container                    Raspberry Pi 4, LibreELEC
   any player. It serves the library as JSON, the covers, and each song as raw
   PCM: 48 kHz, 16-bit, stereo, decoded by FFmpeg. The Pi then needs no
   decoder for M4A, Opus or anything else.
-- **iglo-music-player** runs on the Pi. It is one static Go binary without
-  cgo, so it runs on LibreELEC's read-only system from `/storage`. It keeps
-  the queue, plays PCM to ALSA on HDMI and draws its own UI on the screen
-  through DRM/KMS. The TV remote (HDMI-CEC, `/dev/cec0`) and the 8BitDo
-  controller (evdev) drive it. It serves a small web page for the phone, to
-  browse and control.
-- **A Kodi add-on** starts the player. Kodi stops while it runs and comes back
-  when it exits, as the Moonlight launcher does.
+- **iglo-music-player** runs on the Pi as a service of its own, always on.
+  It is one static Go binary without cgo. It keeps the queue and plays PCM to
+  ALSA: HDMI, or a USB DAC or the 3.5 mm jack into a soundbar, so music can
+  play with the TV off. It has a control API and serves a small web page for
+  the phone, to browse and control.
+- **The TV screen is [iglo-home](https://github.com/NickBevers/iglo-home)**,
+  the TV app that replaces Kodi. Its Music screen browses the library and
+  drives the player through the control API. Iglo-music draws nothing on the
+  TV itself.
 
 ## Features
 
@@ -54,14 +55,14 @@ Out: suggested or automatic tracks, streaming services, scrobbling.
 
 ## Order of work
 
-1. The library service and its API, tested against sample files. (Started.)
-2. The player without a screen: PCM from the API to ALSA, the queue, shuffle
+1. The library service and its API, tested against sample files. (Done.)
+2. The Iglo-OS change: the Music app installs and updates the library service,
+   so it runs on the real library.
+3. The player service: PCM from the API to ALSA, the queue, shuffle, repeat
    and the control API.
-3. The phone page, on that control API.
-4. The UI on DRM/KMS, with CEC and controller input.
-5. The Iglo-OS change: the Music app installs and updates the library service.
-   Jellyfin's Music library goes once the player replaces Kodi for music.
-6. The Kodi launcher add-on.
+4. The phone page, on that control API.
+5. The Music screen, in iglo-home.
+6. Jellyfin's Music library goes, once the TV plays music without Kodi.
 
 ## Choices
 

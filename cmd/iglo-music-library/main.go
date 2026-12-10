@@ -54,7 +54,7 @@ func run(root, playlists, data, listen, tokenFile string, rescan time.Duration) 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	lib := library.New(root, filepath.Join(data, "library.json"), library.FFprobe, log.Printf)
+	lib := library.New(root, filepath.Join(data, "library.json"), library.FFprobe, media.Tempo, log.Printf)
 	// A scan asked for while one runs waits as one more, not as many.
 	wake := make(chan struct{}, 1)
 	scan := func() {

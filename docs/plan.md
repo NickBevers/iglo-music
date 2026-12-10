@@ -49,7 +49,11 @@ Version one:
 - a now playing screen with the cover;
 - the phone page with the same browsing and control.
 
-Later: a library visualiser, gapless playback, and replay gain from tags.
+BPM lists: the scan measures each song's tempo once, in Go (package
+`tempo`), and the API lists songs in a range of BPM, in a genre if you like.
+
+Later: a library visualiser, gapless playback, replay gain from tags, and
+genres for songs without a genre tag (a MusicBrainz lookup, or set by hand).
 
 Out: suggested or automatic tracks, streaming services, scrobbling.
 

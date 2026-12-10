@@ -1,12 +1,15 @@
 // Package media turns songs into what the player and the phone need, with
-// FFmpeg: a PCM stream to play, and a small JPEG cover.
+// FFmpeg: a PCM stream to play, a small JPEG cover, and the samples to
+// measure the tempo of.
 package media
 
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +20,7 @@ import (
 
 	"github.com/NickBevers/iglo-music/internal/api"
 	"github.com/NickBevers/iglo-music/internal/library"
+	"github.com/NickBevers/iglo-music/internal/tempo"
 )
 
 // PCM writes the audio of file from start seconds to w, in the format of
@@ -106,3 +110,38 @@ func (c *Covers) Cover(ctx context.Context, lib *library.Library, t api.Track) (
 	}
 	return out, os.Rename(tmp, out)
 }
+
+// Tempo measures the beats per minute of a song of duration seconds. It
+// decodes one minute from the middle, mono at the rate of package tempo, and
+// returns 0 when it finds no clear beat.
+func Tempo(ctx context.Context, file string, duration float64) (float64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	start := 0.0
+	if duration > 90 {
+		start = duration/2 - 30
+	}
+	var out, errOut bytes.Buffer
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error",
+		"-ss", strconv.FormatFloat(start, 'f', 1, 64), "-t", "60", "-i", file,
+		"-map", "0:a:0", "-vn", "-ac", "1", "-ar", strconv.Itoa(tempo.SampleRate),
+		"-f", "f32le", "-threads", "1", "pipe:1")
+	cmd.Stdout, cmd.Stderr = &out, &limited{w: &errOut, n: 4096}
+	if err := cmd.Run(); err != nil {
+		return 0, fmt.Errorf("ffmpeg: %w: %s", err, strings.TrimSpace(errOut.String()))
+	}
+	data := out.Bytes()
+	samples := make([]float32, len(data)/4)
+	for i := range samples {
+		samples[i] = math.Float32frombits(binary.LittleEndian.Uint32(data[i*4:]))
+	}
+	bpm, confidence := tempo.Estimate(samples)
+	if confidence < minConfidence {
+		return 0, nil
+	}
+	return bpm, nil
+}
+
+// minConfidence is how sure a tempo must be to be kept. Below it, a song
+// shows no BPM rather than a wrong one.
+const minConfidence = 0.2

@@ -34,7 +34,10 @@ type Library struct {
 	// CacheFile keeps what the last scan read, by path, size and time.
 	CacheFile string
 	Probe     Prober
-	Logf      func(format string, args ...any)
+	// Analyze measures the tempo of songs without a BPM tag, once. Nil
+	// leaves it out.
+	Analyze Analyzer
+	Logf    func(format string, args ...any)
 
 	index    atomic.Pointer[Index]
 	scan     sync.Mutex // one scan at a time
@@ -60,8 +63,8 @@ const cacheVersion = 1
 
 // New makes a library with the index of its cache, so it answers at once
 // after a restart. Scan brings it up to date.
-func New(root, cacheFile string, probe Prober, logf func(string, ...any)) *Library {
-	l := &Library{Root: root, CacheFile: cacheFile, Probe: probe, Logf: logf}
+func New(root, cacheFile string, probe Prober, analyze Analyzer, logf func(string, ...any)) *Library {
+	l := &Library{Root: root, CacheFile: cacheFile, Probe: probe, Analyze: analyze, Logf: logf}
 	cache := l.readCache()
 	tracks := make([]api.Track, 0, len(cache.Files))
 	for path, entry := range cache.Files {
@@ -124,7 +127,7 @@ func (l *Library) doScan(ctx context.Context) error {
 	}
 	old := l.readCache()
 	next := cacheFile{Version: cacheVersion, Files: map[string]*cacheEntry{}}
-	var todo []string
+	var todo []job
 	err := filepath.WalkDir(l.Root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			l.logf("skipping %s: %v", path, err)
@@ -156,8 +159,12 @@ func (l *Library) doScan(ctx context.Context) error {
 		entry := &cacheEntry{Size: info.Size(), ModTime: info.ModTime().UnixNano()}
 		if was := old.Files[rel]; was != nil && was.Size == entry.Size && was.ModTime == entry.ModTime {
 			entry.Meta = was.Meta
+			// A song from before tempos were measured gets only that.
+			if l.Analyze != nil && entry.Meta.Audio && !entry.Meta.Analyzed {
+				todo = append(todo, job{path: rel})
+			}
 		} else {
-			todo = append(todo, rel)
+			todo = append(todo, job{path: rel, probe: true})
 		}
 		next.Files[rel] = entry
 		return nil
@@ -182,28 +189,50 @@ func (l *Library) doScan(ctx context.Context) error {
 	return nil
 }
 
+// job is a file to read: its tags and its tempo, or only its tempo.
+type job struct {
+	path  string
+	probe bool
+}
+
 // probeAll reads the files of todo into files, a few at a time. A file that
-// can't be read stays out of the index until it changes.
-func (l *Library) probeAll(ctx context.Context, todo []string, files map[string]*cacheEntry) {
-	work := make(chan string)
+// can't be read stays out of the index until it changes. A tempo that can't
+// be measured stays 0, and is not tried again until the file changes.
+func (l *Library) probeAll(ctx context.Context, todo []job, files map[string]*cacheEntry) {
+	work := make(chan job)
 	var wg sync.WaitGroup
 	for range probeWorkers {
 		wg.Go(func() {
-			for rel := range work {
-				meta, err := l.Probe(ctx, filepath.Join(l.Root, filepath.FromSlash(rel)))
-				if err != nil && ctx.Err() == nil {
-					l.logf("can't read %s: %v", rel, err)
-				}
+			for j := range work {
+				path := filepath.Join(l.Root, filepath.FromSlash(j.path))
 				// Each worker writes only its own entry, made before the walk.
-				files[rel].Meta = meta
+				entry := files[j.path]
+				if j.probe {
+					meta, err := l.Probe(ctx, path)
+					if err != nil && ctx.Err() == nil {
+						l.logf("can't read %s: %v", j.path, err)
+					}
+					entry.Meta = meta
+				}
+				if l.Analyze == nil || !entry.Meta.Audio || entry.Meta.Analyzed {
+					continue
+				}
+				bpm, err := l.Analyze(ctx, path, entry.Meta.Duration)
+				if ctx.Err() != nil {
+					continue
+				}
+				if err != nil {
+					l.logf("can't measure the tempo of %s: %v", j.path, err)
+				}
+				entry.Meta.BPM, entry.Meta.Analyzed = bpm, true
 			}
 		})
 	}
-	for _, rel := range todo {
+	for _, j := range todo {
 		if ctx.Err() != nil {
 			break
 		}
-		work <- rel
+		work <- j
 	}
 	close(work)
 	wg.Wait()

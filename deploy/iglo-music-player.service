@@ -1,0 +1,35 @@
+[Unit]
+Description=Iglo music player
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=iglo-music-player
+Group=iglo-music-player
+SupplementaryGroups=audio
+EnvironmentFile=/etc/iglo-music-player/player.conf
+ExecStart=/usr/local/bin/iglo-music-player -library ${LIBRARY} -library-token-file ${LIBRARY_TOKEN_FILE} -device ${DEVICE} -listen ${LISTEN} -state ${STATE} -token-file ${TOKEN_FILE}
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+StateDirectory=iglo-music-player
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=256M
+TasksMax=64
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

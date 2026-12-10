@@ -1,0 +1,88 @@
+.search-form {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.search-form .field {
+  flex: 1;
+  min-width: 180px;
+}
+
+.library-nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 20px 0 28px;
+}
+
+.library-nav button {
+  padding-inline: 8px;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 500px) {
+  .library-nav {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.browse-grid {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 28px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,180px),1fr));
+  gap: 12px;
+}
+
+.browse-grid li {
+  min-width: 0;
+}
+
+.browse-card {
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  padding: 20px;
+  background: var(--panel);
+  display: grid;
+  gap: 6px;
+  min-height: 110px;
+}
+
+.browse-card-name {
+  font-weight: 650;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.browse-card .muted {
+  font-size: .85rem;
+}
+
+.track-tools {
+  margin: 20px 0;
+}
+
+.back-button {
+  margin-bottom: 20px;
+}
+
+.albums-heading {
+  margin-top: 32px;
+}
+
+.bpm-form {
+  display: grid;
+  gap: 16px;
+  max-width: 500px;
+  margin-bottom: 30px;
+}
+
+.bpm-form output {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}

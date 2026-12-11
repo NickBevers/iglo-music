@@ -12,17 +12,20 @@ that is next.
 - `cmd/iglo-music-library`: the library service, in the Music container of
   Iglo-OS. Linux amd64. Done.
 - `cmd/iglo-music-player`: the player on the Pi 4. Linux arm64, static, no
-  cgo. To build.
+  cgo. Done.
 - `internal/library`: the index of the songs, read with `ffprobe`.
 - `internal/tempo`: the beat detector.
 - `internal/playlist`: `.m3u8` playlists on the share.
 - `internal/media`: FFmpeg for streams, covers and tempo samples.
 - `internal/server`: the HTTP API of the library service.
-- Planned for the player: `internal/player` (queue, state, playback loop),
+- The player: `internal/player` (queue, state, playback loop),
   `internal/output` (the sound device), `internal/libclient` (the client of
   the library service), `internal/control` (the player's HTTP API and the
   library proxy), `internal/phone` (the phone page, embedded), `deploy/`
   (the systemd unit and the install script for Raspberry Pi OS Lite).
+- `android/`: Iglo Music for Android. Today a WebView shell around the phone
+  page. It becomes a native offline player with a remote mode for the Pi;
+  see the milestones in [docs/plan.md](docs/plan.md).
 
 ## The contracts
 

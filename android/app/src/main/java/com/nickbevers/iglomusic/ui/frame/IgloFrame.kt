@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.frame
 
+import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,13 +41,16 @@ import androidx.navigation.navigation
 import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryConnection
+import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.offline.download.DownloadNotification
 import com.nickbevers.iglomusic.ui.Appearance
+import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.connect.ConnectScreen
 import com.nickbevers.iglomusic.ui.connect.ConnectViewModel
 import com.nickbevers.iglomusic.ui.dialog.IgloDialog
 import com.nickbevers.iglomusic.ui.downloads.DownloadsScreen
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
+import com.nickbevers.iglomusic.ui.downloads.defaultNetwork
 import com.nickbevers.iglomusic.ui.frame.bottomnavigation.BottomNavigation
 import com.nickbevers.iglomusic.ui.frame.topbar.FrameTopBar
 import com.nickbevers.iglomusic.ui.help.HelpDialog
@@ -55,7 +59,9 @@ import com.nickbevers.iglomusic.ui.library.LibraryScreen
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.library.detail.LibraryDetailScreen
 import com.nickbevers.iglomusic.ui.settings.SettingsDialog
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -96,6 +102,12 @@ fun IgloFrame(
                 when (event) {
                     DownloadsViewModel.Event.PinSaved ->
                         DownloadNotification.permissionForFirstPin(context)?.let { permission.launch(it) }
+                    is DownloadsViewModel.Event.Message ->
+                        launch {
+                            val message = event.title?.let { resources.getString(event.message, it) }
+                                ?: resources.getString(event.message)
+                            snackbar.showSnackbar(message)
+                        }
                     is DownloadsViewModel.Event.Error ->
                         launch { snackbar.showSnackbar(resources.getString(event.message)) }
                 }
@@ -240,15 +252,22 @@ fun IgloFrame(
             navigation(startDestination = Routes.LIBRARY, route = Tab.LIBRARY.graph) {
                 composable(Routes.LIBRARY) {
                     val source by model.source.collectAsStateWithLifecycle()
-                    LibraryScreen(source, model.covers, connectFromContent, scrollToTop.getValue(Tab.LIBRARY)) { kind, id ->
-                        openDetail(kind, id)
-                    }
+                    LibraryScreen(
+                        source, model.covers, connectFromContent, scrollToTop.getValue(Tab.LIBRARY), downloads,
+                    ) { kind, id -> openDetail(kind, id) }
                 }
                 detailPages(Tab.LIBRARY)
             }
             navigation(startDestination = Routes.DOWNLOADS, route = Tab.DOWNLOADS.graph) {
                 composable(Routes.DOWNLOADS) {
-                    DownloadsScreen(downloads, scrollToTop.getValue(Tab.DOWNLOADS)) { item ->
+                    val source by model.source.collectAsStateWithLifecycle()
+                    val libraryReachable = rememberLibraryReachable(source)
+                    DownloadsScreen(
+                        downloads,
+                        scrollToTop.getValue(Tab.DOWNLOADS),
+                        libraryReachable = libraryReachable,
+                        onOpenSongAlbum = { openDetail(DetailKind.ALBUM, it, Tab.DOWNLOADS) },
+                    ) { item ->
                         val kind = DetailKind.entries.first { it.pinKind == item.kind }
                         openDetail(kind, item.key, Tab.DOWNLOADS)
                     }
@@ -301,4 +320,27 @@ fun IgloFrame(
         FrameDialog.HELP -> HelpDialog { dialog = null }
         null -> Unit
     }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@Composable
+private fun rememberLibraryReachable(source: LibrarySource?): Boolean {
+    if (source == null) return false
+    val context = LocalContext.current
+    val reachability = remember(context, source) {
+        context.getSystemService(ConnectivityManager::class.java).defaultNetwork().transformLatest { network ->
+            emit(false)
+            if (network != null) {
+                val reachable = try {
+                    source.client(reconnect = true)
+                    true
+                } catch (_: LibraryError) {
+                    false
+                }
+                emit(reachable)
+            }
+        }
+    }
+    val reachable by reachability.collectAsStateWithLifecycle(false)
+    return reachable
 }

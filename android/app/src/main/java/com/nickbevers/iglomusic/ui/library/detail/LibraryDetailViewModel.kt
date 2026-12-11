@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.library.model.Album
 import com.nickbevers.iglomusic.library.model.AlbumView
 import com.nickbevers.iglomusic.library.model.Playlist
+import com.nickbevers.iglomusic.library.model.Track
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 
@@ -22,6 +23,7 @@ internal sealed interface LibraryDetail {
 }
 
 internal class LibraryDetailViewModel(kind: DetailKind) : ViewModel() {
+    val artistSongs = LibraryLoad<List<Track>>(viewModelScope) { artistTracks(it) }
     val detail = LibraryLoad<LibraryDetail>(viewModelScope) { id ->
         when (kind) {
             DetailKind.ARTIST -> artist(id).let { LibraryDetail.Albums(it.name, it.albumList) }

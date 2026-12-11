@@ -162,8 +162,10 @@ files go when the app is uninstalled.
 
 ### Downloads
 
-- The user downloads chosen items only: an album, an artist or a playlist.
-  There is no "download everything".
+- The user downloads chosen items only: a song, an album, an artist or a
+  playlist. There is no "download everything". Nick listens by song more than
+  by album, so a single song downloads on its own, as in YouTube Music, from
+  the menu on any track row.
 - A downloaded item is a pin, and every pin follows the library. A pinned
   playlist gets the songs added to it on the share. A pinned album picks up
   added or retagged tracks. A pinned artist gets new albums as they arrive.
@@ -309,7 +311,7 @@ write the numbers in the PR.
 
 Done:
 
-- browse by artist, album, genre and playlist, and search;
+- browse by song, artist, album, genre and playlist, and search;
 - play, pause, next, previous and seek on the Pi;
 - a queue, with shuffle and repeat (one or all);
 - playlists: make, rename, add, remove, reorder and delete;

@@ -53,7 +53,12 @@ internal fun LibraryDetailScreen(
     savedPin: PinEntity? = null,
 ) {
     val model = viewModel { LibraryDetailViewModel(kind) }
-    LaunchedEffect(model, source, id) { model.detail.show(source, id) }
+    LaunchedEffect(model, source, id) {
+        model.detail.show(source, id)
+        if (kind == DetailKind.ARTIST) model.artistSongs.show(source, id)
+    }
+    val artistSongs by model.artistSongs.state.collectAsStateWithLifecycle()
+    val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
     val state by model.detail.state.collectAsStateWithLifecycle()
     if (savedPin != null && state !is LibraryState.Loaded) {
         AlbumGrid {
@@ -80,6 +85,22 @@ internal fun LibraryDetailScreen(
                     }
                     if (page.albums.isEmpty()) emptyMessage(R.string.library_no_albums)
                     albums(page.albums, loaded.client, covers, onAlbum)
+                    if (kind == DetailKind.ARTIST) {
+                        fullWidth("artist-tracks") {
+                            ScreenHeading(
+                                stringResource(R.string.library_tracks),
+                                Modifier.padding(vertical = IgloSpacing.sm),
+                                section = true,
+                            )
+                        }
+                        when (val songs = artistSongs) {
+                            is LibraryState.Loaded ->
+                                trackList(songs.data, downloads, trackDownloads, numbered = false, showAlbum = true)
+                            else -> fullWidth("artist-tracks-status") {
+                                LoadStatus(songs, onConnect, model.artistSongs::retry)
+                            }
+                        }
+                    }
                 }
                 is LibraryDetail.AlbumPage -> {
                     fullWidth("album-heading") {
@@ -88,7 +109,7 @@ internal fun LibraryDetailScreen(
                             DownloadButton(PinEntity(PinKind.ALBUM, id, album.name, album.artist, 0, null), downloads)
                         }
                     }
-                    trackList(page.album.trackList)
+                    trackList(page.album.trackList, downloads, trackDownloads)
                 }
                 is LibraryDetail.PlaylistPage -> {
                     val playlist = page.playlist
@@ -106,7 +127,7 @@ internal fun LibraryDetailScreen(
                             )
                         }
                     }
-                    trackList(playlist.tracks)
+                    trackList(playlist.tracks, downloads, trackDownloads, showAlbum = true)
                 }
             }
         }

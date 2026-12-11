@@ -7,13 +7,17 @@ import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.offline.OfflineDownloadSettings
 import com.nickbevers.iglomusic.offline.OfflineRepository
+import com.nickbevers.iglomusic.offline.SongRemoval
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 internal class DownloadsViewModel(
@@ -32,6 +36,14 @@ internal class DownloadsViewModel(
 
     private val busyPins = MutableStateFlow<Set<Pair<PinKind, String>>>(emptySet())
     val busy = busyPins.asStateFlow()
+    val trackDownloads = combine(
+        repository.downloadedTrackIds,
+        repository.songPinIds,
+        repository.trackPinOwners,
+        busy,
+        ::TrackDownloads,
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     private val mobileData = MutableStateFlow(readMobileData())
     val downloadOnMobileData = mobileData.asStateFlow()
     private val saving = MutableStateFlow(false)
@@ -48,6 +60,14 @@ internal class DownloadsViewModel(
 
     fun remove(item: PinEntity) = changePin(item, R.string.download_remove_error) {
         repository.unpin(item.kind, item.key)
+    }
+
+    fun removeSong(item: PinEntity, allowFileRemoval: Boolean) = changePin(item, R.string.download_remove_error) {
+        when (val result = repository.removeSong(item.key, allowFileRemoval)) {
+            is SongRemoval.Kept -> eventsChannel.send(Event.Message(R.string.download_song_kept, result.owner))
+            SongRemoval.NeedsConfirmation -> eventsChannel.send(Event.Message(R.string.download_song_no_longer_shared))
+            SongRemoval.Removed, SongRemoval.Missing -> Unit
+        }
     }
 
     fun setDownloadOnMobileData(allowed: Boolean) {
@@ -86,6 +106,7 @@ internal class DownloadsViewModel(
 
     sealed interface Event {
         data object PinSaved : Event
+        data class Message(@StringRes val message: Int, val title: String? = null) : Event
         data class Error(@StringRes val message: Int) : Event
     }
 }

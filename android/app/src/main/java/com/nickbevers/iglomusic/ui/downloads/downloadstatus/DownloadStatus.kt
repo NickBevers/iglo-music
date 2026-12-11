@@ -30,6 +30,7 @@ internal sealed interface DownloadStatus {
 
 internal fun PinState.status(): DownloadStatus = when (this) {
     PinState.None -> DownloadStatus.Label(R.string.download_action, R.drawable.ic_tab_downloads)
+    PinState.Unavailable -> DownloadStatus.Label(R.string.download_song_unavailable, R.drawable.ic_download_warning)
     PinState.Done -> DownloadStatus.Label(R.string.download_done, R.drawable.ic_download_done)
     is PinState.Queued -> DownloadStatus.Progress(done, total, R.string.download_queued_announcement)
     is PinState.Downloading -> DownloadStatus.Progress(done, total, R.string.download_progress_count)

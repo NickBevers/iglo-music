@@ -10,6 +10,7 @@ internal val PinKind.label: Int
         PinKind.ALBUM -> R.string.download_kind_album
         PinKind.ARTIST -> R.string.download_kind_artist
         PinKind.PLAYLIST -> R.string.download_kind_playlist
+        PinKind.SONG -> R.string.download_kind_song
     }
 
 internal fun waitingForWifi(

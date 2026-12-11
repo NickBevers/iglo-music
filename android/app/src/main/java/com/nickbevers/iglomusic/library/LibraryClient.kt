@@ -1,0 +1,134 @@
+package com.nickbevers.iglomusic.library
+
+import com.nickbevers.iglomusic.library.model.Album
+import com.nickbevers.iglomusic.library.model.AlbumView
+import com.nickbevers.iglomusic.library.model.Artist
+import com.nickbevers.iglomusic.library.model.ArtistView
+import com.nickbevers.iglomusic.library.model.Genre
+import com.nickbevers.iglomusic.library.model.GenreView
+import com.nickbevers.iglomusic.library.model.Playlist
+import com.nickbevers.iglomusic.library.model.SearchResult
+import com.nickbevers.iglomusic.library.model.Status
+import com.nickbevers.iglomusic.library.model.objects
+import com.nickbevers.iglomusic.secure.TokenStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class LibraryClient internal constructor(
+    private val address: LibraryAddress,
+    private val readToken: () -> String?,
+    private val onError: (LibraryError) -> Unit = {},
+) {
+    constructor(
+        address: LibraryAddress,
+        tokenStore: TokenStore,
+        onError: (LibraryError) -> Unit = {},
+    ) : this(address, tokenStore::read, onError)
+
+    suspend fun status(): Status = obj("status", Status::fromJson)
+    suspend fun artists(): List<Artist> = list("artists", Artist::fromJson)
+    suspend fun artist(id: String): ArtistView = obj("artists/${encode(id)}", ArtistView::fromJson)
+    suspend fun albums(): List<Album> = list("albums", Album::fromJson)
+    suspend fun album(id: String): AlbumView = obj("albums/${encode(id)}", AlbumView::fromJson)
+    suspend fun genres(): List<Genre> = list("genres", Genre::fromJson)
+    suspend fun genre(id: String): GenreView = obj("genres/${encode(id)}", GenreView::fromJson)
+    suspend fun playlists(): List<Playlist> = list("playlists", Playlist::fromJson)
+    suspend fun playlist(name: String): Playlist = obj("playlists/${encode(name)}", Playlist::fromJson)
+    suspend fun search(query: String): SearchResult = obj("search?q=${encode(query)}", SearchResult::fromJson)
+
+    suspend fun cover(id: String, size: Int = 320): ByteArray? =
+        request("albums/${encode(id)}/cover?size=$size", onNotFound = { null }) { connection ->
+            val mediaType = connection.contentType?.substringBefore(';')?.trim()
+            if (!mediaType.equals("image/jpeg", ignoreCase = true)) throw LibraryError.NotALibrary()
+            connection.inputStream.use { it.readBytes() }
+        }
+
+    private suspend fun <T> obj(path: String, parse: (JSONObject) -> T): T = request(path) {
+        parse(readJson(it.inputStream.readBody()) as? JSONObject ?: throw LibraryError.NotALibrary())
+    }
+
+    private suspend fun <T> list(path: String, parse: (JSONObject) -> T): List<T> = request(path) {
+        val array = readJson(it.inputStream.readBody()) as? JSONArray ?: throw LibraryError.NotALibrary()
+        array.objects(parse)
+    }
+
+    private fun InputStream.readBody(): String =
+        bufferedReader(Charsets.UTF_8).use { it.readText() }
+
+    private fun readJson(body: String): Any {
+        val json = JSONTokener(body)
+        val value = json.nextValue()
+        if (json.nextClean() != '\u0000') throw LibraryError.NotALibrary()
+        return value
+    }
+
+    private suspend fun <T> request(
+        path: String,
+        method: String = "GET",
+        onNotFound: (() -> T)? = null,
+        read: (HttpURLConnection) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        try {
+            val connection = URL("${address.url}api/$path").openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = method
+                connection.connectTimeout = TIMEOUT_MS
+                connection.readTimeout = TIMEOUT_MS
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
+
+                val token = readToken()
+                if (!token.isNullOrEmpty()) {
+                    if (token.any { it !in ' '..'~' }) throw LibraryError.WrongToken()
+                    connection.setRequestProperty("Authorization", "Bearer $token")
+                }
+                if (method != "GET") connection.setRequestProperty("X-Iglo-Request", "1")
+
+                when (val code = connection.responseCode) {
+                    HttpURLConnection.HTTP_UNAUTHORIZED -> throw LibraryError.WrongToken()
+                    in 200..299 -> read(connection)
+                    -1, in 300..399 -> throw LibraryError.NotALibrary()
+                    else -> {
+                        val stream = if (code >= 400) connection.errorStream else connection.inputStream
+                        val body = stream?.readBody().orEmpty()
+                        val onMissing = onNotFound.takeIf { code == HttpURLConnection.HTTP_NOT_FOUND }
+                        if (body.isNotEmpty() || onMissing == null) {
+                            val error = readJson(body) as? JSONObject
+                            if (error?.opt("error") !is String) throw LibraryError.NotALibrary()
+                        }
+                        if (onMissing != null) onMissing() else throw LibraryError.Server(code)
+                    }
+                }
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: IOException) {
+            fail(LibraryError.Unreachable())
+        } catch (_: JSONException) {
+            fail(LibraryError.NotALibrary())
+        } catch (error: LibraryError) {
+            fail(error)
+        }
+    }
+
+    private fun fail(error: LibraryError): Nothing {
+        onError(error)
+        throw error
+    }
+
+    private fun encode(value: String): String =
+        URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20").replace(".", "%2E")
+
+    private companion object {
+        const val TIMEOUT_MS = 5_000
+    }
+}

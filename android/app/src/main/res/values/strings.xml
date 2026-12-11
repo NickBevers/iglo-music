@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Iglo Music</string>
+    <string name="home_tab">Home</string>
+    <string name="library_tab">Library</string>
+    <string name="downloads_tab">Downloads</string>
+    <string name="downloads_later">Downloads will arrive in a later update.</string>
+    <string name="avatar_menu_action">App menu</string>
+    <string name="library_connection_action">Library connection</string>
+    <string name="pi_remote_action">Pi remote</string>
+    <string name="go_back">Go back</string>
     <string name="connect_title">Connect to your player</string>
     <string name="address_label">Player address</string>
     <string name="address_hint">iglo-pi:8791</string>
@@ -38,6 +46,11 @@
     <string name="download_blocked">Download unavailable.</string>
     <string name="help_action">Help</string>
     <string name="help_title">How Iglo Music works</string>
+    <string name="native_help_instructions">Open Library connection from the app menu to set up library browsing.\n\nTo control playback on your Pi, choose Pi remote from the app menu.</string>
     <string name="help_instructions">Your Pi plays the music. This app is your remote.\n\n1. Join your home Wi-Fi or connect to Tailscale.\n\n2. Enter your Pi’s address, such as iglo-pi:8791.\n\n3. Enter the player token if asked. Open Library and pick a track.\n\nTap the player bar at the bottom of Library to open Now playing. Swipe left or right over the cover to change tracks. Tap or drag Up next to open the queue, and hold a track there to move or remove it.</string>
     <string name="help_done">Done</string>
+    <string name="library_unreachable">Could not reach the library. Check the address and your connection.</string>
+    <string name="library_not_a_library">This address did not return Iglo Music library data.</string>
+    <string name="library_wrong_token">The library requires a valid token. Check your token and try again.</string>
+    <string name="library_server_error">The library returned an error. Try again.</string>
 </resources>

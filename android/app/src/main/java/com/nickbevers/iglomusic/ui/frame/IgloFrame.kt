@@ -1,0 +1,236 @@
+package com.nickbevers.iglomusic.ui.frame
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hierarchy
+import com.nickbevers.iglomusic.library.LibraryConnection
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navigation
+import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.Appearance
+import com.nickbevers.iglomusic.ui.connect.ConnectScreen
+import com.nickbevers.iglomusic.ui.connect.ConnectViewModel
+import com.nickbevers.iglomusic.ui.dialog.IgloDialog
+import com.nickbevers.iglomusic.ui.downloads.DownloadsScreen
+import com.nickbevers.iglomusic.ui.frame.bottomnavigation.BottomNavigation
+import com.nickbevers.iglomusic.ui.frame.topbar.FrameTopBar
+import com.nickbevers.iglomusic.ui.help.HelpDialog
+import com.nickbevers.iglomusic.ui.home.HomeScreen
+import com.nickbevers.iglomusic.ui.library.LibraryScreen
+import com.nickbevers.iglomusic.ui.library.detail.DetailKind
+import com.nickbevers.iglomusic.ui.library.detail.LibraryDetailScreen
+import com.nickbevers.iglomusic.ui.settings.SettingsDialog
+
+object Routes {
+    const val HOME = "home"
+    const val LIBRARY = "library"
+    const val DOWNLOADS = "downloads"
+    const val CONNECT = "connect"
+}
+
+internal enum class Tab(val graph: String, val root: String, val label: Int, val icon: Int) {
+    HOME("home_tab", Routes.HOME, R.string.home_tab, R.drawable.ic_tab_home),
+    LIBRARY("library_tab", Routes.LIBRARY, R.string.library_tab, R.drawable.ic_tab_library),
+    DOWNLOADS("downloads_tab", Routes.DOWNLOADS, R.string.downloads_tab, R.drawable.ic_tab_downloads),
+}
+
+private enum class FrameDialog { SETTINGS, HELP }
+
+@Composable
+fun IgloFrame(
+    appearance: Appearance,
+    onAppearanceChange: (Appearance) -> Unit,
+    onPiRemote: () -> Unit,
+    miniPlayer: @Composable () -> Unit = {},
+) {
+    val model: FrameViewModel = viewModel()
+    val startRoute by model.startRoute.collectAsStateWithLifecycle()
+    val route = startRoute ?: return
+    val navController = rememberNavController()
+    val initialRoute = rememberSaveable { route }
+    val notice by model.notice.collectAsStateWithLifecycle()
+    val entry by navController.currentBackStackEntryAsState()
+    val destination = entry?.destination
+    val currentTab = Tab.entries.firstOrNull { tab ->
+        destination?.hierarchy?.any { it.route == tab.graph } == true
+    }
+    var tabHistory by rememberSaveable(
+        stateSaver = listSaver<List<String>, String>(save = { it }, restore = { it }),
+    ) { mutableStateOf(emptyList()) }
+    var dialog by rememberSaveable { mutableStateOf<FrameDialog?>(null) }
+    var connectFromMenu by rememberSaveable { mutableStateOf(false) }
+
+    fun openTab(previousGraph: String, nextGraph: String) {
+        navController.navigate(nextGraph) {
+            popUpTo(previousGraph) {
+                inclusive = true
+                saveState = true
+            }
+            restoreState = true
+        }
+    }
+
+    fun switchTab(previousTab: Tab, nextTab: Tab) {
+        openTab(previousTab.graph, nextTab.graph)
+        // Home is always the last stop before leaving the app.
+        tabHistory = when {
+            nextTab == Tab.HOME -> emptyList()
+            previousTab == Tab.HOME -> tabHistory
+            else -> (tabHistory - previousTab.graph - nextTab.graph) + previousTab.graph
+        }
+    }
+
+    fun openConnect(fromMenu: Boolean) {
+        connectFromMenu = fromMenu
+        navController.navigate(Routes.CONNECT) { launchSingleTop = true }
+    }
+
+    fun openDetail(kind: DetailKind, id: String) {
+        navController.navigate("${Routes.LIBRARY}/${kind.path}/${Uri.encode(id)}")
+    }
+
+    val canReturnToTab = currentTab != null && currentTab != Tab.HOME && destination?.route == currentTab.root
+    val showBack = when {
+        currentTab != null -> destination?.route != currentTab.root
+        destination?.route == Routes.CONNECT -> connectFromMenu && navController.previousBackStackEntry != null
+        else -> false
+    }
+
+    fun goBack() {
+        if (canReturnToTab) {
+            openTab(checkNotNull(currentTab).graph, tabHistory.lastOrNull() ?: Tab.HOME.graph)
+            tabHistory = tabHistory.dropLast(1)
+        } else {
+            navController.popBackStack()
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            FrameTopBar(
+                showBack = showBack,
+                onBack = ::goBack,
+                onSettings = { dialog = FrameDialog.SETTINGS },
+                onHelp = { dialog = FrameDialog.HELP },
+                onConnect = { openConnect(fromMenu = true) },
+                onPiRemote = onPiRemote,
+            )
+        },
+        bottomBar = {
+            if (currentTab != null) {
+                Column {
+                    miniPlayer()
+                    BottomNavigation(currentTab) { nextTab ->
+                        if (nextTab != currentTab) {
+                            switchTab(currentTab, nextTab)
+                        }
+                    }
+                }
+            }
+        },
+    ) { padding: PaddingValues ->
+        NavHost(
+            navController = navController,
+            startDestination = initialRoute,
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+        ) {
+            val connectFromContent = { openConnect(fromMenu = false) }
+            navigation(startDestination = Routes.HOME, route = Tab.HOME.graph) {
+                composable(Routes.HOME) {
+                    val source by model.source.collectAsStateWithLifecycle()
+                    HomeScreen(source, model.covers, connectFromContent, onAlbum = { id ->
+                        switchTab(Tab.HOME, Tab.LIBRARY)
+                        openDetail(DetailKind.ALBUM, id)
+                    })
+                }
+            }
+            navigation(startDestination = Routes.LIBRARY, route = Tab.LIBRARY.graph) {
+                composable(Routes.LIBRARY) {
+                    val source by model.source.collectAsStateWithLifecycle()
+                    LibraryScreen(source, model.covers, connectFromContent, ::openDetail)
+                }
+                DetailKind.entries.forEach { kind ->
+                    composable("${Routes.LIBRARY}/${kind.path}/{id}") { detailEntry ->
+                        val source by model.source.collectAsStateWithLifecycle()
+                        LibraryDetailScreen(
+                            kind = kind,
+                            id = checkNotNull(detailEntry.arguments?.getString("id")),
+                            source = source,
+                            covers = model.covers,
+                            onConnect = connectFromContent,
+                            onAlbum = { openDetail(DetailKind.ALBUM, it) },
+                        )
+                    }
+                }
+            }
+            navigation(startDestination = Routes.DOWNLOADS, route = Tab.DOWNLOADS.graph) {
+                composable(Routes.DOWNLOADS) { DownloadsScreen() }
+            }
+            composable(Routes.CONNECT) {
+                val connectModel = viewModel {
+                    ConnectViewModel(model.connection, model.tokenStore, model::tokenRemoved)
+                }
+                ConnectScreen(connectModel) { result ->
+                    model.connected(result)
+                    val previousTab = Tab.entries.firstOrNull { tab ->
+                        navController.previousBackStackEntry?.destination?.hierarchy?.any { it.route == tab.graph } == true
+                    }
+                    when (previousTab) {
+                        null -> navController.navigate(Tab.LIBRARY.graph) {
+                            popUpTo(Routes.CONNECT) { inclusive = true }
+                        }
+                        Tab.LIBRARY -> navController.popBackStack(Routes.LIBRARY, inclusive = false)
+                        else -> {
+                            navController.popBackStack()
+                            switchTab(previousTab, Tab.LIBRARY)
+                            navController.popBackStack(Routes.LIBRARY, inclusive = false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The host handles Back inside a tab. At the root, restore the previous tab.
+    BackHandler(enabled = canReturnToTab, onBack = ::goBack)
+
+    notice?.let { result ->
+        IgloDialog(R.string.library_connection_success, model::dismissNotice) {
+            val location = when (result.location) {
+                LibraryConnection.Location.HOME -> R.string.library_home_answered
+                LibraryConnection.Location.AWAY -> R.string.library_away_answered
+            }
+            Text(stringResource(location, result.address.url))
+            if (!result.address.isEncrypted) {
+                Text(stringResource(R.string.library_cleartext_notice))
+            }
+        }
+    }
+
+    when (dialog) {
+        FrameDialog.SETTINGS -> SettingsDialog(appearance, onAppearanceChange) { dialog = null }
+        FrameDialog.HELP -> HelpDialog { dialog = null }
+        null -> Unit
+    }
+}

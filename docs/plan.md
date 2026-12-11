@@ -85,8 +85,16 @@ seconds, shuffle off restores the order from before, repeat is off, one or
 all. So a user sees the same behaviour in both modes.
 
 The switch sits where the user expects an output picker: in the mini player
-and in Now Playing. What happens to the queue when the mode changes is an
-open question, below.
+and in Now Playing. When the mode changes, the app offers to move the queue
+and the position: "Continue on the Pi?" or "Continue on this phone?". With
+yes, it reads the queue on one side, plays it on the other at the same place,
+and stops the first side. The player API can do this today. With no, each
+side keeps its own queue. A song the phone has not downloaded can still play
+there when streaming is allowed, see below; otherwise the app says which
+songs it skipped.
+
+The Pi keeps serving its own phone page for browsers, so a laptop or a
+guest's phone can still control it. It gets light upkeep, not new features.
 
 ### The feel
 
@@ -109,9 +117,14 @@ the SIL Open Font License, as the phone page does.
 
 ### How the phone reaches the library
 
-The phone talks straight to iglo-music-library, over home Wi-Fi or over
-Tailscale. The user enters one address and the library token once. The phone
-uses:
+The phone talks straight to iglo-music-library. It knows two addresses:
+
+- a **home address**, used on the home network, where Tailscale stays off;
+- an **away address**, the library's Tailscale name, used everywhere else.
+
+The app tries the home address first and falls back to the away address. It
+remembers which one answered and tries that one first next time. The user
+enters both addresses and the library token once. The phone uses:
 
 - `GET /api/status` to see whether the library is reachable, and its
   `scanned` time to tell whether anything may have changed since the last
@@ -142,7 +155,8 @@ files go when the app is uninstalled.
   renames it when it is complete.
 - **Covers** are kept at 320 for lists and grids and at 600 for Now Playing.
   160 is for the smallest rows if 320 turns out to be heavy.
-- **Settings** (mode, theme, Wi-Fi only) are plain preferences.
+- **Settings** (mode, theme, Wi-Fi only, streaming on mobile data, the two
+  addresses) are plain preferences.
 - **Tokens** are encrypted, see below. `allowBackup` stays off, so none of it
   goes to a cloud backup.
 
@@ -150,10 +164,10 @@ files go when the app is uninstalled.
 
 - The user downloads chosen items only: an album, an artist or a playlist.
   There is no "download everything".
-- A downloaded item is a pin. A pinned playlist stays in sync: when the
-  playlist changes on the share, the next sync downloads the new songs and
-  lets go of the ones that left. Proposal: albums and artists follow the same
-  rule, so a new album of a pinned artist comes down too.
+- A downloaded item is a pin, and every pin follows the library. A pinned
+  playlist gets the songs added to it on the share. A pinned album picks up
+  added or retagged tracks. A pinned artist gets new albums as they arrive.
+  Songs that left a pin are deleted from the phone at the next sync.
 - A song file is kept while at least one pin needs it. Removing a pin
   deletes only the files that no other pin needs.
 - Downloads default to Wi-Fi only (an unmetered network). A setting allows
@@ -167,6 +181,14 @@ files go when the app is uninstalled.
   it counts.
 - Downloads shows what is pinned, what is waiting, the space used, and a way
   to remove a pin.
+
+### Streaming
+
+When the library is reachable, the phone may also play a song it has not
+downloaded, from `GET /api/tracks/{id}/file`. Media3 reads it with range
+requests and the token in the header. Streaming defaults to Wi-Fi only; a
+setting allows mobile data, off by default. When the library can't be
+reached, songs that are not downloaded show dimmed and can't be played.
 
 ### Playlists offline
 
@@ -203,9 +225,20 @@ library service, which keeps every old call working:
 - Optional: a `modified` time beside the version, only to show "changed 2
   hours ago" in the conflict dialog.
 
-Two smaller gaps stay open questions: a rename on the share looks to the
-phone like one playlist gone and another one new, and `PUT` refuses a track ID
-that is no longer in the library.
+Two more gaps, with the chosen answer:
+
+- **Renames.** A rename on the share looks to the phone like one playlist
+  gone and another one new. The library gives each playlist a stable `id`
+  that survives a rename, kept beside the `.m3u8` in the library's data
+  folder, not in the file, so other players still read it. The phone keys its
+  copy on that `id` and follows a rename with its offline edits intact. The
+  name stays usable in every call, so old clients keep working.
+- **Songs that left the library.** When a phone edit holds a song whose file
+  was deleted or moved, the line stays in the `.m3u8`, as the library already
+  keeps unavailable lines today. The phone shows it greyed out, and it plays
+  again if the file comes back. Nothing is dropped silently. `PUT` must
+  therefore accept an ID that is no longer in the index when that line was
+  already in the playlist.
 
 ### The token
 
@@ -223,8 +256,30 @@ remote mode.
   library token, because the player's `/library/...` proxy added it. The
   phone now holds it, so a lost phone means a new library token. The Pi's
   phone page in a browser keeps using the proxy.
-- The library speaks plain HTTP. Over Tailscale the link is encrypted. On
-  home Wi-Fi it is not, as today.
+- See the next section for the link itself.
+
+### The home network is not encrypted
+
+Tailscale stays off at home, so on the home network the phone talks to the
+library over plain HTTP. Anyone on that Wi-Fi, such as a guest or a
+compromised smart device, could read the library token as it passes. With it
+they could browse and download the whole library and edit or delete
+playlists on the share. Away from home, Tailscale encrypts the link.
+
+Plan:
+
+- **HTTPS for the library**, milestone 2, before downloads and playlist sync
+  make the token more valuable. The library service serves TLS with Go's
+  standard library and a self-signed certificate it makes on first start and
+  keeps in its data folder. The app pins that certificate's fingerprint the
+  first time it connects, after showing it to the user, and refuses a
+  different one afterwards. No certificate authority, no new dependency.
+  Plain HTTP stays available for the Pi player and old clients, on its own
+  port or behind a flag.
+- **Until then**, the connect screen says plainly when a link is not
+  encrypted, and the token on the phone can be replaced at any time.
+- **Outside this repository:** keep guests on a guest network, apart from
+  the network the library is on.
 
 ### Dependencies
 
@@ -291,31 +346,37 @@ the phone early and keeps the risky parts small.
 1. **The native app skeleton.** Compose, the design tokens in Light and Dark,
    bottom navigation, connecting to the library with the token in the
    Keystore, and browsing the library online. No playback. The WebView remote
-   stays reachable from the app until milestone 8. The Android build joins
+   stays reachable from the app until milestone 9. The Android build joins
    CI. See [PROMPT.md](../PROMPT.md).
-2. **Downloads.** Pins for albums, artists and playlists, Room, WorkManager,
-   Wi-Fi only, resume with ranges, covers, and the Downloads screen with the
-   space used.
-3. **Local playback.** The Media3 service with the notification, the lock
+2. **HTTPS for the library.** TLS in the library service with a self-signed
+   certificate, and pinning in the app, as described above. Go and Android in
+   one PR, since neither half is useful alone. Old plain HTTP clients keep
+   working.
+3. **Downloads.** Pins for albums, artists and playlists that follow the
+   library, Room, WorkManager, Wi-Fi only, resume with ranges, covers, and
+   the Downloads screen with the space used.
+4. **Local playback.** The Media3 service with the notification, the lock
    screen, Bluetooth and headset buttons and audio focus. The mini player
-   and Now Playing, for downloaded songs. Check here which formats the
-   library holds against what Media3 plays on the phone's Android versions.
-4. **The queue.** Up next as a drawer with its two heights, the long press
+   and Now Playing, for downloaded songs, and streaming of the rest when the
+   library is reachable. Check here which formats the library holds against
+   what Media3 plays on the phone's Android versions.
+5. **The queue.** Up next as a drawer with its two heights, the long press
    menu, Clear queue with its confirmation, shuffle and repeat by the rules
    of the player API, and the queue restored after a restart.
-5. **Pinned items stay in sync.** A periodic sync when the library is
+6. **Pinned items stay in sync.** A periodic sync when the library is
    reachable: new songs come down, songs that left a pin go.
-6. **Playlist versions in the library service.** The API change above, in
-   Go, with tests, in `api/types.go` and [api.md](api.md). Old calls keep
-   working. This can run in parallel with 2 to 5.
-7. **Playlists offline.** Make and edit playlists on the phone, sync them
+7. **Playlist versions and IDs in the library service.** The API changes
+   above, in Go, with tests, in `api/types.go` and [api.md](api.md): a
+   version and `If-Match`, a stable `id`, and keeping unavailable lines on
+   `PUT`. Old calls keep working. This can run in parallel with 3 to 6.
+8. **Playlists offline.** Make and edit playlists on the phone, sync them
    back with `If-Match`, and the dialog that asks which to keep.
-8. **Remote mode.** The switch, the player API client with the event stream
-   and the slow poll, the player token in the Keystore. The WebView shell
-   goes.
-9. **Home.** The art led Home from what the phone knows: recently played,
+9. **Remote mode.** The switch, the offer to move the queue, the player API
+   client with the event stream and the slow poll, the player token in the
+   Keystore. The WebView shell goes. The Pi's phone page stays for browsers.
+10. **Home.** The art led Home from what the phone knows: recently played,
    downloads, playlists.
-10. **A release.** The release build for the private F-Droid repository, the
+11. **A release.** The release build for the private F-Droid repository, the
     memory numbers, and the README for testing on the phone.
 
 ## Choices
@@ -335,22 +396,24 @@ the phone early and keeps the risky parts small.
   rebuilt. The one exception is a playlist edit the phone has not sent yet;
   the app says so before it lets the user delete it.
 
+## Decided
+
+Decided on 2026-12-11:
+
+- **The queue across modes:** the app offers to move the queue and the
+  position when the mode changes.
+- **Streaming:** allowed when the library is reachable, Wi-Fi only by
+  default, with a setting for mobile data.
+- **Pins:** albums and artists follow the library, like playlists.
+- **Addresses:** a home address without Tailscale, and the Tailscale name
+  away from home. This makes HTTPS for the library milestone 2.
+- **Playlist renames:** the library gives playlists a stable `id`.
+- **Songs that left the library:** their lines stay, greyed out on the phone.
+- **The Pi's phone page:** it stays for browsers.
+
 ## Open questions
 
-- **The queue across modes.** Does switching from the phone to the Pi hand
-  the queue and the position over, and back? The Pi can play any song; the
-  phone only what it downloaded.
-- **Streaming on the phone.** When the library is reachable, may the phone
-  play a song it has not downloaded, from `/api/tracks/{id}/file`? The plan
-  says downloads only.
-- **Pins for albums and artists.** Do they follow changes like playlists, as
-  proposed?
-- **Addresses.** One library address, or a home address and a Tailscale
-  address tried in turn?
-- **Playlist renames and gone songs.** How does the phone tell a rename on the
-  share from a delete and a new playlist? And what does it do when `PUT`
-  refuses a song that left the library: drop it with a notice, or ask?
-- **The phone page.** Does the Pi keep serving it for browsers once the app
-  has remote mode?
-- **The library's reach.** Is the library port reachable from the phone over
-  the home network and Tailscale today? That is Iglo-OS work.
+- **The library's reach.** Can the phone reach the library port at home and
+  over Tailscale today? That is Iglo-OS work. Check it before milestone 1 is
+  tested on the phone; until then, test against a library service on a
+  computer on the home network.

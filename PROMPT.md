@@ -54,15 +54,22 @@ playback yet. Read these first, in this order:
 - Leave a slot for the mini player above the bottom navigation. It stays
   empty in this milestone.
 - Home shows an art led grid of albums from the library, as a placeholder
-  until milestone 9. Downloads shows an empty state that says downloads come
-  next.
+  until milestone 10. Downloads shows an empty state that says downloads come
+  in a later update.
 - An avatar menu at the top, as today, with Settings, Help and the library
   connection.
 
 ### 3. Connecting to the library (`library`, `secure`)
 
-- A connect screen: the library address and the token. A bare host uses port
-  8790. Reuse the checks of `PlayerOrigin` for the address; don't copy them.
+- A connect screen: a home address, an away address (the library's Tailscale
+  name) and the token. A bare host uses port 8790. Reuse the checks of
+  `PlayerOrigin` for the addresses; don't copy them. The away address is
+  optional.
+- The client tries the home address first and the away address second, and
+  remembers which one answered. See "How the phone reaches the library" in
+  [docs/plan.md](docs/plan.md).
+- The connect screen says plainly when the link is plain HTTP and therefore
+  not encrypted. HTTPS for the library is milestone 2.
 - The app tests the pair with `GET /api/status` and says plainly what went
   wrong: no route to the host, not a library service, or a wrong token (401).
 - `TokenStore`: an AES key made in the Android Keystore, never exported. The
@@ -91,7 +98,7 @@ playback yet. Read these first, in this order:
 
 ### 5. The Pi remote stays
 
-The WebView remote is how the phone reaches the Pi until milestone 8. Keep it
+The WebView remote is how the phone reaches the Pi until milestone 9. Keep it
 reachable from the avatar menu as "Pi remote", with its own saved address.
 Move its code; don't rewrite it.
 
@@ -142,7 +149,9 @@ Play services. Room, WorkManager and Media3 come in later milestones.
    `adb install -r app/build/outputs/apk/debug/app-debug.apk`. The theme
    choice from the old app is still there.
 3. Enter the library address with a wrong token: the app says the token is
-   wrong. Enter the right one: Library opens.
+   wrong. Enter the right one: Library opens. Enter a home address that
+   doesn't answer and a working away address: the app falls back to the away
+   address.
 4. Browse artists, albums, genres and playlists. Open an album and an
    artist. Search for a known track. Covers load as you scroll, and the album
    without a cover shows the placeholder.

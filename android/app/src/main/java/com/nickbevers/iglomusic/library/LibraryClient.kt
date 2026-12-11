@@ -66,6 +66,24 @@ class LibraryClient internal constructor(
             connection.inputStream.use { it.readBytes() }
         }
 
+    internal suspend fun <T> trackFile(
+        id: String,
+        offset: Long,
+        validator: String?,
+        read: suspend (HttpURLConnection) -> T,
+    ): T = request(
+        "tracks/${encode(id)}/file",
+        headers = buildMap {
+            put("Accept-Encoding", "identity")
+            if (offset > 0 && validator != null) {
+                put("Range", "bytes=$offset-")
+                put("If-Range", validator)
+            }
+        },
+        acceptUnsatisfiedRange = true,
+        read = read,
+    )
+
     private suspend fun <T> obj(path: String, parse: (JSONObject) -> T): T = request(path) {
         parse(readJson(it.inputStream.readBody()) as? JSONObject ?: throw LibraryError.NotALibrary())
     }
@@ -89,7 +107,9 @@ class LibraryClient internal constructor(
         path: String,
         method: String = "GET",
         onNotFound: (() -> T)? = null,
-        read: (HttpURLConnection) -> T,
+        headers: Map<String, String> = emptyMap(),
+        acceptUnsatisfiedRange: Boolean = false,
+        read: suspend (HttpURLConnection) -> T,
     ): T = withContext(Dispatchers.IO) {
         try {
             val connection = URL("${address.url}api/$path").openConnection() as HttpURLConnection
@@ -104,6 +124,8 @@ class LibraryClient internal constructor(
                 connection.instanceFollowRedirects = false
                 connection.useCaches = false
 
+                headers.forEach(connection::setRequestProperty)
+
                 val token = readToken()
                 if (!token.isNullOrEmpty()) {
                     if (token.any { it !in ' '..'~' }) throw LibraryError.WrongToken()
@@ -111,10 +133,12 @@ class LibraryClient internal constructor(
                 }
                 if (method != "GET") connection.setRequestProperty("X-Iglo-Request", "1")
 
-                when (val code = connection.responseCode) {
-                    HttpURLConnection.HTTP_UNAUTHORIZED -> throw LibraryError.WrongToken()
-                    in 200..299 -> read(connection)
-                    -1, in 300..399 -> throw LibraryError.NotALibrary()
+                val code = connection.responseCode
+                when {
+                    code == HttpURLConnection.HTTP_UNAUTHORIZED -> throw LibraryError.WrongToken()
+                    code in 500..599 || code == 408 || code == 429 -> throw LibraryError.Unreachable()
+                    code in 200..299 || (code == 416 && acceptUnsatisfiedRange) -> read(connection)
+                    code == -1 || code in 300..399 -> throw LibraryError.NotALibrary()
                     else -> {
                         val stream = if (code >= 400) connection.errorStream else connection.inputStream
                         val body = stream?.readBody().orEmpty()

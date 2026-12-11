@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,15 +22,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.ui.Appearance
 import com.nickbevers.iglomusic.ui.dialog.IgloDialog
+import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
+import com.nickbevers.iglomusic.ui.settings.mobiledata.MobileDataSetting
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 @Composable
-fun SettingsDialog(
+internal fun SettingsDialog(
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit,
+    downloads: DownloadsViewModel,
     onDismiss: () -> Unit,
 ) {
     IgloDialog(R.string.settings_title, onDismiss) {
@@ -67,5 +72,8 @@ fun SettingsDialog(
                 }
             }
         }
+        val allowed by downloads.downloadOnMobileData.collectAsStateWithLifecycle()
+        val saving by downloads.savingMobileData.collectAsStateWithLifecycle()
+        MobileDataSetting(allowed, !saving, downloads::setDownloadOnMobileData)
     }
 }

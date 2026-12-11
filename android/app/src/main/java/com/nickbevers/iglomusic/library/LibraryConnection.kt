@@ -70,9 +70,11 @@ class LibraryConnection internal constructor(
 
     fun client(address: LibraryAddress): LibraryClient = LibraryClient(address, tokenStore::read, pins::tls)
 
-    suspend fun resolve(): Result = withContext(Dispatchers.IO) {
+    suspend fun resolve(): Result = resolve(homeFirst = false)
+
+    internal suspend fun resolve(homeFirst: Boolean): Result = withContext(Dispatchers.IO) {
         val (savedAddresses, awayFirst) = synchronized(lock) {
-            addresses() to (preferences.getString(LAST_ANSWER, null) == Location.AWAY.name)
+            addresses() to (!homeFirst && preferences.getString(LAST_ANSWER, null) == Location.AWAY.name)
         }
         val result = probe(savedAddresses, awayFirst, ::client)
         if (result is Result.Connected) {

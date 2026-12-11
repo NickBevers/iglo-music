@@ -35,9 +35,9 @@ class LibraryClientTest {
             val unauthorized = client.failure()
             assertTrue(unauthorized is LibraryError.WrongToken)
             assertEquals(R.string.library_wrong_token, unauthorized.stringRes())
-            code.set(500)
+            code.set(404)
             val serverError = client.failure() as LibraryError.Server
-            assertEquals(500, serverError.code)
+            assertEquals(404, serverError.code)
             assertEquals(R.string.library_server_error, serverError.stringRes())
         }
     }
@@ -67,13 +67,28 @@ class LibraryClientTest {
     }
 
     @Test
-    fun rejectsHtmlOnStatus404And500() = runTest {
-        val code = AtomicInteger(404)
-        FakeLibrary({ it.reply(code.get(), "<html><title>Error</title></html>", "text/html") }).use { library ->
+    fun retriesTemporaryStatusesRegardlessOfTheBody() = runTest {
+        val responses = ConcurrentLinkedQueue(
+            listOf(
+                Triple(404, "<html>Error</html>", "text/html"),
+                Triple(408, "", "text/plain"),
+                Triple(429, """{"error":"Too many requests"}""", "application/json"),
+                Triple(500, """{"error":"Unavailable"}""", "application/json"),
+                Triple(502, "<html>Error</html>", "text/html"),
+                Triple(599, "", "text/plain"),
+            ),
+        )
+        FakeLibrary({
+            val (code, body, type) = responses.remove()
+            it.reply(code, body, type)
+        }).use { library ->
             val client = LibraryClient(library.address, FakeTokenStore())
             assertTrue(client.failure() is LibraryError.NotALibrary)
-            code.set(500)
-            assertTrue(client.failure() is LibraryError.NotALibrary)
+            repeat(5) {
+                val error = client.failure()
+                assertTrue(error is LibraryError.Unreachable)
+                assertEquals(R.string.library_unreachable, error.stringRes())
+            }
         }
     }
 

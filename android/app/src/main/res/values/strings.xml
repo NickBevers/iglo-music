@@ -4,7 +4,6 @@
     <string name="home_tab">Home</string>
     <string name="library_tab">Library</string>
     <string name="downloads_tab">Downloads</string>
-    <string name="downloads_later">Downloads will arrive in a later update.</string>
     <string name="avatar_menu_action">App menu</string>
     <string name="library_connection_action">Library connection</string>
     <string name="pi_remote_action">Pi remote</string>

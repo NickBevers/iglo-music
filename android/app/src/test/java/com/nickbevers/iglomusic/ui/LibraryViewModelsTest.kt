@@ -81,7 +81,7 @@ class LibraryViewModelsTest {
             val source = LibrarySource(connection(server.address, token))
             home.albums.show(source)
             assertSame(LibraryState.Loading, home.albums.state.value)
-            assertEquals(LibraryState.Error(R.string.library_server_error), home.albums.state.awaitResult())
+            assertEquals(LibraryState.Error(R.string.library_unreachable), home.albums.state.awaitResult())
 
             responseCode.set(200)
             home.albums.retry()
@@ -108,7 +108,7 @@ class LibraryViewModelsTest {
                     val cases = listOf(
                         Triple(wrongToken.address, notALibrary.address, LibraryError.WrongToken::class.java),
                         Triple(notALibrary.address, server.address, LibraryError.NotALibrary::class.java),
-                        Triple(server.address, unreachable, LibraryError.Server::class.java),
+                        Triple(server.address, unreachable, LibraryError.Unreachable::class.java),
                     )
                     for ((first, second, expected) in cases) {
                         connection.save(first, second)

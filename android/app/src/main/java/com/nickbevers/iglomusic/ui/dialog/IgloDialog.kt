@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,7 @@ internal fun IgloDialog(
     @StringRes confirmLabel: Int = R.string.help_done,
     onConfirm: () -> Unit = onDismiss,
     @StringRes dismissLabel: Int? = null,
+    confirmDescription: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -71,7 +73,9 @@ internal fun IgloDialog(
                     }
                     Button(
                         onClick = onConfirm,
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics {
+                            if (confirmDescription != null) contentDescription = confirmDescription
+                        },
                         shape = IgloRadii.full,
                     ) {
                         Text(stringResource(confirmLabel))

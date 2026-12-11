@@ -2,36 +2,51 @@ package com.nickbevers.iglomusic.ui.frame
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
-import com.nickbevers.iglomusic.library.LibraryConnection
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navigation
+import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.library.LibraryConnection
+import com.nickbevers.iglomusic.offline.download.DownloadNotification
 import com.nickbevers.iglomusic.ui.Appearance
 import com.nickbevers.iglomusic.ui.connect.ConnectScreen
 import com.nickbevers.iglomusic.ui.connect.ConnectViewModel
 import com.nickbevers.iglomusic.ui.dialog.IgloDialog
 import com.nickbevers.iglomusic.ui.downloads.DownloadsScreen
+import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.frame.bottomnavigation.BottomNavigation
 import com.nickbevers.iglomusic.ui.frame.topbar.FrameTopBar
 import com.nickbevers.iglomusic.ui.help.HelpDialog
@@ -40,6 +55,8 @@ import com.nickbevers.iglomusic.ui.library.LibraryScreen
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.library.detail.LibraryDetailScreen
 import com.nickbevers.iglomusic.ui.settings.SettingsDialog
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 
 object Routes {
     const val HOME = "home"
@@ -66,7 +83,29 @@ fun IgloFrame(
     val model: FrameViewModel = viewModel()
     val startRoute by model.startRoute.collectAsStateWithLifecycle()
     val route = startRoute ?: return
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val app = context.applicationContext as IgloMusicApplication
+    val downloads = viewModel { DownloadsViewModel(app.offlineRepository, app.downloadSettings) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val snackbar = remember { SnackbarHostState() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(downloads, lifecycle, context, resources) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            downloads.events.collect { event ->
+                when (event) {
+                    DownloadsViewModel.Event.PinSaved ->
+                        DownloadNotification.permissionForFirstPin(context)?.let { permission.launch(it) }
+                    is DownloadsViewModel.Event.Error ->
+                        launch { snackbar.showSnackbar(resources.getString(event.message)) }
+                }
+            }
+        }
+    }
     val navController = rememberNavController()
+    val scrollToTop = remember {
+        Tab.entries.associateWith { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    }
     val initialRoute = rememberSaveable { route }
     val notice by model.notice.collectAsStateWithLifecycle()
     val entry by navController.currentBackStackEntryAsState()
@@ -105,8 +144,8 @@ fun IgloFrame(
         navController.navigate(Routes.CONNECT) { launchSingleTop = true }
     }
 
-    fun openDetail(kind: DetailKind, id: String) {
-        navController.navigate("${Routes.LIBRARY}/${kind.path}/${Uri.encode(id)}")
+    fun openDetail(kind: DetailKind, id: String, tab: Tab = Tab.LIBRARY) {
+        navController.navigate("${tab.root}/${kind.path}/${Uri.encode(id)}")
     }
 
     val canReturnToTab = currentTab != null && currentTab != Tab.HOME && destination?.route == currentTab.root
@@ -127,6 +166,7 @@ fun IgloFrame(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             FrameTopBar(
                 showBack = showBack,
@@ -144,6 +184,10 @@ fun IgloFrame(
                     BottomNavigation(currentTab) { nextTab ->
                         if (nextTab != currentTab) {
                             switchTab(currentTab, nextTab)
+                        } else if (navController.currentDestination?.route == currentTab.root) {
+                            scrollToTop.getValue(currentTab).tryEmit(Unit)
+                        } else {
+                            navController.popBackStack(currentTab.root, inclusive = false)
                         }
                     }
                 }
@@ -156,36 +200,60 @@ fun IgloFrame(
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
             val connectFromContent = { openConnect(fromMenu = false) }
+            fun NavGraphBuilder.detailPages(tab: Tab) {
+                DetailKind.entries.filter { tab == Tab.LIBRARY || it.pinKind != null }.forEach { kind ->
+                    composable("${tab.root}/${kind.path}/{id}") { detailEntry ->
+                        val id = checkNotNull(detailEntry.arguments?.getString("id"))
+                        val source by model.source.collectAsStateWithLifecycle()
+                        val savedPin = if (tab == Tab.DOWNLOADS) {
+                            val pins by downloads.repository.pins.collectAsStateWithLifecycle(emptyList())
+                            pins.firstOrNull { it.kind == kind.pinKind && it.key == id }
+                        } else null
+                        LibraryDetailScreen(
+                            kind = kind,
+                            id = id,
+                            source = source,
+                            covers = model.covers,
+                            onConnect = connectFromContent,
+                            onAlbum = { openDetail(DetailKind.ALBUM, it, tab) },
+                            downloads = downloads,
+                            savedPin = savedPin,
+                        )
+                    }
+                }
+            }
             navigation(startDestination = Routes.HOME, route = Tab.HOME.graph) {
                 composable(Routes.HOME) {
                     val source by model.source.collectAsStateWithLifecycle()
-                    HomeScreen(source, model.covers, connectFromContent, onAlbum = { id ->
-                        switchTab(Tab.HOME, Tab.LIBRARY)
-                        openDetail(DetailKind.ALBUM, id)
-                    })
+                    HomeScreen(
+                        source,
+                        model.covers,
+                        connectFromContent,
+                        scrollToTop.getValue(Tab.HOME),
+                        onAlbum = { id ->
+                            switchTab(Tab.HOME, Tab.LIBRARY)
+                            openDetail(DetailKind.ALBUM, id)
+                        },
+                    )
                 }
             }
             navigation(startDestination = Routes.LIBRARY, route = Tab.LIBRARY.graph) {
                 composable(Routes.LIBRARY) {
                     val source by model.source.collectAsStateWithLifecycle()
-                    LibraryScreen(source, model.covers, connectFromContent, ::openDetail)
-                }
-                DetailKind.entries.forEach { kind ->
-                    composable("${Routes.LIBRARY}/${kind.path}/{id}") { detailEntry ->
-                        val source by model.source.collectAsStateWithLifecycle()
-                        LibraryDetailScreen(
-                            kind = kind,
-                            id = checkNotNull(detailEntry.arguments?.getString("id")),
-                            source = source,
-                            covers = model.covers,
-                            onConnect = connectFromContent,
-                            onAlbum = { openDetail(DetailKind.ALBUM, it) },
-                        )
+                    LibraryScreen(source, model.covers, connectFromContent, scrollToTop.getValue(Tab.LIBRARY)) { kind, id ->
+                        openDetail(kind, id)
                     }
                 }
+                detailPages(Tab.LIBRARY)
             }
             navigation(startDestination = Routes.DOWNLOADS, route = Tab.DOWNLOADS.graph) {
-                composable(Routes.DOWNLOADS) { DownloadsScreen() }
+                composable(Routes.DOWNLOADS) {
+                    DownloadsScreen(downloads, scrollToTop.getValue(Tab.DOWNLOADS)) { item ->
+                        val kind = DetailKind.entries.first { it.pinKind == item.kind }
+                        openDetail(kind, item.key, Tab.DOWNLOADS)
+                    }
+                }
+                detailPages(Tab.DOWNLOADS)
             }
             composable(Routes.CONNECT) {
                 val connectModel = viewModel {
@@ -229,7 +297,7 @@ fun IgloFrame(
     }
 
     when (dialog) {
-        FrameDialog.SETTINGS -> SettingsDialog(appearance, onAppearanceChange) { dialog = null }
+        FrameDialog.SETTINGS -> SettingsDialog(appearance, onAppearanceChange, downloads) { dialog = null }
         FrameDialog.HELP -> HelpDialog { dialog = null }
         null -> Unit
     }

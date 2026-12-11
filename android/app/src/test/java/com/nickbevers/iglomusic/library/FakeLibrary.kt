@@ -52,17 +52,25 @@ internal class FakeLibrary(respond: (Exchange) -> Unit) : AutoCloseable {
         fun reply(code: Int, body: String, type: String = "application/json") =
             reply(code, body.toByteArray(Charsets.UTF_8), type)
 
-        fun reply(code: Int, body: ByteArray, type: String) {
+        fun reply(
+            code: Int,
+            body: ByteArray,
+            type: String,
+            contentLength: Int = body.size,
+            beforeBody: (() -> Unit)? = null,
+        ) {
             val head = buildString {
                 append("HTTP/1.1 $code Test\r\n")
                 append("Content-Type: $type\r\n")
-                append("Content-Length: ${body.size}\r\n")
+                append("Content-Length: $contentLength\r\n")
                 append("Connection: close\r\n")
                 responseHeaders.forEach { (key, value) -> append("$key: $value\r\n") }
                 append("\r\n")
             }
             val output = socket.getOutputStream()
             output.write(head.toByteArray(Charsets.ISO_8859_1))
+            output.flush()
+            beforeBody?.invoke()
             output.write(body)
             output.flush()
         }

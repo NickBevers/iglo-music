@@ -1,12 +1,17 @@
 package com.nickbevers.iglomusic.ui
 
 import android.content.SharedPreferences
+import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.FakeLibrary
 import com.nickbevers.iglomusic.library.LibraryAddress
 import com.nickbevers.iglomusic.library.LibraryConnection
 import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.library.STATUS_JSON
+import com.nickbevers.iglomusic.library.tls.LIBRARY_PIN
+import com.nickbevers.iglomusic.library.tls.TestTlsLibrary
+import com.nickbevers.iglomusic.library.tls.fingerprint
+import com.nickbevers.iglomusic.library.tls.testCertificate
 import com.nickbevers.iglomusic.secure.FakeTokenStore
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
@@ -17,11 +22,13 @@ import com.nickbevers.iglomusic.ui.library.LibraryCategory
 import com.nickbevers.iglomusic.ui.library.LibraryViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
@@ -93,7 +100,7 @@ class LibraryViewModelsTest {
             it.bind(InetSocketAddress("127.0.0.1", 0))
             it.localPort
         }
-        val unreachable = LibraryAddress.parse("127.0.0.1:$port")
+        val unreachable = LibraryAddress.parse("http://127.0.0.1:$port")
         FakeLibrary({ it.reply(401, "") }).use { wrongToken ->
             FakeLibrary({ it.reply(404, "<html>Error</html>", "text/html") }).use { notALibrary ->
                 FakeLibrary({ it.reply(500, """{"error":"unavailable"}""") }).use { server ->
@@ -180,6 +187,114 @@ class LibraryViewModelsTest {
             assertEquals(LibraryConnection.Location.HOME, success.result.location)
             assertEquals(server.address, connection.addresses().home)
             assertEquals("new-token", token.read())
+        }
+    }
+
+    @Test
+    fun connectCanCancelThenTrustAndContinueWithTheDraftToken() = runTest {
+        val token = FakeTokenStore()
+        val connection = LibraryConnection(memoryPreferences(), token)
+        val model = ConnectViewModel(connection, token, onTokenRemoved = {})
+        assertEquals(false, model.hasToken.awaitValue { it != null })
+
+        TestTlsLibrary().use { server ->
+            model.test(server.address.url, "", "test_bearer", replacing = false)
+            val first = model.state.awaitValue { it is ConnectState.CheckKey } as ConnectState.CheckKey
+            assertEquals(LIBRARY_PIN, first.fingerprint)
+            assertEquals(false, first.changed)
+
+            model.cancelTrust()
+            assertSame(ConnectState.Ready, model.state.value)
+            assertNull(connection.addresses().home)
+            assertTrue(server.authorizationHeaders.isEmpty())
+
+            model.test(server.address.url, "", "test_bearer", replacing = false)
+            assertEquals(first, model.state.awaitValue { it is ConnectState.CheckKey })
+            model.trustKey()
+            model.state.awaitValue { it is ConnectState.Saved }
+            assertEquals("test_bearer", token.read())
+            assertEquals(listOf("Bearer test_bearer"), server.authorizationHeaders.toList())
+        }
+    }
+
+    @Test
+    fun connectKeepsTheSavedPinWhenTheTrustedDraftFails() = runTest {
+        val token = FakeTokenStore("test_bearer")
+        val preferences = memoryPreferences()
+        val connection = LibraryConnection(preferences, token)
+        TestTlsLibrary().use { saved ->
+            connection.save(saved.address, null, fingerprint = LIBRARY_PIN)
+            TestTlsLibrary("other-library").use { draft ->
+                val model = ConnectViewModel(connection, token, onTokenRemoved = {})
+                assertEquals(true, model.hasToken.awaitValue { it != null })
+                model.test(draft.address.url, "", "wrong_bearer", replacing = true)
+                model.state.awaitValue { it is ConnectState.CheckKey }
+                assertTrue(draft.authorizationHeaders.isEmpty())
+
+                model.trustKey()
+                val failed = model.state.awaitValue { it is ConnectState.Failed } as ConnectState.Failed
+                assertTrue(failed.result.home is LibraryError.WrongToken)
+                assertEquals(listOf("Bearer wrong_bearer"), draft.authorizationHeaders.toList())
+                assertEquals(LIBRARY_PIN, preferences.getString("tls_pin", null))
+                assertEquals(LibraryConnection.Addresses(saved.address, null), connection.addresses())
+                assertEquals("test_bearer", token.read())
+                assertTrue(connection.resolve() is LibraryConnection.Result.Connected)
+            }
+        }
+    }
+
+    @Test
+    fun connectKeepsTheSavedPinWhenTheTrustedRetryIsCancelled() = runTest {
+        val token = FakeTokenStore("test_bearer")
+        val preferences = memoryPreferences()
+        val connection = LibraryConnection(preferences, token)
+        TestTlsLibrary().use { saved ->
+            connection.save(saved.address, null, fingerprint = LIBRARY_PIN)
+            TestTlsLibrary("other-library").use { draft ->
+                val model = ConnectViewModel(connection, token, onTokenRemoved = {})
+                assertEquals(true, model.hasToken.awaitValue { it != null })
+                model.test(draft.address.url, "", null, replacing = false)
+                model.state.awaitValue { it is ConnectState.CheckKey }
+
+                model.trustKey()
+                assertSame(ConnectState.Testing, model.state.value)
+                model.viewModelScope.cancel()
+                runCurrent()
+
+                assertEquals(LIBRARY_PIN, preferences.getString("tls_pin", null))
+                assertEquals(LibraryConnection.Addresses(saved.address, null), connection.addresses())
+                assertTrue(draft.authorizationHeaders.isEmpty())
+                assertTrue(connection.resolve() is LibraryConnection.Result.Connected)
+            }
+        }
+    }
+
+    @Test
+    fun browseReportsTheChangedKeyAndConnectCanReplaceIt() = runTest {
+        val token = FakeTokenStore("test_bearer")
+        val connection = LibraryConnection(memoryPreferences(), token)
+
+        FakeLibrary({ it.reply(401, "{}") }).use { home ->
+            TestTlsLibrary("other-library").use { away ->
+                connection.save(home.address, away.address, fingerprint = LIBRARY_PIN)
+                val browse = HomeViewModel()
+                browse.albums.show(LibrarySource(connection))
+                assertEquals(LibraryState.Error(R.string.library_key_changed), browse.albums.state.awaitResult())
+
+                val model = ConnectViewModel(connection, token, onTokenRemoved = {})
+                assertEquals(true, model.hasToken.awaitValue { it != null })
+                model.test(home.address.url, away.address.url, null, replacing = false)
+                val key = model.state.awaitValue { it is ConnectState.CheckKey } as ConnectState.CheckKey
+                assertTrue(key.changed)
+                assertEquals(away.address, key.address)
+                assertEquals(fingerprint(testCertificate("other-library")), key.fingerprint)
+                assertTrue(away.authorizationHeaders.isEmpty())
+
+                model.trustKey()
+                model.state.awaitValue { it is ConnectState.Saved }
+                assertEquals(listOf("Bearer test_bearer"), away.authorizationHeaders.toList())
+                assertEquals(1, connection.client(away.address).status().tracks)
+            }
         }
     }
 

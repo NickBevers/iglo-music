@@ -1,12 +1,43 @@
 # The API of the library service
 
-JSON over HTTP, on port 8790 by default. With `-token-file`, every request
+JSON over HTTP and HTTPS. With `-token-file`, every request
 needs `Authorization: Bearer TOKEN`. Errors are `{"error": "..."}` with a
 fitting status. The types are in [api](../api/types.go).
 
 IDs are stable: a track's ID comes from its path, an album's from its album
 artist and name, an artist's and a genre's from their name. They survive a
 restart and a new scan.
+
+## HTTPS
+
+HTTPS listens on port 8792 by default and requires TLS 1.2 or newer. Use
+`-listen-tls` to change the address or `-listen-tls=""` to turn it off.
+Port 8790 stays plain HTTP for the Pi player and iglo-home. Both ports
+serve the same API and use the same token rule.
+
+On first use the service creates a self-signed ECDSA P-256 certificate valid
+for 20 years. It keeps `cert.pem` and `key.pem` in the `tls` folder under
+`-data` and reuses them on restart. The key file has mode `0600`. When HTTPS
+is enabled, an unreadable file or a damaged pair stops the whole service
+before either listener opens. This includes plain HTTP on port 8790.
+
+Read the fingerprint from the `TLS on :8792, fingerprint ...` startup log
+or run `iglo-music-library -fingerprint -data DIR` as the user that runs the
+service, with the service's data folder. If the command creates the `tls`
+folder under another user's account, the service will fail to start.
+The command creates the pair if both files are absent, prints the
+fingerprint and exits. The fingerprint is the SHA-256 hash of the
+certificate's SubjectPublicKeyInfo DER, shown as 16 groups of 4 uppercase
+hex digits separated by single spaces. Check it against the fingerprint
+shown on the phone before trusting the library.
+
+Keep the `-data` folder between updates and rebuilds of the service. The
+phone trusts only this key. If the `tls` folder is lost, the service makes
+a new key on its next start, and every phone refuses it with a warning that
+the key changed. Each phone then has to check and trust the new fingerprint.
+A warning that shows up after every update teaches people to click past
+it, and then it no longer protects anyone. When the `tls` folder is lost,
+expect the warning once and compare the fingerprint before trusting it.
 
 ## Library
 

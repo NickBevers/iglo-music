@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.library.LibraryAddress
 import com.nickbevers.iglomusic.library.LibraryConnection
+import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.secure.TokenStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,12 @@ internal sealed interface ConnectState {
     data object StorageError : ConnectState
     data class Invalid(val home: Boolean, val away: Boolean, val token: Boolean) : ConnectState
     data class Failed(val result: LibraryConnection.Result.Failed) : ConnectState
+    data class CheckKey(
+        val location: LibraryConnection.Location,
+        val address: LibraryAddress,
+        val fingerprint: String,
+        val changed: Boolean,
+    ) : ConnectState
     data class Saved(val result: LibraryConnection.Result.Connected) : ConnectState
 }
 
@@ -32,6 +39,15 @@ internal class ConnectViewModel(
     val hasToken = savedToken.asStateFlow()
     private val currentState = MutableStateFlow<ConnectState>(ConnectState.Ready)
     val state = currentState.asStateFlow()
+
+    private class Draft(
+        val home: LibraryAddress,
+        val away: LibraryAddress?,
+        val token: String?,
+        val fingerprint: String? = null,
+    )
+
+    private var pendingDraft: Draft? = null
 
     init {
         viewModelScope.launch {
@@ -62,19 +78,56 @@ internal class ConnectViewModel(
             return
         }
 
+        test(Draft(home, away, token))
+    }
+
+    fun cancelTrust() {
+        if (currentState.value !is ConnectState.CheckKey) return
+        pendingDraft = null
+        currentState.value = ConnectState.Ready
+    }
+
+    fun trustKey() {
+        val key = currentState.value as? ConnectState.CheckKey ?: return
+        val draft = pendingDraft ?: return
+        pendingDraft = null
+        test(Draft(draft.home, draft.away, draft.token, key.fingerprint), key.location)
+    }
+
+    private fun test(draft: Draft, first: LibraryConnection.Location = LibraryConnection.Location.HOME) {
         currentState.value = ConnectState.Testing
         viewModelScope.launch {
-            val result = connection.test(home, away, token)
+            val result = connection.test(draft.home, draft.away, draft.token, first, draft.fingerprint)
             currentState.value = when (result) {
-                is LibraryConnection.Result.Failed -> ConnectState.Failed(result)
+                is LibraryConnection.Result.NeedsTrust -> {
+                    pendingDraft = draft
+                    ConnectState.CheckKey(result.location, result.address, result.fingerprint, changed = false)
+                }
+                is LibraryConnection.Result.Failed -> showFailure(result, draft)
                 is LibraryConnection.Result.Connected -> try {
-                    connection.save(home, away, token)
+                    connection.save(draft.home, draft.away, draft.token, draft.fingerprint)
                     ConnectState.Saved(result)
                 } catch (_: IllegalStateException) {
                     ConnectState.StorageError
                 }
             }
         }
+    }
+
+    private fun showFailure(result: LibraryConnection.Result.Failed, draft: Draft): ConnectState {
+        val home = result.home as? LibraryError.KeyChanged
+        val away = result.away as? LibraryError.KeyChanged
+        val key = when {
+            home != null -> ConnectState.CheckKey(
+                LibraryConnection.Location.HOME, draft.home, home.fingerprint, changed = true,
+            )
+            away != null -> ConnectState.CheckKey(
+                LibraryConnection.Location.AWAY, checkNotNull(draft.away), away.fingerprint, changed = true,
+            )
+            else -> return ConnectState.Failed(result)
+        }
+        pendingDraft = draft
+        return key
     }
 
     fun removeToken() {
@@ -94,5 +147,5 @@ internal class ConnectViewModel(
 
     private fun canEdit(): Boolean = savedToken.value != null &&
         currentState.value != ConnectState.Testing && currentState.value != ConnectState.Removing &&
-        currentState.value !is ConnectState.Saved
+        currentState.value !is ConnectState.Saved && currentState.value !is ConnectState.CheckKey
 }

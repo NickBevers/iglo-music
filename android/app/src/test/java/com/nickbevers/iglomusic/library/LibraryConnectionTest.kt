@@ -1,6 +1,10 @@
 package com.nickbevers.iglomusic.library
 
 import android.content.SharedPreferences
+import com.nickbevers.iglomusic.library.tls.LIBRARY_PIN
+import com.nickbevers.iglomusic.library.tls.TestTlsLibrary
+import com.nickbevers.iglomusic.library.tls.fingerprint
+import com.nickbevers.iglomusic.library.tls.testCertificate
 import com.nickbevers.iglomusic.secure.FakeTokenStore
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -116,6 +120,46 @@ class LibraryConnectionTest {
         connection.removeToken()
         assertNull(store.read())
         assertEquals(LibraryConnection.Addresses(home, null), connection.addresses())
+    }
+
+    @Test
+    fun probesWithoutHttpThenUsesTheSavedPinForBothAddresses() = runTest {
+        val preferences = memoryPreferences()
+        val token = FakeTokenStore("test_bearer")
+        val connection = LibraryConnection(preferences, token)
+
+        TestTlsLibrary().use { home ->
+            val probe = connection.test(home.address, null) as LibraryConnection.Result.NeedsTrust
+            assertEquals(LIBRARY_PIN, probe.fingerprint)
+            assertTrue(home.authorizationHeaders.isEmpty())
+
+            assertTrue(connection.test(home.address, null, fingerprint = probe.fingerprint) is LibraryConnection.Result.Connected)
+            assertNull(preferences.getString("tls_pin", null))
+            home.authorizationHeaders.clear()
+            TestTlsLibrary().use { away ->
+                connection.save(home.address, away.address, fingerprint = probe.fingerprint)
+                val reopened = LibraryConnection(preferences, token)
+                assertEquals(1, reopened.client(home.address).status().tracks)
+                assertEquals(1, reopened.client(away.address).status().tracks)
+                assertEquals(listOf("Bearer test_bearer"), home.authorizationHeaders.toList())
+                assertEquals(listOf("Bearer test_bearer"), away.authorizationHeaders.toList())
+            }
+        }
+    }
+
+    @Test
+    fun refusesAChangedKeyEvenOnTheAwayAddress() = runTest {
+        val connection = LibraryConnection(memoryPreferences(), FakeTokenStore("test_bearer"))
+        FakeLibrary({ it.reply(401, "{}") }).use { home ->
+            TestTlsLibrary("other-library").use { away ->
+                connection.save(home.address, away.address, fingerprint = LIBRARY_PIN)
+                val result = connection.resolve() as LibraryConnection.Result.Failed
+                assertTrue(result.home is LibraryError.WrongToken)
+                val changed = result.away as LibraryError.KeyChanged
+                assertEquals(fingerprint(testCertificate("other-library")), changed.fingerprint)
+                assertTrue(away.authorizationHeaders.isEmpty())
+            }
+        }
     }
 
     private fun memoryPreferences(): SharedPreferences {

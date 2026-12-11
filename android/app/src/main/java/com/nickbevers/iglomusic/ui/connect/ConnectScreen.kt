@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryAddress
 import com.nickbevers.iglomusic.library.LibraryConnection
+import com.nickbevers.iglomusic.ui.connect.trustdialog.TrustDialog
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
@@ -60,7 +61,7 @@ internal fun ConnectScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val enabled = hasToken != null && state != ConnectState.Testing &&
-        state != ConnectState.Removing && state !is ConnectState.Saved
+        state != ConnectState.Removing && state !is ConnectState.Saved && state !is ConnectState.CheckKey
     val invalid = state as? ConnectState.Invalid
     val tokenActionBorder = if (enabled) BorderStroke(1.dp, LocalIgloColors.current.outline)
     else ButtonDefaults.outlinedButtonBorder(enabled = false)
@@ -69,6 +70,10 @@ internal fun ConnectScreen(
         val saved = state as? ConnectState.Saved ?: return@LaunchedEffect
         token = ""
         onConnected(saved.result)
+    }
+
+    (state as? ConnectState.CheckKey)?.let {
+        TrustDialog(it, onTrust = model::trustKey, onCancel = model::cancelTrust)
     }
 
     Column(

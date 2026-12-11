@@ -14,8 +14,8 @@ it downloaded from the library, and it can control the Pi too. See
 
 ## The library service
 
-`iglo-music-library` indexes a folder of songs and serves it over HTTP. It
-needs `ffprobe` and `ffmpeg`.
+`iglo-music-library` indexes a folder of songs and serves it over HTTP and HTTPS.
+It needs `ffprobe` and `ffmpeg`.
 
 ```sh
 go run ./cmd/iglo-music-library -library ~/Music/audio -playlists ~/Music/playlists -data /tmp/iglo-music
@@ -26,8 +26,10 @@ curl -s localhost:8790/api/status
 | --- | --- | --- |
 | `-library` | `/data/music/audio` | the songs, read-only |
 | `-playlists` | `/data/music/playlists` | the `.m3u8` playlists |
-| `-data` | `/var/lib/iglo-music-library` | the cache and the covers |
-| `-listen` | `:8790` | the address of the API |
+| `-data` | `/var/lib/iglo-music-library` | the cache, covers and TLS pair |
+| `-listen` | `:8790` | the HTTP address of the API |
+| `-listen-tls` | `:8792` | the HTTPS address of the API. An empty value turns TLS off |
+| `-fingerprint` | `false` | print the TLS fingerprint and exit |
 | `-token-file` | none | a file with a token; then every request needs `Authorization: Bearer TOKEN` |
 
 The API is in [docs/api.md](docs/api.md).

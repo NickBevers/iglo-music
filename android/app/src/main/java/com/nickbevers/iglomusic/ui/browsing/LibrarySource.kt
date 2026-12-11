@@ -16,6 +16,7 @@ internal class LibrarySource(
         if (reconnect) client = null
         client ?: when (val result = connection.resolve()) {
             is LibraryConnection.Result.Connected -> connection.client(result.address).also { client = it }
+            is LibraryConnection.Result.NeedsTrust -> throw LibraryError.TrustRequired()
             is LibraryConnection.Result.Failed -> throw listOfNotNull(result.away, result.home)
                 .minByOrNull { it.priority } ?: LibraryError.Unreachable()
         }
@@ -23,9 +24,11 @@ internal class LibrarySource(
 
     private val LibraryError.priority: Int
         get() = when (this) {
-            is LibraryError.WrongToken -> 0
-            is LibraryError.NotALibrary -> 1
-            is LibraryError.Server -> 2
-            is LibraryError.Unreachable -> 3
+            is LibraryError.KeyChanged -> 0
+            is LibraryError.TrustRequired -> 1
+            is LibraryError.WrongToken -> 2
+            is LibraryError.NotALibrary -> 3
+            is LibraryError.Server -> 4
+            is LibraryError.Unreachable -> 5
         }
 }

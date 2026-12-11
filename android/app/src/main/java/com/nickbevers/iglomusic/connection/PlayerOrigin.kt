@@ -20,7 +20,7 @@ data class PlayerOrigin private constructor(val url: String) {
     }.getOrDefault(false)
 
     companion object {
-        fun parse(input: String, bareHostPort: Int = 8791): PlayerOrigin {
+        fun parse(input: String, bareHostPort: Int = 8791, bareHostScheme: String = "http"): PlayerOrigin {
             val value = input.trim()
             require(value.isNotEmpty()) { "Enter the address of your player." }
             require(value.none { it.isWhitespace() || it == '\\' || it == '%' }) {
@@ -28,7 +28,7 @@ data class PlayerOrigin private constructor(val url: String) {
             }
             val explicitScheme = value.contains("://")
             val uri = try {
-                URI(if (explicitScheme) value else "http://$value")
+                URI(if (explicitScheme) value else "$bareHostScheme://$value")
             } catch (_: Exception) {
                 throw IllegalArgumentException("Enter a valid address. Put IPv6 addresses in square brackets.")
             }

@@ -65,6 +65,13 @@ the songs and serves PCM on port 8790. The Pi plays that PCM and serves the
 queue, phone page, and library proxy on port 8791. The phone and TV share
 that single queue. Only the player needs the library token.
 
+The Pi player keeps using `http://<music-container>:8790`. Iglo-OS must
+expose port 8792 so the phone can reach the library over HTTPS.
+The library keeps its HTTPS key in `tls/` under its data folder
+(`-data`, by default `/var/lib/iglo-music-library`). Iglo-OS must keep that
+folder between updates and rebuilds of the Music container. If it is lost,
+every phone refuses the new key until someone checks and trusts it again.
+
 Start the library first. Confirm the Pi player can browse the library and
 play through the intended output. Use the Android app to test the player
 before adding iglo-home. The TV can join when its Music screen is available.

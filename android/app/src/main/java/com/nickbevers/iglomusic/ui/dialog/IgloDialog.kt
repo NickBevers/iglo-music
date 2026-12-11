@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +33,9 @@ import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 internal fun IgloDialog(
     @StringRes title: Int,
     onDismiss: () -> Unit,
+    @StringRes confirmLabel: Int = R.string.help_done,
+    onConfirm: () -> Unit = onDismiss,
+    @StringRes dismissLabel: Int? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -50,12 +55,27 @@ internal fun IgloDialog(
                     modifier = Modifier.semantics { heading() },
                 )
                 content()
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.align(Alignment.End).sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                    shape = IgloRadii.full,
+                FlowRow(
+                    modifier = Modifier.align(Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
                 ) {
-                    Text(stringResource(R.string.help_done))
+                    if (dismissLabel != null) {
+                        FilledTonalButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                            shape = IgloRadii.full,
+                        ) {
+                            Text(stringResource(dismissLabel))
+                        }
+                    }
+                    Button(
+                        onClick = onConfirm,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                        shape = IgloRadii.full,
+                    ) {
+                        Text(stringResource(confirmLabel))
+                    }
                 }
             }
         }

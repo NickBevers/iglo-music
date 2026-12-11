@@ -18,7 +18,13 @@
     <string name="library_connection_success">Library connected</string>
     <string name="library_home_answered">The home address answered at %1$s</string>
     <string name="library_away_answered">The away address answered at %1$s</string>
-    <string name="library_cleartext_notice">This address uses plain HTTP. The link is not encrypted. HTTPS will arrive in a later update.</string>
+    <string name="library_cleartext_notice">This address uses plain HTTP. The link is not encrypted.</string>
+    <string name="library_trust_required">Check the library\'s fingerprint to connect.</string>
+    <string name="library_key_changed">The library\'s key changed. If you didn\'t reset the library, don\'t trust it.</string>
+    <string name="library_fingerprint_title">Library fingerprint</string>
+    <string name="library_fingerprint_check">Check that this matches the fingerprint in the library\'s log.</string>
+    <string name="library_trust_action">Trust</string>
+    <string name="library_trust_new_key_action">Trust new key</string>
     <string name="library_needs_connection">Connect to your library to browse your music.</string>
     <string name="library_loading">Loading library…</string>
     <string name="library_search">Search your music</string>

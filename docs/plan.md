@@ -66,7 +66,9 @@ Out: suggested or automatic tracks, streaming services, scrobbling.
    and the control API.
 4. The phone page, on that control API.
 5. The Music screen, in iglo-home.
-6. Jellyfin's Music library goes, once the TV plays music without Kodi.
+6. Test the real library, Android controls and Iglo Home together on the Pi.
+   See the [shared Pi test](../README.md#test-with-iglo-home).
+7. Jellyfin's Music library goes, once the TV plays music without Kodi.
 
 ## Choices
 

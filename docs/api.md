@@ -31,6 +31,14 @@ certificate's SubjectPublicKeyInfo DER, shown as 16 groups of 4 uppercase
 hex digits separated by single spaces. Check it against the fingerprint
 shown on the phone before trusting the library.
 
+Keep the `-data` folder between updates and rebuilds of the service. The
+phone trusts only this key. If the `tls` folder is lost, the service makes
+a new key on its next start, and every phone refuses it with a warning that
+the key changed. Each phone then has to check and trust the new fingerprint.
+A warning that shows up after every update teaches people to click past
+it, and then it no longer protects anyone. When the `tls` folder is lost,
+expect the warning once and compare the fingerprint before trusting it.
+
 ## Library
 
 | Call | Answer |

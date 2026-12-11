@@ -14,7 +14,7 @@ data class LibraryAddress private constructor(val url: String) {
         }
 
         fun parse(input: String): LibraryAddress = try {
-            LibraryAddress(PlayerOrigin.parse(input, bareHostPort = 8790).url)
+            LibraryAddress(PlayerOrigin.parse(input, bareHostPort = 8792, bareHostScheme = "https").url)
         } catch (_: IllegalArgumentException) {
             throw IllegalArgumentException("Enter a valid library address.")
         }

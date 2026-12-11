@@ -21,7 +21,7 @@ class LibraryClientTest {
             it.bind(InetSocketAddress("127.0.0.1", 0))
             it.localPort
         }
-        val client = LibraryClient(LibraryAddress.parse("127.0.0.1:$port"), FakeTokenStore())
+        val client = LibraryClient(LibraryAddress.parse("http://127.0.0.1:$port"), FakeTokenStore())
         val error = client.failure()
         assertTrue(error is LibraryError.Unreachable)
         assertEquals(R.string.library_unreachable, error.stringRes())

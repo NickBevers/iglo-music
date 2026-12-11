@@ -10,6 +10,9 @@ import com.nickbevers.iglomusic.library.model.Playlist
 import com.nickbevers.iglomusic.library.model.SearchResult
 import com.nickbevers.iglomusic.library.model.Status
 import com.nickbevers.iglomusic.library.model.objects
+import com.nickbevers.iglomusic.library.tls.PeerKeyChanged
+import com.nickbevers.iglomusic.library.tls.PinnedTls
+import com.nickbevers.iglomusic.library.tls.probeFingerprint
 import com.nickbevers.iglomusic.secure.TokenStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,17 +25,28 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import javax.net.ssl.HttpsURLConnection
 
 class LibraryClient internal constructor(
     private val address: LibraryAddress,
     private val readToken: () -> String?,
+    private val pinnedTls: () -> PinnedTls? = { null },
     private val onError: (LibraryError) -> Unit = {},
 ) {
     constructor(
         address: LibraryAddress,
         tokenStore: TokenStore,
         onError: (LibraryError) -> Unit = {},
-    ) : this(address, tokenStore::read, onError)
+    ) : this(address, tokenStore::read, onError = onError)
+
+    internal suspend fun probeKey(): String? = withContext(Dispatchers.IO) {
+        if (!address.isEncrypted || pinnedTls() != null) return@withContext null
+        try {
+            probeFingerprint(address, TIMEOUT_MS)
+        } catch (_: IOException) {
+            fail(LibraryError.Unreachable())
+        }
+    }
 
     suspend fun status(): Status = obj("status", Status::fromJson)
     suspend fun artists(): List<Artist> = list("artists", Artist::fromJson)
@@ -80,6 +94,10 @@ class LibraryClient internal constructor(
         try {
             val connection = URL("${address.url}api/$path").openConnection() as HttpURLConnection
             try {
+                if (connection is HttpsURLConnection) {
+                    val tls = pinnedTls() ?: throw LibraryError.TrustRequired()
+                    tls.configure(connection)
+                }
                 connection.requestMethod = method
                 connection.connectTimeout = TIMEOUT_MS
                 connection.readTimeout = TIMEOUT_MS
@@ -111,8 +129,10 @@ class LibraryClient internal constructor(
             } finally {
                 connection.disconnect()
             }
-        } catch (_: IOException) {
-            fail(LibraryError.Unreachable())
+        } catch (error: IOException) {
+            val changed = generateSequence<Throwable>(error) { it.cause }
+                .filterIsInstance<PeerKeyChanged>().firstOrNull()
+            fail(if (changed == null) LibraryError.Unreachable() else LibraryError.KeyChanged(changed.fingerprint))
         } catch (_: JSONException) {
             fail(LibraryError.NotALibrary())
         } catch (error: LibraryError) {

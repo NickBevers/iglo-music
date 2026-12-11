@@ -52,10 +52,12 @@ internal fun LoadStatus(
         LibraryState.NeedsConnection -> LoadMessage(
             R.string.library_needs_connection, modifier, R.string.library_connection_action, onConnect,
         )
-        is LibraryState.Error -> if (state.message == R.string.library_wrong_token) {
-            LoadMessage(state.message, modifier, R.string.library_token_change_action, onConnect)
-        } else {
-            LoadMessage(state.message, modifier, R.string.retry_action, onRetry)
+        is LibraryState.Error -> when (state.message) {
+            R.string.library_wrong_token ->
+                LoadMessage(state.message, modifier, R.string.library_token_change_action, onConnect)
+            R.string.library_key_changed, R.string.library_trust_required ->
+                LoadMessage(state.message, modifier, R.string.library_connection_action, onConnect)
+            else -> LoadMessage(state.message, modifier, R.string.retry_action, onRetry)
         }
     }
 }

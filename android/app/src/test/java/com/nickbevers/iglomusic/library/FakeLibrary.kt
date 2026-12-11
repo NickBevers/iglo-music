@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.library
 
+import java.io.BufferedReader
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -9,7 +10,7 @@ import kotlin.concurrent.thread
 
 internal class FakeLibrary(respond: (Exchange) -> Unit) : AutoCloseable {
     private val server = ServerSocket().apply { bind(InetSocketAddress("127.0.0.1", 0)) }
-    val address = LibraryAddress.parse("127.0.0.1:${server.localPort}")
+    val address = LibraryAddress.parse("http://127.0.0.1:${server.localPort}")
     private val worker = thread(name = "FakeLibrary", isDaemon = true) {
         while (!server.isClosed) {
             val socket = try {
@@ -20,7 +21,7 @@ internal class FakeLibrary(respond: (Exchange) -> Unit) : AutoCloseable {
             }
             socket.use {
                 it.soTimeout = 2_000
-                respond(Exchange(it))
+                respond(checkNotNull(Exchange.read(it)))
             }
         }
     }
@@ -30,14 +31,15 @@ internal class FakeLibrary(respond: (Exchange) -> Unit) : AutoCloseable {
         worker.join()
     }
 
-    class Exchange(private val socket: Socket) {
-        val requestURI: URI
+    class Exchange private constructor(
+        private val socket: Socket,
+        reader: BufferedReader,
+        val requestURI: URI,
+    ) {
         private val requestHeaders = mutableMapOf<String, String>()
         val responseHeaders = mutableMapOf<String, String>()
 
         init {
-            val reader = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
-            requestURI = URI(reader.readLine().split(' ')[1])
             while (true) {
                 val line = reader.readLine()
                 if (line.isNullOrEmpty()) break
@@ -63,6 +65,14 @@ internal class FakeLibrary(respond: (Exchange) -> Unit) : AutoCloseable {
             output.write(head.toByteArray(Charsets.ISO_8859_1))
             output.write(body)
             output.flush()
+        }
+
+        companion object {
+            fun read(socket: Socket): Exchange? {
+                val reader = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                val requestLine = reader.readLine() ?: return null
+                return Exchange(socket, reader, URI(requestLine.split(' ')[1]))
+            }
         }
     }
 }

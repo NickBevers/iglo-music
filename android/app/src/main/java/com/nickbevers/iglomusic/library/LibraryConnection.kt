@@ -3,9 +3,12 @@ package com.nickbevers.iglomusic.library
 import android.content.Context
 import android.content.SharedPreferences
 import com.nickbevers.iglomusic.library.model.Status
+import com.nickbevers.iglomusic.library.tls.PinStore
+import com.nickbevers.iglomusic.library.tls.PinnedTls
 import com.nickbevers.iglomusic.secure.KeystoreTokenStore
 import com.nickbevers.iglomusic.secure.TokenStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 class LibraryConnection internal constructor(
@@ -14,6 +17,8 @@ class LibraryConnection internal constructor(
 ) {
     constructor(context: Context, tokenStore: TokenStore = KeystoreTokenStore(context)) :
         this(context.getSharedPreferences("library_connection", Context.MODE_PRIVATE), tokenStore)
+
+    private val pins = PinStore(preferences)
 
     data class Addresses(val home: LibraryAddress?, val away: LibraryAddress?)
 
@@ -26,6 +31,12 @@ class LibraryConnection internal constructor(
             val status: Status,
         ) : Result
 
+        data class NeedsTrust(
+            val location: Location,
+            val address: LibraryAddress,
+            val fingerprint: String,
+        ) : Result
+
         data class Failed(val home: LibraryError?, val away: LibraryError?) : Result
     }
 
@@ -33,13 +44,20 @@ class LibraryConnection internal constructor(
         Addresses(readAddress(HOME), readAddress(AWAY))
     }
 
-    suspend fun save(home: LibraryAddress, away: LibraryAddress?, token: String? = null) {
+    suspend fun save(
+        home: LibraryAddress,
+        away: LibraryAddress?,
+        token: String? = null,
+        fingerprint: String? = null,
+    ) {
         withContext(Dispatchers.IO) {
             synchronized(lock) {
+                ensureActive()
                 if (token != null) {
                     if (token.isEmpty()) tokenStore.remove() else tokenStore.write(token)
                 }
                 val edit = preferences.edit().putString(HOME, home.url).putString(AWAY, away?.url)
+                if (fingerprint != null) pins.stage(edit, fingerprint)
                 if (addresses() != Addresses(home, away)) edit.remove(LAST_ANSWER)
                 edit.apply()
             }
@@ -50,7 +68,7 @@ class LibraryConnection internal constructor(
         synchronized(lock) { tokenStore.remove() }
     }
 
-    fun client(address: LibraryAddress): LibraryClient = LibraryClient(address, tokenStore)
+    fun client(address: LibraryAddress): LibraryClient = LibraryClient(address, tokenStore::read, pins::tls)
 
     suspend fun resolve(): Result = withContext(Dispatchers.IO) {
         val (savedAddresses, awayFirst) = synchronized(lock) {
@@ -68,10 +86,18 @@ class LibraryConnection internal constructor(
         result
     }
 
-    suspend fun test(home: LibraryAddress, away: LibraryAddress?, token: String? = null): Result =
-        probe(Addresses(home, away), awayFirst = false) { address ->
-            if (token == null) client(address) else LibraryClient(address, { token })
+    suspend fun test(
+        home: LibraryAddress,
+        away: LibraryAddress?,
+        token: String? = null,
+        first: Location = Location.HOME,
+        fingerprint: String? = null,
+    ): Result {
+        val tls by lazy { fingerprint?.let(::PinnedTls) ?: pins.tls() }
+        return probe(Addresses(home, away), awayFirst = first == Location.AWAY) { address ->
+            LibraryClient(address, { token ?: tokenStore.read() }, { tls })
         }
+    }
 
     private suspend fun probe(
         addresses: Addresses,
@@ -84,12 +110,16 @@ class LibraryConnection internal constructor(
         for ((location, address) in if (awayFirst) endpoints.asReversed() else endpoints) {
             if (address == null) continue
             try {
-                return Result.Connected(location, address, createClient(address).status())
+                val client = createClient(address)
+                val fingerprint = client.probeKey()
+                if (fingerprint != null) return Result.NeedsTrust(location, address, fingerprint)
+                return Result.Connected(location, address, client.status())
             } catch (error: LibraryError) {
                 when (location) {
                     Location.HOME -> homeError = error
                     Location.AWAY -> awayError = error
                 }
+                if (error is LibraryError.KeyChanged) break
             }
         }
         return Result.Failed(homeError, awayError)

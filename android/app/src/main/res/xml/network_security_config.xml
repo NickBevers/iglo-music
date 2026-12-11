@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- A user can connect to a Pi on their own network over HTTP. -->
+    <!-- HTTP is available for the Pi and the library. Library HTTPS uses its own key check. -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />

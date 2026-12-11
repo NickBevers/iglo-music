@@ -42,14 +42,16 @@ import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
 import com.nickbevers.iglomusic.ui.theme.IgloRadii
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
+import kotlinx.coroutines.flow.Flow
 
 @Composable
 internal fun LibraryScreen(
     source: LibrarySource?,
     covers: CoverLoader,
     onConnect: () -> Unit,
-    onDetail: (DetailKind, String) -> Unit,
+    scrollToTop: Flow<Unit>,
     model: LibraryViewModel = viewModel(),
+    onDetail: (DetailKind, String) -> Unit,
 ) {
     LaunchedEffect(model, source) { model.show(source) }
     val category by model.category.collectAsStateWithLifecycle()
@@ -110,10 +112,13 @@ internal fun LibraryScreen(
         }
     }
 
-    val scroll = when {
-        searchQuery.isNotEmpty() -> searchScroll
-        results.loaded -> categoryScroll[category.ordinal]
-        else -> rememberLazyGridState()
+    val resultsScroll = if (searchQuery.isNotEmpty()) searchScroll else categoryScroll[category.ordinal]
+    val scroll = if (searchQuery.isNotEmpty() || results.loaded) resultsScroll else rememberLazyGridState()
+    LaunchedEffect(scrollToTop, scroll, resultsScroll) {
+        scrollToTop.collect {
+            scroll.requestScrollToItem(0)
+            if (scroll != resultsScroll) resultsScroll.requestScrollToItem(0)
+        }
     }
     AlbumGrid(Modifier.imePadding(), state = scroll) {
         fullWidth("library-heading") {

@@ -1,0 +1,82 @@
+package com.nickbevers.iglomusic.ui.downloads.downloadstatus
+
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
+import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.offline.PinState
+import com.nickbevers.iglomusic.ui.theme.IgloSpacing
+
+internal sealed interface DownloadStatus {
+    data class Label(@StringRes val text: Int, @DrawableRes val icon: Int) : DownloadStatus
+    data class Progress(val done: Int, val total: Int, @StringRes val announcement: Int) : DownloadStatus {
+        val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+    }
+    data class Failure(val reason: String) : DownloadStatus
+}
+
+internal fun PinState.status(): DownloadStatus = when (this) {
+    PinState.None -> DownloadStatus.Label(R.string.download_action, R.drawable.ic_tab_downloads)
+    PinState.Done -> DownloadStatus.Label(R.string.download_done, R.drawable.ic_download_done)
+    is PinState.Queued -> DownloadStatus.Progress(done, total, R.string.download_queued_announcement)
+    is PinState.Downloading -> DownloadStatus.Progress(done, total, R.string.download_progress_count)
+    is PinState.Failed -> DownloadStatus.Failure(reason)
+}
+
+@Composable
+internal fun DownloadStatus.announcement(): String = when (this) {
+    is DownloadStatus.Label -> stringResource(text)
+    is DownloadStatus.Progress -> stringResource(announcement, done, total)
+    is DownloadStatus.Failure -> stringResource(R.string.download_failed_announcement, reason)
+}
+
+@Composable
+internal fun DownloadStatusLabel(status: DownloadStatus) {
+    val label = when (status) {
+        is DownloadStatus.Label -> stringResource(status.text)
+        is DownloadStatus.Progress -> stringResource(R.string.download_progress_count, status.done, status.total)
+        is DownloadStatus.Failure -> status.reason
+    }
+    val color = when (status) {
+        is DownloadStatus.Failure -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Row(
+        Modifier.clearAndSetSemantics {},
+        horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when (status) {
+            is DownloadStatus.Progress -> CircularProgressIndicator(
+                progress = { status.fraction },
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+            )
+            else -> Icon(
+                painterResource(
+                    when (status) {
+                        is DownloadStatus.Label -> status.icon
+                        else -> R.drawable.ic_download_warning
+                    },
+                ),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = color,
+            )
+        }
+        Text(label, color = color, style = MaterialTheme.typography.labelLarge)
+    }
+}

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_action">Download</string>
+    <string name="download_action_description">Download %1$s %2$s</string>
+    <string name="download_done">Downloaded</string>
+    <string name="download_progress_count">%1$d of %2$d downloaded</string>
+    <string name="download_queued_announcement">Queued. %1$d of %2$d downloaded.</string>
+    <string name="download_failed_announcement">Download failed. %1$s</string>
+    <string name="download_kind_album">album</string>
+    <string name="download_kind_artist">artist</string>
+    <string name="download_kind_playlist">playlist</string>
+    <string name="download_subtitle_album">Album</string>
+    <string name="download_subtitle_artist">Artist</string>
+    <string name="download_subtitle_playlist">Playlist</string>
+    <plurals name="download_subtitle_song_count">
+        <item quantity="one">%1$s · %2$d song</item>
+        <item quantity="other">%1$s · %2$d songs</item>
+    </plurals>
+    <string name="download_open_description">Open %1$s %2$s</string>
+    <string name="download_menu_description">Download options for %1$s</string>
+    <string name="download_retry_description">Try downloading %1$s again</string>
+    <string name="download_remove">Remove download</string>
+    <string name="download_remove_description">Remove download of %1$s</string>
+    <string name="download_remove_message">Remove the download of %1$s? Files used by other downloads will stay on this phone.</string>
+    <string name="download_refresh">Refresh</string>
+    <string name="download_refresh_description">Refresh download of %1$s</string>
+    <string name="download_empty">No downloads yet.</string>
+    <string name="download_instructions">Open an album, artist or playlist and tap Download.</string>
+    <string name="download_space_used">%1$s on this phone</string>
+    <string name="download_waiting_for_wifi">Waiting for Wi-Fi</string>
+    <string name="download_mobile_data">Download on mobile data</string>
+    <string name="download_mobile_data_explanation">Allow downloads when Wi-Fi is unavailable.</string>
+    <string name="download_start_error">Could not start the download. Try again.</string>
+    <string name="download_refresh_error">Could not refresh the download. Try again.</string>
+    <string name="download_remove_error">Could not remove the download. Try again.</string>
+    <string name="download_setting_error">Could not update the download setting. Try again.</string>
+</resources>

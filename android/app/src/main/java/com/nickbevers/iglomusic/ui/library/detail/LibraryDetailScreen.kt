@@ -2,6 +2,7 @@ package com.nickbevers.iglomusic.ui.library.detail
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,16 +23,22 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.model.AlbumView
+import com.nickbevers.iglomusic.offline.db.PinEntity
+import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
 import com.nickbevers.iglomusic.ui.albumgrid.albums
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
+import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
+import com.nickbevers.iglomusic.ui.downloads.downloadbutton.DownloadButton
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
 import com.nickbevers.iglomusic.ui.library.emptyMessage
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
 import com.nickbevers.iglomusic.ui.loadpanel.LoadPanel
+import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 @Composable
@@ -42,28 +49,53 @@ internal fun LibraryDetailScreen(
     covers: CoverLoader,
     onConnect: () -> Unit,
     onAlbum: (String) -> Unit,
+    downloads: DownloadsViewModel,
+    savedPin: PinEntity? = null,
 ) {
     val model = viewModel { LibraryDetailViewModel(kind) }
     LaunchedEffect(model, source, id) { model.detail.show(source, id) }
     val state by model.detail.state.collectAsStateWithLifecycle()
+    if (savedPin != null && state !is LibraryState.Loaded) {
+        AlbumGrid {
+            fullWidth("saved-heading") {
+                DetailHeading(savedPin.title) { DownloadButton(savedPin, downloads) }
+            }
+            fullWidth("detail-status") { LoadStatus(state, onConnect, model.detail::retry) }
+        }
+        return
+    }
+
     LoadPanel(state, onConnect, model.detail::retry) { loaded ->
         AlbumGrid {
             when (val page = loaded.data) {
                 is LibraryDetail.Albums -> {
                     fullWidth("detail-heading") {
-                        ScreenHeading(page.title, Modifier.padding(bottom = IgloSpacing.lg))
+                        if (kind == DetailKind.ARTIST) {
+                            DetailHeading(page.title) {
+                                DownloadButton(PinEntity(PinKind.ARTIST, id, page.title, null, 0, null), downloads)
+                            }
+                        } else {
+                            ScreenHeading(page.title, Modifier.padding(bottom = IgloSpacing.lg))
+                        }
                     }
                     if (page.albums.isEmpty()) emptyMessage(R.string.library_no_albums)
                     albums(page.albums, loaded.client, covers, onAlbum)
                 }
                 is LibraryDetail.AlbumPage -> {
-                    fullWidth("album-heading") { AlbumHeader(page.album, loaded.client, covers) }
+                    fullWidth("album-heading") {
+                        AlbumHeader(page.album, loaded.client, covers) {
+                            val album = page.album
+                            DownloadButton(PinEntity(PinKind.ALBUM, id, album.name, album.artist, 0, null), downloads)
+                        }
+                    }
                     trackList(page.album.trackList)
                 }
                 is LibraryDetail.PlaylistPage -> {
                     val playlist = page.playlist
                     fullWidth("playlist-heading") {
-                        ScreenHeading(playlist.name, Modifier.padding(bottom = IgloSpacing.md))
+                        DetailHeading(playlist.name) {
+                            DownloadButton(PinEntity(PinKind.PLAYLIST, id, playlist.name, null, 0, null), downloads)
+                        }
                     }
                     if (playlist.missing > 0) {
                         fullWidth("playlist-missing") {
@@ -82,7 +114,24 @@ internal fun LibraryDetailScreen(
 }
 
 @Composable
-private fun AlbumHeader(album: AlbumView, client: LibraryClient, covers: CoverLoader) {
+private fun DetailHeading(title: String, action: @Composable () -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(bottom = IgloSpacing.md),
+        horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+    ) {
+        ScreenHeading(title, Modifier.align(Alignment.CenterVertically))
+        action()
+    }
+}
+
+@Composable
+private fun AlbumHeader(
+    album: AlbumView,
+    client: LibraryClient,
+    covers: CoverLoader,
+    action: @Composable () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(bottom = IgloSpacing.lg),
         horizontalArrangement = Arrangement.spacedBy(IgloSpacing.lg),
@@ -110,6 +159,7 @@ private fun AlbumHeader(album: AlbumView, client: LibraryClient, covers: CoverLo
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            action()
         }
     }
 }

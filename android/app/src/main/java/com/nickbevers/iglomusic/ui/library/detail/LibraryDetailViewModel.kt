@@ -5,10 +5,14 @@ import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.library.model.Album
 import com.nickbevers.iglomusic.library.model.AlbumView
 import com.nickbevers.iglomusic.library.model.Playlist
+import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 
-internal enum class DetailKind(val path: String) {
-    ARTIST("artist"), ALBUM("album"), GENRE("genre"), PLAYLIST("playlist"),
+internal enum class DetailKind(val path: String, val pinKind: PinKind? = null) {
+    ARTIST("artist", PinKind.ARTIST),
+    ALBUM("album", PinKind.ALBUM),
+    GENRE("genre"),
+    PLAYLIST("playlist", PinKind.PLAYLIST),
 }
 
 internal sealed interface LibraryDetail {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-music/api"
+	"github.com/NickBevers/iglo-music/internal/libclient"
 )
 
 // Player is the part of the playback core used by the API.
@@ -106,8 +107,12 @@ func New(opts Options) (*Server, error) {
 			r.Header.Del("Proxy-Authorization")
 			return nil
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			fail(w, http.StatusBadGateway, "the library did not answer")
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			message := "the library did not answer"
+			if errors.Is(err, libclient.ErrKeyChanged) {
+				message = libclient.ErrKeyChanged.Error()
+			}
+			fail(w, http.StatusBadGateway, message)
 		},
 	}
 	return s, nil

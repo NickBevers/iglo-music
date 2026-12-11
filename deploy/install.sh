@@ -14,6 +14,47 @@ valid_origin() {
     [[ -z $port ]] || ((10#$port >= 1 && 10#$port <= 65535))
 }
 
+valid_fingerprint() {
+    local plain='^[0-9A-Fa-f]{64}$'
+    local spaced='^[0-9A-Fa-f]{4}( [0-9A-Fa-f]{4}){15}$'
+    local colon='^[0-9A-Fa-f]{4}(:[0-9A-Fa-f]{4}){15}$'
+    [[ $1 =~ $plain || $1 =~ $spaced || $1 =~ $colon ]]
+}
+
+ask_fingerprint() {
+    local fingerprint
+    [[ -t 0 ]] || fail 'Run the installer in a terminal to enter the library fingerprint.'
+    printf '%s\n' 'On the library host, run iglo-music-library -fingerprint as the library service user. Use the same -data setting as the service.'
+    while true; do
+        read -r -p 'Library fingerprint: ' fingerprint || fail 'No library fingerprint was entered.'
+        if valid_fingerprint "$fingerprint"; then
+            library_fingerprint=$fingerprint
+            return
+        fi
+        printf '%s\n' 'Use 64 hex digits or 16 groups of 4 hex digits separated by spaces or colons.' >&2
+    done
+}
+
+read_setting() {
+    local assignment="^[[:blank:]]*$1[[:blank:]]*=(.*)$"
+    local line number=0
+    setting_value=
+    setting_line=
+    while IFS= read -r line || [[ -n $line ]]; do
+        number=$((number + 1))
+        if [[ $line =~ $assignment ]]; then
+            setting_line=$number
+            setting_value=${BASH_REMATCH[1]}
+            setting_value=${setting_value#"${setting_value%%[![:blank:]]*}"}
+            setting_value=${setting_value%"${setting_value##*[![:blank:]]}"}
+            case $setting_value in
+                \"*\") setting_value=${setting_value:1:${#setting_value}-2} ;;
+                \'*\') setting_value=${setting_value:1:${#setting_value}-2} ;;
+            esac
+        fi
+    done < "$config"
+}
+
 ask_token_path() {
     local prompt=$1 path
     while true; do
@@ -61,7 +102,7 @@ elf_machine=$(od -An -tx1 -j18 -N2 "$1" | tr -d ' \n')
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 unit="$script_dir/iglo-music-player.service"
 [[ -f $unit ]] || fail 'Keep iglo-music-player.service beside install.sh.'
-for command in systemctl useradd usermod groupadd getent runuser install aplay; do
+for command in systemctl journalctl useradd usermod groupadd getent runuser install aplay; do
     command -v "$command" >/dev/null || fail "Missing command: $command. Install alsa-utils if aplay is missing."
 done
 
@@ -78,10 +119,14 @@ config=/etc/iglo-music-player/player.conf
 if [[ ! -e $config ]]; then
     [[ -t 0 ]] || fail 'Run the first install in a terminal to answer the configuration prompts.'
     while true; do
-        read -r -p 'Library origin (for example http://iglo-os:8790): ' library
+        read -r -p 'Library origin (for example https://iglo-os:8792): ' library
         valid_origin "$library" && break
         printf '%s\n' 'Use http:// or https:// and a host, with an optional port. Leave out paths, credentials, queries and fragments.' >&2
     done
+    library_fingerprint=
+    if [[ $library == https://* ]]; then
+        ask_fingerprint
+    fi
     while true; do
         read -r -p 'ALSA device [plughw:CARD=vc4hdmi0,DEV=0]: ' device
         device=${device:-plughw:CARD=vc4hdmi0,DEV=0}
@@ -94,6 +139,7 @@ if [[ ! -e $config ]]; then
     trap 'rm -f -- "$config_tmp"' EXIT
     {
         write_setting LIBRARY "$library"
+        write_setting LIBRARY_FINGERPRINT "$library_fingerprint"
         write_setting LIBRARY_TOKEN_FILE "$library_token_file"
         write_setting DEVICE "$device"
         write_setting LISTEN ':8791'
@@ -106,6 +152,28 @@ if [[ ! -e $config ]]; then
     trap - EXIT
 else
     printf '%s\n' 'Keeping /etc/iglo-music-player/player.conf.'
+    read_setting LIBRARY
+    if [[ $setting_value == [Hh][Tt][Tt][Pp][Ss]://* ]]; then
+        read_setting LIBRARY_FINGERPRINT
+        if [[ -z $setting_value ]]; then
+            ask_fingerprint
+            config_tmp=$(mktemp /etc/iglo-music-player/.player.conf.XXXXXX)
+            trap 'rm -f -- "$config_tmp"' EXIT
+            {
+                if [[ -n $setting_line ]]; then
+                    sed "${setting_line}d" "$config"
+                else
+                    cat -- "$config"
+                fi
+                printf '\n'
+                write_setting LIBRARY_FINGERPRINT "$library_fingerprint"
+            } > "$config_tmp"
+            chmod 0600 "$config_tmp"
+            chown root:root "$config_tmp"
+            mv -T -- "$config_tmp" "$config"
+            trap - EXIT
+        fi
+    fi
 fi
 
 # Replace the binary by rename so an existing process can keep using it.
@@ -117,6 +185,8 @@ trap - EXIT
 install -o root -g root -m 0644 -- "$unit" /etc/systemd/system/iglo-music-player.service
 systemctl daemon-reload
 systemctl enable iglo-music-player.service
-systemctl restart iglo-music-player.service
-systemctl is-active --quiet iglo-music-player.service
+if ! systemctl restart iglo-music-player.service || ! { sleep 3; systemctl is-active --quiet iglo-music-player.service; }; then
+    journalctl -u iglo-music-player.service -n 20 --no-pager >&2 || true
+    fail 'The Iglo music player service did not stay active.'
+fi
 printf '%s\n' 'Iglo music player is running. Edit /etc/iglo-music-player/player.conf to change its settings.'

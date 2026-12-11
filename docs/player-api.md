@@ -56,6 +56,11 @@ Track IDs come from the library service. The player looks them up there with
 `GET /api/albums` of the library. The player adds the library's token, so the
 phone never holds it. Playlist calls pass too, so the phone can edit them.
 
+For an HTTPS library address, set `-library-fingerprint` to the library's
+public key fingerprint. The player checks the same key for the proxy, track
+lookups and audio streams. A different key makes the library unreachable
+and upstream calls return HTTP 502.
+
 ## The phone page
 
 `GET /` is a small web page for the phone, from files built into the player:

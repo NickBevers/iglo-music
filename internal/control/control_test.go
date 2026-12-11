@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-music/api"
+	"github.com/NickBevers/iglo-music/internal/libclient"
+	"github.com/NickBevers/iglo-music/internal/tlscert"
 )
 
 type fakePlayer struct {
@@ -256,6 +259,41 @@ func TestProxyPassesCoverSize(t *testing.T) {
 	}
 	if w.Code != 200 || w.Body.String() != "\xff\xd8jpeg" || w.Header().Get("Content-Type") != "image/jpeg" {
 		t.Fatalf("answer: %d %q %v", w.Code, w.Body, w.Header())
+	}
+}
+
+func TestProxyUsesPinnedLibraryTransport(t *testing.T) {
+	const token = "upstream-secret"
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/albums" || r.Header.Get("Authorization") != "Bearer "+token {
+			t.Error("proxy did not forward the path and library token")
+		}
+		io.WriteString(w, "[]")
+	}))
+	defer upstream.Close()
+	pin := tlscert.Fingerprint(upstream.Certificate())
+	for _, tt := range []struct {
+		name string
+		code int
+		body string
+	}{
+		{"matching pin", http.StatusOK, "[]"},
+		{"wrong pin", http.StatusBadGateway, "the library's key changed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := libclient.NewWithFingerprint(upstream.URL, token, fmt.Sprintf("%x", pin))
+			if err != nil {
+				t.Fatal(err)
+			}
+			transport := c.ProxyTransport()
+			t.Cleanup(transport.CloseIdleConnections)
+			s := newServer(t, Options{LibraryURL: upstream.URL, LibraryToken: token, Transport: transport})
+			w := request(s, "GET", "/library/api/albums", "")
+			if w.Code != tt.code || !strings.Contains(w.Body.String(), tt.body) {
+				t.Fatalf("proxy: %d %q", w.Code, w.Body)
+			}
+		})
+		pin[0] ^= 1
 	}
 }
 

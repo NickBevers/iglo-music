@@ -24,11 +24,13 @@ import (
 
 type config struct {
 	library, libraryTokenFile, device, listen, state, tokenFile string
+	libraryFingerprint                                          string
 }
 
 func main() {
 	var cfg config
 	flag.StringVar(&cfg.library, "library", "", "address of the library service (required)")
+	flag.StringVar(&cfg.libraryFingerprint, "library-fingerprint", "", "public key fingerprint (required for HTTPS)")
 	flag.StringVar(&cfg.libraryTokenFile, "library-token-file", "", "file with the library token (optional)")
 	flag.StringVar(&cfg.device, "device", output.DefaultDevice, "ALSA output device")
 	flag.StringVar(&cfg.listen, "listen", ":8791", "address of the player's API")
@@ -55,10 +57,12 @@ func run(ctx context.Context, cfg config) (result error) {
 	if err != nil {
 		return fmt.Errorf("player token file: %w", err)
 	}
-	lib, err := libclient.New(cfg.library, libraryToken)
+	lib, err := libclient.NewWithFingerprint(cfg.library, libraryToken, cfg.libraryFingerprint)
 	if err != nil {
-		// A URL error can contain credentials. Keep it out of the log.
-		return errors.New("the library address is not a valid HTTP or HTTPS URL")
+		return err
+	}
+	if cfg.libraryFingerprint == "" && libraryToken != "" {
+		log.Print("warning: the library token travels in plain text over HTTP")
 	}
 	if cfg.state != "" {
 		if err := os.MkdirAll(filepath.Dir(cfg.state), 0o700); err != nil {
@@ -76,9 +80,11 @@ func run(ctx context.Context, cfg config) (result error) {
 		return fmt.Errorf("player state: %w", err)
 	}
 	defer func() { result = errors.Join(result, p.Close()) }()
+	proxyTransport := lib.ProxyTransport()
+	defer proxyTransport.CloseIdleConnections()
 	api, err := control.New(control.Options{
 		Player: p, LibraryURL: cfg.library, LibraryToken: libraryToken,
-		Token: token, Phone: phone.Handler(),
+		Token: token, Phone: phone.Handler(), Transport: proxyTransport,
 		ErrorStatus: func(err error) int {
 			switch {
 			case errors.Is(err, player.ErrInvalid):

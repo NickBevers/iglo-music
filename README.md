@@ -39,7 +39,9 @@ The API is in [docs/api.md](docs/api.md).
 Use a Pi 4 running Raspberry Pi OS Lite 64 bit with SSH and `sudo` access.
 Start the library in the Iglo-OS Music container. Follow the
 [player installation guide](deploy/README.md) to connect the Pi player
-to that library on port 8790 and select the intended ALSA output.
+to that library over HTTPS on port 8792. Set `LIBRARY_FINGERPRINT` in the
+service settings or pass `-library-fingerprint` when running the player
+directly. Select the intended ALSA output.
 
 Connect the Iglo Music Android app to the Pi on port 8791 and play a track
 through the TV or sound system. Then install Iglo Home on the same Pi and set

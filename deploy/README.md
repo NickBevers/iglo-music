@@ -19,9 +19,16 @@ Copy the binary and the `deploy` folder to the Pi. Keep `install.sh` and
 sudo bash deploy/install.sh ./iglo-music-player
 ```
 
-The installer asks for the library origin, such as `http://music-container:8790`.
-Use a host and an optional port, without a path, query, fragment or user
-credentials. It also asks for the ALSA device and optional token file paths.
+The installer asks for the library origin, such as
+`https://<music-container>:8792`. Use a host and an optional port, without a
+path, query, fragment or user credentials. For HTTPS, the installer asks for
+the library's public key fingerprint.
+Run `iglo-music-library -fingerprint` as the library service user with the
+same `-data` setting as the service. Paste the printed fingerprint. You can
+also use 64 hex digits or separate the groups with colons. Uppercase and
+lowercase both work.
+
+The installer also asks for the ALSA device and optional token file paths.
 HDMI defaults to `plughw:CARD=vc4hdmi0,DEV=0`. Use `aplay -L` to list other
 devices, including a USB DAC or the headphone jack.
 
@@ -36,8 +43,9 @@ on one line. The installer never reads or prints the token contents.
 
 Settings live in `/etc/iglo-music-player/player.conf`. Only root can read or
 write this file. It holds token file paths, never token values. The installer
-keeps it on later runs. To change the library, device, listen address, token
-paths or state path, edit it and restart the service:
+keeps it on later runs and asks for a missing fingerprint when the library
+uses HTTPS. To change the library, fingerprint, device, listen address,
+token paths or state path, edit it and restart the service:
 
 ```sh
 sudo systemctl restart iglo-music-player
@@ -56,21 +64,31 @@ unit, reloads systemd, enables the service at boot and restarts it.
 
 | From | Connect to | Token |
 | --- | --- | --- |
-| Pi player | `http://<music-container>:8790` | Library token if configured |
+| Pi player | `https://<music-container>:8792` | Library token if configured |
 | Android app or phone browser | `http://<pi-address>:8791` | Player token if configured |
 | iglo-home on the Pi | `http://127.0.0.1:8791` | Player token if configured |
 
 Use the Music container address that the Pi can reach. The library indexes
-the songs and serves PCM on port 8790. The Pi plays that PCM and serves the
-queue, phone page, and library proxy on port 8791. The phone and TV share
-that single queue. Only the player needs the library token.
+the songs and serves PCM over HTTPS on port 8792. The Pi plays that PCM and
+serves the queue, phone page, and library proxy on port 8791. The phone and
+TV share that single queue. Only the player needs the library token for
+requests through the Pi.
 
-The Pi player keeps using `http://<music-container>:8790`. Iglo-OS must
-expose port 8792 so the phone can reach the library over HTTPS.
+Iglo-OS must expose port 8792 so the Pi and phone can reach the library over
+HTTPS. Existing HTTP settings keep working. If a library token is set, the
+player warns at startup that HTTP sends it in plain text.
+
+To move an existing install to HTTPS, get the fingerprint as described above.
+Edit `/etc/iglo-music-player/player.conf` and set `LIBRARY="https://<music-container>:8792"`
+using your library host. Add `LIBRARY_FINGERPRINT="..."` with the full
+fingerprint inside the quotes. Restart the player and check its log.
+
 The library keeps its HTTPS key in `tls/` under its data folder
 (`-data`, by default `/var/lib/iglo-music-library`). Iglo-OS must keep that
 folder between updates and rebuilds of the Music container. If it is lost,
-every phone refuses the new key until someone checks and trusts it again.
+the Pi and phone refuse the new key. Check the new fingerprint on the
+library host before updating `LIBRARY_FINGERPRINT` and restarting the Pi
+player. Check the key on the phone before trusting it there too.
 
 Start the library first. Confirm the Pi player can browse the library and
 play through the intended output. Use the Android app to test the player

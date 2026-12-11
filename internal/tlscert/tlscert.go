@@ -51,12 +51,17 @@ func LoadOrCreate(dir string) (tls.Certificate, string, error) {
 			return tls.Certificate{}, "", fmt.Errorf("parse TLS certificate: %w", err)
 		}
 	}
-	sum := sha256.Sum256(pair.Leaf.RawSubjectPublicKeyInfo)
+	sum := Fingerprint(pair.Leaf)
 	groups := make([]string, 0, len(sum)/2)
 	for i := 0; i < len(sum); i += 2 {
 		groups = append(groups, fmt.Sprintf("%X", sum[i:i+2]))
 	}
 	return pair, strings.Join(groups, " "), nil
+}
+
+// Fingerprint returns the SHA-256 hash of the certificate's public key info.
+func Fingerprint(cert *x509.Certificate) [sha256.Size]byte {
+	return sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 }
 
 func create(dir string) error {

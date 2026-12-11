@@ -2,6 +2,7 @@ package libclient
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-music/api"
+	"github.com/NickBevers/iglo-music/internal/tlscert"
 )
 
 func TestTracksPreservesOrderDuplicatesAndBatches(t *testing.T) {
@@ -80,14 +83,130 @@ func TestRedirectCannotSendTokenElsewhere(t *testing.T) {
 	var hits atomic.Int32
 	destination := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
 	defer destination.Close()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, destination.URL, http.StatusFound) }))
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret" {
+			t.Error("initial request did not carry the token")
+		}
+		http.Redirect(w, r, destination.URL, http.StatusFound)
+	}))
 	defer server.Close()
-	c, _ := New(server.URL, "secret")
-	_, err := c.Tracks(context.Background(), []string{"a"})
-	if err == nil || hits.Load() != 0 || strings.Contains(err.Error(), "secret") {
+	c, err := NewWithFingerprint(server.URL, "secret", fmt.Sprintf("%x", tlscert.Fingerprint(server.Certificate())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Tracks(context.Background(), []string{"a"})
+	if err == nil || err.Error() != "library returned status 302" || hits.Load() != 0 {
 		t.Fatal(err, hits.Load())
 	}
 }
+
+func TestPinnedLibraryRequests(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Header.Get("Authorization") != "Bearer secret" {
+			t.Error("token missing")
+		}
+		switch r.URL.Path {
+		case "/api/tracks":
+			io.WriteString(w, `[{"id":"a"}]`)
+		case "/api/tracks/a/pcm":
+			io.WriteString(w, "pcm")
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	for _, tt := range []struct {
+		name string
+		hash [sha256.Size]byte
+		want error
+	}{
+		{"public key pin", tlscert.Fingerprint(server.Certificate()), nil},
+		{"wrong pin", sha256.Sum256(server.Certificate().Raw), ErrKeyChanged},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := NewWithFingerprint(server.URL, "secret", fmt.Sprintf("%X", tt.hash))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(c.http.CloseIdleConnections)
+			ctx := context.Background()
+			tracks, err := c.Tracks(ctx, []string{"a"})
+			if !errors.Is(err, tt.want) || (tt.want == nil && (len(tracks) != 1 || tracks[0].ID != "a")) {
+				t.Fatalf("tracks: %v, %v", tracks, err)
+			}
+			stream, err := c.PCM(ctx, "a", 0)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("PCM: %v", err)
+			}
+			if stream != nil {
+				defer stream.Close()
+				data, err := io.ReadAll(stream)
+				if err != nil || string(data) != "pcm" {
+					t.Fatalf("PCM body: %q, %v", data, err)
+				}
+			}
+		})
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("library received %d requests, want 2", got)
+	}
+}
+
+func TestParseFingerprint(t *testing.T) {
+	plain := strings.Repeat("aBcD", 16)
+	spaced := strings.TrimSpace(strings.Repeat("ABCD ", 16))
+	colons := strings.ReplaceAll(strings.ToLower(spaced), " ", ":")
+	var want [sha256.Size]byte
+	for i := 0; i < len(want); i += 2 {
+		want[i], want[i+1] = 0xab, 0xcd
+	}
+	for _, value := range []string{plain, spaced, colons, "\t" + spaced + "\n"} {
+		got, err := parseFingerprint(value)
+		if err != nil || got != want {
+			t.Errorf("parse %q: %x, %v", value, got, err)
+		}
+	}
+	for _, value := range []string{"", plain[:63], plain + "a", "Z" + plain[1:], strings.Replace(spaced, " ", ":", 1), strings.Replace(spaced, " ", "  ", 1), "A " + plain[1:]} {
+		if _, err := parseFingerprint(value); err == nil {
+			t.Errorf("accepted %q", value)
+		}
+	}
+}
+
+func TestProxyWaitsForSlowLibraryHeaders(t *testing.T) {
+	const headerTimeout = 20 * time.Millisecond
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(5 * headerTimeout):
+			io.WriteString(w, "cover")
+		}
+	}))
+	defer upstream.Close()
+	c, err := NewWithFingerprint(upstream.URL, "", fmt.Sprintf("%x", tlscert.Fingerprint(upstream.Certificate())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.http.CloseIdleConnections()
+	c.http.Transport.(*http.Transport).ResponseHeaderTimeout = headerTimeout
+	if _, err := c.Tracks(context.Background(), []string{"a"}); err == nil || err.Error() != "library did not answer" {
+		t.Fatalf("direct request error = %v, want header timeout", err)
+	}
+
+	proxy := httputil.NewSingleHostReverseProxy(c.base)
+	transport := c.ProxyTransport()
+	defer transport.CloseIdleConnections()
+	proxy.Transport = transport
+	w := httptest.NewRecorder()
+	proxy.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/albums/a/cover", nil))
+	if w.Code != http.StatusOK || w.Body.String() != "cover" {
+		t.Fatalf("proxy returned %d %q", w.Code, w.Body)
+	}
+}
+
 func TestPCMSineAndCancellation(t *testing.T) {
 	canceled := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

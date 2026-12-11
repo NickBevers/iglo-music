@@ -12,8 +12,8 @@ restart and a new scan.
 
 HTTPS listens on port 8792 by default and requires TLS 1.2 or newer. Use
 `-listen-tls` to change the address or `-listen-tls=""` to turn it off.
-Port 8790 stays plain HTTP for the Pi player and iglo-home. Both ports
-serve the same API and use the same token rule.
+Port 8790 stays plain HTTP. iglo-home uses it, and the Pi player can use
+either port. Both ports serve the same API and use the same token rule.
 
 On first use the service creates a self-signed ECDSA P-256 certificate valid
 for 20 years. It keeps `cert.pem` and `key.pem` in the `tls` folder under

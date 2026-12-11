@@ -20,14 +20,14 @@ Iglo-OS, Music container                    Raspberry Pi 4, Pi OS Lite
 ┌─────────────────────────────┐             ┌──────────────────────────────┐
 │ iglo-music (worker)         │             │ iglo-music-player            │
 │   downloads into audio/     │             │   queue, shuffle, repeat     │
-│                             │   HTTP      │   PCM to ALSA, HDMI          │
+│                             │   HTTPS     │   PCM to ALSA, HDMI          │
 │ iglo-music-library          │◀────────────│   control API, phone page    │
 │   index of audio/           │             │   screen: iglo-home          │
 │   playlists/*.m3u8          │             │                              │
 │   files, PCM, covers        │             └──────────────────────────────┘
 └─────────────────────────────┘                        ▲
                ▲                                       │ HTTP, remote mode
-               │ HTTP: browse, download,               │
+               │ HTTPS: browse, download,              │
                │ sync playlists                        │
                │ (home Wi-Fi or Tailscale)             │
 ┌──────────────┴───────────────────────────────────────┴────────┐
@@ -260,26 +260,19 @@ remote mode.
   phone page in a browser keeps using the proxy.
 - See the next section for the link itself.
 
-### The home network is not encrypted
+### Library connections at home
 
-Tailscale stays off at home, so on the home network the phone talks to the
-library over plain HTTP. Anyone on that Wi-Fi, such as a guest or a
-compromised smart device, could read the library token as it passes. With it
-they could browse and download the whole library and edit or delete
-playlists on the share. Away from home, Tailscale encrypts the link.
+The library serves HTTPS on port 8792. It creates a self-signed certificate
+and keeps its key in the data folder. The phone pins the public key after
+the user checks its fingerprint. The Pi uses the fingerprint set at install
+for library requests, including the proxy and audio streams. Both refuse a
+different key.
 
-Plan:
-
-- **HTTPS for the library**, milestone 2, before downloads and playlist sync
-  make the token more valuable. The library service serves TLS with Go's
-  standard library and a self-signed certificate it makes on first start and
-  keeps in its data folder. The app pins that certificate's fingerprint the
-  first time it connects, after showing it to the user, and refuses a
-  different one afterwards. No certificate authority, no new dependency.
-  Plain HTTP stays available for the Pi player and old clients, on its own
-  port or behind a flag.
-- **Until then**, the connect screen says plainly when a link is not
-  encrypted, and the token on the phone can be replaced at any time.
+Plain HTTP stays available on port 8790 for existing clients. Anyone who
+can intercept that traffic can read the library token and use it to browse
+or download the library and edit or delete playlists. The Pi warns at
+startup if it is configured to send the library token over HTTP. Away from
+home, Tailscale encrypts the link.
 - **Outside this repository:** keep guests on a guest network, apart from
   the network the library is on.
 

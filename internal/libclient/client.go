@@ -27,13 +27,33 @@ type Client struct {
 }
 
 func New(address, token string) (*Client, error) {
+	return NewWithFingerprint(address, token, "")
+}
+
+// NewWithFingerprint requires a public key fingerprint for HTTPS.
+func NewWithFingerprint(address, token, fingerprint string) (*Client, error) {
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" || u.Hostname() == "" || u.ForceQuery || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return nil, errors.New("library must be an HTTP origin without credentials or a path")
 	}
+	tlsConfig, err := libraryTLS(u.Scheme, fingerprint)
+	if err != nil {
+		return nil, err
+	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.ResponseHeaderTimeout = 10 * time.Second
+	if tlsConfig != nil {
+		t.TLSClientConfig = tlsConfig
+	}
 	return &Client{base: u, token: token, http: &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+}
+
+// ProxyTransport makes a separate transport with the same TLS checks.
+// Cover requests can wait for other covers to finish before sending headers.
+func (c *Client) ProxyTransport() *http.Transport {
+	t := c.http.Transport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = 0
+	return t
 }
 
 func (c *Client) request(ctx context.Context, path string, query url.Values) (*http.Response, error) {
@@ -50,6 +70,9 @@ func (c *Client) request(ctx context.Context, path string, query url.Values) (*h
 	}
 	res, err := c.http.Do(r)
 	if err != nil {
+		if errors.Is(err, ErrKeyChanged) {
+			return nil, ErrKeyChanged
+		}
 		return nil, errors.New("library did not answer")
 	}
 	if res.StatusCode != http.StatusOK {

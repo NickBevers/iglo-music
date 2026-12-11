@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
+import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
 import com.nickbevers.iglomusic.offline.db.DownloadState
 import com.nickbevers.iglomusic.offline.db.PinEntity
@@ -37,6 +38,7 @@ internal fun DownloadsScreen(
     scrollToTop: Flow<Unit>,
     libraryReachable: Boolean,
     playbackController: PlaybackController,
+    onQueueAdd: (QueueAddResult) -> Unit,
     onOpenSongAlbum: (String) -> Unit,
     onOpen: (PinEntity) -> Unit,
 ) {
@@ -48,7 +50,7 @@ internal fun DownloadsScreen(
             downloads.repository.offlineTrack(song.id)?.let { song.id to PlaybackTrack.from(it) }
         }.toMap()
     }
-    val playback = rememberPlaybackList(playbackController, songs.map { tracksById[it.id] })
+    val playback = rememberPlaybackList(playbackController, songs.map { tracksById[it.id] }, onQueueAdd)
     val scroll = rememberLazyListState()
     LaunchedEffect(scrollToTop, scroll) { scrollToTop.collect { scroll.requestScrollToItem(0) } }
     LazyColumn(
@@ -82,7 +84,9 @@ internal fun DownloadsScreen(
                         it.isNotBlank() && (libraryReachable || it in pinnedAlbumIds)
                     }
                     val openAlbum = albumId?.let { id -> { onOpenSongAlbum(id) } }
-                    SavedSongRow(song, downloads, trackDownloads, playback.row(index), openAlbum)
+                    SavedSongRow(song, downloads, trackDownloads, playback.row(index), openAlbum) { next ->
+                        playback.add(next, index)
+                    }
                 }
             }
         }

@@ -11,8 +11,10 @@ import com.nickbevers.iglomusic.offline.db.OfflineDatabase
 import com.nickbevers.iglomusic.offline.download.DownloadEngine
 import com.nickbevers.iglomusic.playback.LocalPlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackController
+import com.nickbevers.iglomusic.playback.QueueStore
 import com.nickbevers.iglomusic.playback.StreamingAccess
 import com.nickbevers.iglomusic.settings.StreamingSettings
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +26,7 @@ class IgloMusicApplication : Application() {
     val streamingSettings by lazy { StreamingSettings(this) }
 
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    internal val queueStore by lazy { QueueStore(File(filesDir, "playback-queue.json"), playbackScope) }
     internal val streamingAccess by lazy {
         StreamingAccess(getSystemService(ConnectivityManager::class.java), streamingSettings, connection)
     }
@@ -35,6 +38,7 @@ class IgloMusicApplication : Application() {
             playbackScope,
             offlineRepository.downloadedTrackIds,
             streamingAccess.reachable.stateIn(playbackScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), false),
+            streamingAccess::libraryTrackIds,
         )
     }
 

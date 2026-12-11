@@ -5,6 +5,7 @@ import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.songExtension
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** Track details shared by local and remote playback. Times are in milliseconds. */
 data class PlaybackTrack(
@@ -34,7 +35,7 @@ enum class PlaybackStatus { PLAYING, PAUSED, BUFFERING, STOPPED }
 enum class PlaybackRepeat { OFF, ONE, ALL }
 
 /** A queue entry that playback could not open or decode. */
-data class SkippedTrack(val id: String, val title: String)
+data class SkippedTrack(val id: String, val title: String, val slot: Int? = null)
 
 data class PlaybackState(
     val status: PlaybackStatus = PlaybackStatus.STOPPED,
@@ -45,6 +46,7 @@ data class PlaybackState(
     val repeat: PlaybackRepeat = PlaybackRepeat.OFF,
     val skipped: List<SkippedTrack> = emptyList(),
     val error: String? = null,
+    val queueSlots: List<Int> = queue.indices.toList(),
 ) {
     /** The selected track, if any. A stopped queue can still have a selected track. */
     val currentTrack: PlaybackTrack? get() = queue.getOrNull(currentIndex)
@@ -54,15 +56,32 @@ data class PlaybackState(
 interface PlaybackController {
     /**
      * The queue in playback order, with an index into that order. Position updates while playing.
-     * Skips remain visible until the queue is replaced. Stop can retain the queue until the session closes.
+     * Skips remain visible until the queue is replaced. Stop retains the queue.
      */
     val state: StateFlow<PlaybackState>
 
     /** Emits the IDs from [tracks] that can currently play. Use this to dim unavailable rows. */
     fun playableTracks(tracks: List<PlaybackTrack>): Flow<Set<String>>
 
+    /** Emits queue IDs confirmed missing from the library and unavailable as downloads. */
+    val unavailableQueueIds: Flow<Set<String>>
+
+    val queueErrors: Flow<String> get() = emptyFlow()
+
     /** Replaces the queue and starts at [startIndex], with [shuffle] applied to the new queue. */
     fun play(tracks: List<PlaybackTrack>, startIndex: Int = 0, shuffle: Boolean = false)
+
+    /** Adds at the end or directly after the current track. Calls [onAdded] after success. */
+    fun addToQueue(tracks: List<PlaybackTrack>, next: Boolean, onAdded: () -> Unit = {})
+
+    fun removeAt(index: Int)
+    fun move(from: Int, to: Int)
+
+    /** Empties the queue and stops playback. */
+    fun clear()
+
+    /** Starts playback at a queue index. */
+    fun jumpTo(index: Int)
 
     /** Pauses or resumes the selected track. */
     fun playPause()

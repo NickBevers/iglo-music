@@ -149,6 +149,23 @@ class PlaybackViewModelTest {
         assertEquals(2, controller.starts.size)
     }
 
+    @Test
+    fun queueAddsSkipUnavailableTracksAndCountMissingPlaylistEntries() {
+        val first = PlaybackTrack.from(track("a", "A", "One"))
+        val second = PlaybackTrack.from(track("b", "B", "Two"))
+        val notices = mutableListOf<QueueAddResult>()
+        val playback = PlaybackList(controller, listOf(first, null, second, first), setOf(first.id), null) { notices += it }
+
+        playback.add(next = true, missing = 2)
+        playback.add(next = false, index = 2)
+        playback.add(next = false, index = 3)
+
+        assertEquals(listOf(true to listOf(first, first), false to listOf(first)), controller.adds)
+        assertEquals(listOf(
+            QueueAddResult(true, 2, 4), QueueAddResult(false, 0, 1), QueueAddResult(false, 1, 0),
+        ), notices)
+    }
+
     private suspend fun playbackList(tracks: List<PlaybackTrack?>, currentId: String? = null) =
         PlaybackList(controller, tracks, controller.playableTracks(tracks.filterNotNull()).first(), currentId)
 
@@ -164,6 +181,8 @@ private class FakePlaybackController : PlaybackController {
 
     override val state = MutableStateFlow(PlaybackState())
     val available = MutableStateFlow(emptySet<String>())
+    override val unavailableQueueIds = MutableStateFlow(emptySet<String>())
+    val adds = mutableListOf<Pair<Boolean, List<PlaybackTrack>>>()
     val starts = mutableListOf<Start>()
     val repeats = mutableListOf<PlaybackRepeat>()
 
@@ -175,6 +194,15 @@ private class FakePlaybackController : PlaybackController {
         starts += Start(tracks, startIndex, shuffle)
     }
 
+    override fun addToQueue(tracks: List<PlaybackTrack>, next: Boolean, onAdded: () -> Unit) {
+        adds += next to tracks
+        onAdded()
+    }
+
+    override fun removeAt(index: Int) = Unit
+    override fun move(from: Int, to: Int) = Unit
+    override fun clear() = Unit
+    override fun jumpTo(index: Int) = Unit
     override fun playPause() = Unit
     override fun next() = Unit
     override fun previous() = Unit

@@ -2,7 +2,9 @@ package com.nickbevers.iglomusic.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Binder
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -23,6 +25,7 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +36,30 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal val shuffleCommand = SessionCommand("iglo.setShuffle", Bundle.EMPTY)
+internal val queueCommand = SessionCommand("iglo.queue", Bundle.EMPTY)
+internal const val EXTRA_EDIT = "iglo.edit"
+internal const val EXTRA_TRACKS = "iglo.tracks"
+internal const val EXTRA_INDEX = "iglo.index"
+internal const val EXTRA_TO = "iglo.to"
+internal const val EXTRA_NEXT = "iglo.next"
+internal const val EXTRA_QUEUE_LIMIT = "iglo.queueLimit"
+
+// The controller and service share a process. Large track lists stay out of the command parcel.
+internal class QueueTracks(val tracks: List<PlaybackTrack>) : Binder()
+
+internal enum class QueueEdit { PLAY, ADD, REMOVE, MOVE, CLEAR, JUMP, SHUFFLE }
+
+internal fun PlaybackRepeat.mediaRepeat(): Int = when (this) {
+    PlaybackRepeat.OFF -> Player.REPEAT_MODE_OFF
+    PlaybackRepeat.ONE -> Player.REPEAT_MODE_ONE
+    PlaybackRepeat.ALL -> Player.REPEAT_MODE_ALL
+}
+
+internal fun Player.playbackRepeat(): PlaybackRepeat = when (repeatMode) {
+    Player.REPEAT_MODE_ONE -> PlaybackRepeat.ONE
+    Player.REPEAT_MODE_ALL -> PlaybackRepeat.ALL
+    else -> PlaybackRepeat.OFF
+}
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -45,15 +71,14 @@ class PlaybackService : MediaSessionService() {
     private val player: ExoPlayer get() = checkNotNull(activePlayer)
     private var session: MediaSession? = null
     private var idleTimeout: Job? = null
+    private var restoring: Job? = null
 
-    private var pausedQueue: PausedQueue? = null
-
-    private data class PausedQueue(
-        val items: List<MediaItem>,
-        val index: Int,
-        val positionMs: Long,
-        val repeatMode: Int,
-    )
+    private val store get() = (application as IgloMusicApplication).queueStore
+    private var checkpoint: QueueCheckpoint? = null
+    private var entries: List<QueueEntry>? = null
+    private var stopped = false
+    private var editingQueue = false
+    private var queueEditor: QueueEditor? = null
 
     private fun createSession(): MediaSession {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -77,11 +102,12 @@ class PlaybackService : MediaSessionService() {
                     .build()
             }
         activePlayer = player
-        pausedQueue?.let {
-            player.setMediaItems(it.items, it.index, it.positionMs)
-            player.repeatMode = it.repeatMode
-        }
-        pausedQueue = null
+        queueEditor = QueueEditor(
+            player, order, skippedSlots, failedSlots,
+            slotAt = { player.getMediaItemAt(it).queueSlot() },
+            playAt = ::playAt,
+            markStopped = { stopped = true },
+        )
         val controls = object : ForwardingSimpleBasePlayer(player) {
             override fun getState(): State {
                 val state = super.getState()
@@ -95,6 +121,18 @@ class PlaybackService : MediaSessionService() {
                     .setAvailableCommands(commands)
                     .setMaxSeekToPreviousPositionMs(PREVIOUS_RESTART_MS)
                     .build()
+            }
+
+            override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+                if (playWhenReady && player.mediaItemCount > 0) {
+                    if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+                    if (stopped) {
+                        stopped = false
+                        publishQueueDetails()
+                    }
+                    player.prepare()
+                }
+                return super.handleSetPlayWhenReady(playWhenReady)
             }
 
             override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
@@ -115,11 +153,38 @@ class PlaybackService : MediaSessionService() {
             .setCallback(SessionCallback())
             .build()
         session = active
+        val restoring = scope.launch { restoreQueue() }
+        this.restoring = restoring
+        scope.launch {
+            restoring.join()
+            while (true) {
+                delay(1_000)
+                if (player.isPlaying) saveQueue()
+            }
+        }
         player.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                if (session !== active) return
+                if (session !== active || editingQueue) return
                 if (player.isPlaying) failedSlots.clear()
+                if (player.playbackState == Player.STATE_ENDED && player.playWhenReady) {
+                    // Adding to a finished queue must leave it stopped.
+                    stopAtCurrentTrack()
+                }
                 updateIdleTimeout()
+                val paused = events.contains(Player.EVENT_IS_PLAYING_CHANGED) && !player.isPlaying
+                if (paused || events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                        Player.EVENT_POSITION_DISCONTINUITY,
+                        Player.EVENT_REPEAT_MODE_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED,
+                    )
+                ) {
+                    saveQueue(forcePosition = paused || events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                    ))
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -128,7 +193,6 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         })
-        updateIdleTimeout()
         return active
     }
 
@@ -151,24 +215,51 @@ class PlaybackService : MediaSessionService() {
         session != null && player.playWhenReady &&
             (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY)
 
+    private suspend fun restoreQueue() {
+        val saved = store.load()
+        val restored = try {
+            saved.entries.map { it.track.mediaItem(it.slot) }
+        } catch (_: IllegalArgumentException) {
+            emptyList()
+        }
+        val snapshot = saved.takeIf { restored.size == saved.entries.size } ?: QueueSnapshot.empty
+        order.restore(snapshot.shuffle, snapshot.original, snapshot.entries.map(QueueEntry::slot))
+        skippedSlots.clear()
+        failedSlots.clear()
+        stopped = snapshot.entries.isEmpty()
+        snapshot.restorePaused(
+            pause = player::pause,
+            setQueue = { _, index, position -> player.setMediaItems(restored, index, position) },
+            setRepeat = { player.repeatMode = it.mediaRepeat() },
+        )
+        entries = snapshot.entries
+        checkpoint = QueueCheckpoint(snapshot)
+        updateIdleTimeout()
+    }
+
+    private fun saveQueue(forcePosition: Boolean = false) {
+        val checkpoint = checkpoint ?: return
+        val queue = entries ?: List(player.mediaItemCount) { index ->
+            val item = player.getMediaItemAt(index)
+            QueueEntry(item.queueSlot(), item.playbackTrack())
+        }.also { entries = it }
+        val snapshot = QueueSnapshot(
+            queue, order.original, player.currentMediaItemIndex.takeIf { queue.isNotEmpty() } ?: -1,
+            if (queue.isEmpty() || stopped) 0 else player.currentPosition,
+            order.shuffled, player.playbackRepeat(),
+        )
+        checkpoint.update(snapshot, player.playWhenReady, forcePosition, SystemClock.elapsedRealtime())?.let(store::save)
+    }
+
     private fun updateIdleTimeout() {
-        if (hasPlaybackIntent()) {
+        val active = session ?: return
+        if (hasPlaybackIntent() || active.connectedControllers.any(::isOwnController)) {
             idleTimeout?.cancel()
             idleTimeout = null
-        } else if (idleTimeout == null && session != null) {
-            // Keep the queue available for a short break, then free the player and notification.
+        } else if (idleTimeout == null) {
             idleTimeout = playbackScope?.launch {
                 delay(DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS)
-                if (hasPlaybackIntent()) return@launch
-                if (player.mediaItemCount > 0) {
-                    pausedQueue = PausedQueue(
-                        List(player.mediaItemCount, player::getMediaItemAt),
-                        player.currentMediaItemIndex,
-                        player.currentPosition,
-                        player.repeatMode,
-                    )
-                }
-                stopPlaybackService()
+                if (!hasPlaybackIntent() && active.connectedControllers.none(::isOwnController)) stopPlaybackService()
             }
         }
     }
@@ -182,13 +273,18 @@ class PlaybackService : MediaSessionService() {
 
     private fun releasePlayback() {
         val active = session ?: return
+        saveQueue(forcePosition = true)
+        checkpoint = null
+        entries = null
         session = null
         idleTimeout = null
+        restoring = null
         playbackScope?.cancel()
         playbackScope = null
         active.release()
         activePlayer?.release()
         activePlayer = null
+        queueEditor = null
     }
 
     private fun previousTrack() {
@@ -204,14 +300,23 @@ class PlaybackService : MediaSessionService() {
 
     private fun playAt(index: Int) {
         player.seekToDefaultPosition(index)
+        startPlayback()
+    }
+
+    private fun startPlayback() {
+        val wasStopped = stopped
+        stopped = false
         player.prepare()
         player.play()
+        if (wasStopped && !editingQueue) publishQueueDetails()
     }
 
     private fun stopAtCurrentTrack() {
+        stopped = true
         player.pause()
         player.stop()
         player.seekToDefaultPosition()
+        if (!editingQueue) publishQueueDetails()
     }
 
     private fun skipFailedTrack() {
@@ -235,11 +340,11 @@ class PlaybackService : MediaSessionService() {
     private fun shuffle(enabled: Boolean) {
         val items = List(player.mediaItemCount, player::getMediaItemAt)
         order.shuffle(items, player.currentMediaItemIndex, enabled, MediaItem::queueSlot, player::replaceMediaItems)
-        publishQueueDetails()
     }
 
     private fun queueDetails(): Bundle = Bundle().apply {
         putBoolean(EXTRA_SHUFFLE, order.shuffled)
+        putBoolean(EXTRA_STOPPED, stopped)
         putIntArray(EXTRA_SKIPPED, skippedSlots.toIntArray())
     }
 
@@ -253,49 +358,82 @@ class PlaybackService : MediaSessionService() {
     private fun isOwnController(controller: MediaSession.ControllerInfo): Boolean =
         controller.uid == applicationInfo.uid
 
+    private fun editQueue(edit: QueueEdit, args: Bundle) {
+        val index = args.getInt(EXTRA_INDEX)
+        val count = player.mediaItemCount
+        when (edit) {
+            QueueEdit.PLAY, QueueEdit.ADD -> {
+                val tracks = requireNotNull(args.getBinder(EXTRA_TRACKS) as? QueueTracks).tracks
+                if (tracks.isEmpty()) return
+                checkNotNull(queueEditor).checkCapacity(edit, tracks.size)
+                tracks.forEach(PlaybackTrack::validateSource)
+                if (edit == QueueEdit.PLAY) {
+                    val start = index.coerceIn(tracks.indices)
+                    val slots = order.newOrder(tracks.size, start, args.getBoolean(EXTRA_SHUFFLE))
+                    val firstSlot = slots.min()
+                    val items = slots.map { slot -> tracks[slot - firstSlot].mediaItem(slot) }
+                    val selected = slots.indexOf(firstSlot + start)
+                    skippedSlots.clear()
+                    failedSlots.clear()
+                    player.setMediaItems(items, selected, 0)
+                    startPlayback()
+                } else {
+                    val next = args.getBoolean(EXTRA_NEXT)
+                    val at = queueInsertIndex(count, player.currentMediaItemIndex, next)
+                    val after = if (next) player.currentMediaItem?.queueSlot() else null
+                    val slots = order.add(tracks.size, after)
+                    player.addMediaItems(at, tracks.zip(slots) { track, slot -> track.mediaItem(slot) })
+                }
+            }
+            QueueEdit.REMOVE -> checkNotNull(queueEditor).removeAt(index)
+            QueueEdit.MOVE -> {
+                val to = args.getInt(EXTRA_TO)
+                require(index in 0 until count && to in 0 until count)
+                // The Pi only moves the entry in playback order.
+                if (index != to) player.moveMediaItem(index, to)
+            }
+            QueueEdit.CLEAR -> checkNotNull(queueEditor).clear()
+            QueueEdit.JUMP -> {
+                require(index in 0 until count)
+                playAt(index)
+            }
+            QueueEdit.SHUFFLE -> shuffle(args.getBoolean(EXTRA_SHUFFLE))
+        }
+    }
+
     private inner class SessionCallback : MediaSession.Callback {
         override fun onConnectAsync(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.ConnectionResult> {
-            val own = isOwnController(controller)
-            val playerCommands = Player.Commands.Builder().addAllCommands()
-                .remove(Player.COMMAND_SET_SHUFFLE_MODE)
-                .removeIf(Player.COMMAND_CHANGE_MEDIA_ITEMS, !own)
-                .removeIf(Player.COMMAND_SET_MEDIA_ITEM, !own)
-                .build()
-            val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-                .setAvailablePlayerCommands(playerCommands)
-            if (own) {
-                result.setAvailableSessionCommands(
-                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(shuffleCommand).build(),
-                ).setSessionExtras(queueDetails())
+            val result = SettableFuture.create<MediaSession.ConnectionResult>()
+            val job = checkNotNull(playbackScope).launch {
+                restoring?.join()
+                val own = isOwnController(controller)
+                val playerCommands = Player.Commands.Builder().addAllCommands()
+                    .remove(Player.COMMAND_SET_SHUFFLE_MODE)
+                    .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                    .remove(Player.COMMAND_SET_MEDIA_ITEM)
+                    .build()
+                val connection = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                    .setAvailablePlayerCommands(playerCommands)
+                if (own) {
+                    connection.setAvailableSessionCommands(
+                        MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(queueCommand).build(),
+                    ).setSessionExtras(queueDetails())
+                }
+                result.set(connection.build())
             }
-            return Futures.immediateFuture(result.build())
+            job.invokeOnCompletion { error -> if (error != null) result.setException(error) }
+            return result
         }
 
-        override fun onSetMediaItems(
-            mediaSession: MediaSession,
-            controller: MediaSession.ControllerInfo,
-            mediaItems: List<MediaItem>,
-            startIndex: Int,
-            startPositionMs: Long,
-        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            if (!isOwnController(controller)) return Futures.immediateFailedFuture(SecurityException())
-            val start = if (mediaItems.isEmpty()) 0 else startIndex.coerceIn(mediaItems.indices)
-            val shuffle = mediaItems.firstOrNull()?.mediaMetadata?.extras?.getBoolean(EXTRA_SHUFFLE) ?: false
-            val slots = order.newOrder(mediaItems.size, start, shuffle)
-            val items = try {
-                slots.map { slot -> mediaItems[slot].playbackTrack().mediaItem(slot) }
-            } catch (_: IllegalArgumentException) {
-                return Futures.immediateFailedFuture(IllegalArgumentException("Invalid playback track."))
-            }
-            order.startQueue(shuffle)
-            failedSlots.clear()
-            skippedSlots.clear()
-            publishQueueDetails()
-            val selected = if (items.isEmpty()) C.INDEX_UNSET else slots.indexOf(start)
-            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, selected, startPositionMs))
+        override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
+            updateIdleTimeout()
+        }
+
+        override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+            playbackScope?.launch { updateIdleTimeout() }
         }
 
         override fun onCustomCommand(
@@ -304,10 +442,24 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            if (!isOwnController(controller) || customCommand != shuffleCommand) {
+            if (!isOwnController(controller) || customCommand != queueCommand) {
                 return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
             }
-            shuffle(args.getBoolean(EXTRA_SHUFFLE))
+            editingQueue = true
+            val edit = try {
+                QueueEdit.valueOf(args.getString(EXTRA_EDIT).orEmpty()).also { editQueue(it, args) }
+            } catch (_: QueueLimitExceeded) {
+                val extras = Bundle().apply { putBoolean(EXTRA_QUEUE_LIMIT, true) }
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE, extras))
+            } catch (_: IllegalArgumentException) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+            } finally {
+                editingQueue = false
+            }
+            if (edit != QueueEdit.JUMP) entries = null
+            publishQueueDetails()
+            updateIdleTimeout()
+            saveQueue(forcePosition = edit == QueueEdit.PLAY || edit == QueueEdit.JUMP)
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
     }

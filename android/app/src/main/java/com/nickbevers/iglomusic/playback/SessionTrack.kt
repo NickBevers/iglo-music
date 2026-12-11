@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import com.nickbevers.iglomusic.offline.requireSafeFileId
 
 internal const val EXTRA_SHUFFLE = "iglo.shuffle"
+internal const val EXTRA_STOPPED = "iglo.stopped"
 internal const val EXTRA_SKIPPED = "iglo.skipped"
 private const val EXTRA_ALBUM_ID = "iglo.albumId"
 private const val EXTRA_DURATION = "iglo.durationMs"
@@ -28,16 +29,22 @@ internal fun MediaItem.playbackTrack(): PlaybackTrack = with(mediaMetadata) {
     )
 }
 
+private fun PlaybackTrack.source() = SourceTrack(id, extension.ifBlank { "unknown" })
+
+internal fun PlaybackTrack.validateSource() {
+    source().uri()
+    if (albumId.isNotEmpty()) requireSafeFileId(albumId)
+}
+
 @UnstableApi
-internal fun PlaybackTrack.mediaItem(slot: Int, shuffle: Boolean? = null): MediaItem {
-    val source = SourceTrack(id, extension)
+internal fun PlaybackTrack.mediaItem(slot: Int): MediaItem {
     val cover = albumId.takeIf { it.isNotEmpty() }?.let {
         requireSafeFileId(it)
         "iglo-cover://$it".toUri()
     }
     return MediaItem.Builder()
         .setMediaId(id)
-        .setUri(source.uri().toString())
+        .setUri(source().uri().toString())
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)
@@ -49,7 +56,6 @@ internal fun PlaybackTrack.mediaItem(slot: Int, shuffle: Boolean? = null): Media
                     putLong(EXTRA_DURATION, durationMs)
                     putString(EXTRA_EXTENSION, extension)
                     putInt(EXTRA_SLOT, slot)
-                    if (shuffle != null) putBoolean(EXTRA_SHUFFLE, shuffle)
                 })
                 .build(),
         ).build()

@@ -18,6 +18,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
+import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
 import com.nickbevers.iglomusic.library.model.Artist
 import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
@@ -48,6 +49,7 @@ internal fun LibraryScreen(
     scrollToTop: Flow<Unit>,
     downloads: DownloadsViewModel,
     playbackController: PlaybackController,
+    onQueueAdd: (QueueAddResult) -> Unit,
     model: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory),
     onDetail: (DetailKind, String) -> Unit,
 ) {
@@ -70,7 +72,9 @@ internal fun LibraryScreen(
     val results = if (searchingLibrary) {
         val search by model.search.state.collectAsStateWithLifecycle()
         val tracks = (search as? LibraryState.Loaded)?.data?.tracks.orEmpty()
-        val playback = rememberPlaybackList(playbackController, remember(tracks) { tracks.map(PlaybackTrack::from) })
+        val playback = rememberPlaybackList(
+            playbackController, remember(tracks) { tracks.map(PlaybackTrack::from) }, onQueueAdd,
+        )
         search.gridContent(onConnect, model.search::retry) { loaded ->
             val (artists, albums, tracks) = loaded.data
             if (artists.isEmpty() && albums.isEmpty() && tracks.isEmpty()) {
@@ -97,7 +101,7 @@ internal fun LibraryScreen(
                 val scroll = categoryScroll[category.ordinal]
                 val tracks = (songs as? LibraryState.Loaded)?.data.orEmpty()
                 val playback = rememberPlaybackList(
-                    playbackController, remember(tracks) { tracks.map(PlaybackTrack::from) },
+                    playbackController, remember(tracks) { tracks.map(PlaybackTrack::from) }, onQueueAdd,
                 )
                 songs.gridContent(onConnect, model::retrySongs) { loaded ->
                     fullWidth("song-controls") {

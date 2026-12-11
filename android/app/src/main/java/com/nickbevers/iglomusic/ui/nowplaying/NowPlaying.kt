@@ -22,10 +22,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -50,7 +54,9 @@ import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.playback.PlaybackRepeat
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.nowplaying.queuedrawer.QueueDrawer
 import com.nickbevers.iglomusic.ui.nowplaying.seekbar.PlaybackSeekBar
+import com.nickbevers.iglomusic.ui.nowplaying.upnext.UpNext
 import com.nickbevers.iglomusic.ui.playback.PlaybackUiState
 import com.nickbevers.iglomusic.ui.playback.PlaybackViewModel
 import com.nickbevers.iglomusic.ui.playback.playbackSwipe
@@ -68,6 +74,7 @@ internal fun NowPlaying(
     onCollapse: () -> Unit,
     onOpenAlbum: (String) -> Unit,
 ) {
+    var queueOpen by rememberSaveable { mutableStateOf(false) }
     Dialog(
         onDismissRequest = onCollapse,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -79,144 +86,148 @@ internal fun NowPlaying(
         val scheme = MaterialTheme.colorScheme
         Box(Modifier.fillMaxSize().background(scheme.background).safeDrawingPadding()) {
             Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = IgloSpacing.md)
-                        .playbackSwipe(horizontal = false) { down -> if (down) onCollapse() },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
-                ) {
-                    PlaybackButton(
-                        R.drawable.ic_playback_collapse,
-                        stringResource(R.string.local_close_player),
-                        onCollapse,
-                    )
-                    Text(
-                        stringResource(R.string.local_now_playing),
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
                 val track = state.track
-                if (track == null) {
-                    Text(
-                        stringResource(R.string.local_no_selected_track),
-                        Modifier.padding(IgloSpacing.pageMargin),
-                    )
-                } else {
-                    val scroll = rememberScrollState()
-                    Column(
-                        Modifier.fillMaxWidth().weight(1f)
-                            .collapseOnPull(onCollapse)
-                            .verticalScroll(scroll)
-                            .padding(horizontal = IgloSpacing.pageMargin, vertical = IgloSpacing.lg),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(IgloSpacing.lg),
+                Column(Modifier.fillMaxWidth().weight(1f)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = IgloSpacing.md)
+                            .playbackSwipe(horizontal = false) { down -> if (down) onCollapse() },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
                     ) {
-                        AlbumCover(
-                            covers,
-                            client,
-                            track.albumId.takeIf(String::isNotBlank),
-                            stringResource(R.string.local_artwork, track.album.ifBlank { track.title }),
-                            Modifier.widthIn(max = 360.dp).fillMaxWidth()
-                                .playbackSwipe(horizontal = true) { right ->
-                                    if (right && state.canGoBackOnCover) controller.previousTrack()
-                                    if (!right && state.canNext) controller.next()
-                                },
-                            offline,
+                        PlaybackButton(
+                            R.drawable.ic_playback_collapse,
+                            stringResource(R.string.local_close_player),
+                            onCollapse,
                         )
+                        Text(
+                            stringResource(R.string.local_now_playing),
+                            modifier = Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    if (track == null) {
+                        Text(
+                            stringResource(R.string.local_no_selected_track),
+                            Modifier.padding(IgloSpacing.pageMargin),
+                        )
+                    } else {
+                        val scroll = rememberScrollState()
                         Column(
-                            Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
+                            Modifier.fillMaxWidth().weight(1f).clipToBounds()
+                                .collapseOnPull(onCollapse)
+                                .verticalScroll(scroll)
+                                .padding(horizontal = IgloSpacing.pageMargin, vertical = IgloSpacing.lg),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(IgloSpacing.lg),
                         ) {
-                            Text(
-                                track.title,
-                                Modifier.semantics { heading() },
-                                style = MaterialTheme.typography.headlineMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                            AlbumCover(
+                                covers,
+                                client,
+                                track.albumId.takeIf(String::isNotBlank),
+                                stringResource(R.string.local_artwork, track.album.ifBlank { track.title }),
+                                Modifier.widthIn(max = 360.dp).fillMaxWidth()
+                                    .playbackSwipe(horizontal = true) { right ->
+                                        if (right && state.canGoBackOnCover) controller.previousTrack()
+                                        if (!right && state.canNext) controller.next()
+                                    },
+                                offline,
                             )
-                            if (track.artist.isNotBlank()) {
+                            Column(
+                                Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
+                            ) {
                                 Text(
-                                    track.artist,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    track.title,
+                                    Modifier.semantics { heading() },
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                            }
-                            if (track.album.isNotBlank()) {
-                                val albumLink = if (track.albumId.isBlank()) Modifier else Modifier.clickable(
-                                    onClickLabel = stringResource(R.string.local_open_album),
-                                    role = Role.Button,
-                                    onClick = { onOpenAlbum(track.albumId) },
-                                )
-                                Box(albumLink.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                                if (track.artist.isNotBlank()) {
                                     Text(
-                                        track.album,
-                                        color = if (track.albumId.isBlank()) scheme.onSurfaceVariant else scheme.primary,
+                                        track.artist,
+                                        color = scheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                            }
-                            PlaybackSeekBar(state, controller::seekTo)
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                PlaybackButton(
-                                    R.drawable.ic_playback_shuffle,
-                                    stringResource(if (state.shuffle) R.string.local_shuffle_on else R.string.local_shuffle_off),
-                                    { controller.setShuffle(!state.shuffle) },
-                                    filled = state.shuffle,
-                                )
-                                PlaybackButton(
-                                    R.drawable.ic_playback_previous,
-                                    stringResource(R.string.local_previous),
-                                    controller::previous,
-                                    enabled = state.canPrevious,
-                                )
-                                PlaybackButton(
-                                    if (state.showPause) R.drawable.ic_playback_pause else R.drawable.ic_playback_play,
-                                    stringResource(if (state.showPause) R.string.local_pause else R.string.local_play),
-                                    controller::playPause,
-                                    enabled = state.canToggle,
-                                    filled = true,
-                                    size = 60.dp,
-                                )
-                                PlaybackButton(
-                                    R.drawable.ic_playback_next,
-                                    stringResource(R.string.local_next),
-                                    controller::next,
-                                    enabled = state.canNext,
-                                )
-                                val repeatLabel = when (state.repeat) {
-                                    PlaybackRepeat.OFF -> R.string.local_repeat_off
-                                    PlaybackRepeat.ALL -> R.string.local_repeat_all
-                                    PlaybackRepeat.ONE -> R.string.local_repeat_one
+                                if (track.album.isNotBlank()) {
+                                    val albumLink = if (track.albumId.isBlank()) Modifier else Modifier.clickable(
+                                        onClickLabel = stringResource(R.string.local_open_album),
+                                        role = Role.Button,
+                                        onClick = { onOpenAlbum(track.albumId) },
+                                    )
+                                    Box(albumLink.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                                        Text(
+                                            track.album,
+                                            color = if (track.albumId.isBlank()) scheme.onSurfaceVariant else scheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
-                                PlaybackButton(
-                                    if (state.repeat == PlaybackRepeat.ONE) R.drawable.ic_playback_repeat_one
-                                    else R.drawable.ic_playback_repeat,
-                                    stringResource(repeatLabel),
-                                    { model.cycleRepeat(state.repeat) },
-                                    filled = state.repeat != PlaybackRepeat.OFF,
-                                )
-                            }
-                            state.next?.let {
-                                Text(
-                                    stringResource(R.string.local_up_next, it.title),
-                                    color = scheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                PlaybackSeekBar(state, controller::seekTo)
                             }
                         }
                     }
                 }
+                if (track != null) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = IgloSpacing.pageMargin),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(
+                            Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            PlaybackButton(
+                                R.drawable.ic_playback_shuffle,
+                                stringResource(if (state.shuffle) R.string.local_shuffle_on else R.string.local_shuffle_off),
+                                { controller.setShuffle(!state.shuffle) },
+                                filled = state.shuffle,
+                            )
+                            PlaybackButton(
+                                R.drawable.ic_playback_previous,
+                                stringResource(R.string.local_previous),
+                                controller::previous,
+                                enabled = state.canPrevious,
+                            )
+                            PlaybackButton(
+                                if (state.showPause) R.drawable.ic_playback_pause else R.drawable.ic_playback_play,
+                                stringResource(if (state.showPause) R.string.local_pause else R.string.local_play),
+                                controller::playPause,
+                                enabled = state.canToggle,
+                                filled = true,
+                                size = 60.dp,
+                            )
+                            PlaybackButton(
+                                R.drawable.ic_playback_next,
+                                stringResource(R.string.local_next),
+                                controller::next,
+                                enabled = state.canNext,
+                            )
+                            val repeatLabel = when (state.repeat) {
+                                PlaybackRepeat.OFF -> R.string.local_repeat_off
+                                PlaybackRepeat.ALL -> R.string.local_repeat_all
+                                PlaybackRepeat.ONE -> R.string.local_repeat_one
+                            }
+                            PlaybackButton(
+                                if (state.repeat == PlaybackRepeat.ONE) R.drawable.ic_playback_repeat_one
+                                else R.drawable.ic_playback_repeat,
+                                stringResource(repeatLabel),
+                                { model.cycleRepeat(state.repeat) },
+                                filled = state.repeat != PlaybackRepeat.OFF,
+                            )
+                        }
+                    }
+                    UpNext(state.next, covers, client, offline) { queueOpen = true }
+                }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            if (!queueOpen) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        }
+        if (queueOpen) {
+            QueueDrawer(controller, covers, client, offline, snackbar) { queueOpen = false }
         }
     }
 }

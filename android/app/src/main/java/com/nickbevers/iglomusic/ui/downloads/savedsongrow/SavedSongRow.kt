@@ -20,6 +20,7 @@ internal fun SavedSongRow(
     trackDownloads: TrackDownloads?,
     playback: TrackPlayback,
     onOpenAlbum: (() -> Unit)?,
+    onQueueAdd: (Boolean) -> Unit,
 ) {
     TrackRow(
         title = song.title,
@@ -48,7 +49,7 @@ internal fun SavedSongRow(
     ) {
         TrackDownloadMenu(
             song.id, song.title, song.artist, downloads, trackDownloads,
-            showRefresh = true, onOpenAlbum = onOpenAlbum,
+            onQueueAdd = onQueueAdd, showRefresh = true, onOpenAlbum = onOpenAlbum,
         )
     }
 }

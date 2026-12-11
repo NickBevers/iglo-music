@@ -47,25 +47,33 @@ export function libraryView(root, { run, notify, covers, navigate, replace, back
     changed: () => { listStale = true; },
     refresh: () => renderDetail(shownLayer) });
 
-  const actionButton = (text, action, label, attrs = {}) => button(text, action, { 'aria-label': label, class: 'small-button', ...attrs });
+  // A round icon button for a track row. The label names the track, so a
+  // screen reader hears "Play next, Song title" and not just "Play next".
+  const trackIcon = (name, action, label, attrs = {}) =>
+    button(icon(name, 20), action, { 'aria-label': label, ...attrs, class: `track-icon ${attrs.class || ''}`.trim() });
 
   function showTracks(target, tracks, options = {}) {
     if (!tracks.length) { target.append(el('p', { class: 'empty' }, 'No tracks here yet.')); return; }
-    target.append(el('div', { class: 'actions track-tools' },
+    target.append(el('div', { class: 'track-tools' },
       button([icon('play', 20), 'Play all'], () => run(() => post('play', { tracks: ids(tracks), index: 0, shuffle: false })), { class: 'primary' }),
-      button([icon('shuffle', 20), 'Shuffle play'], () => run(() => post('play', { tracks: ids(tracks), index: 0, shuffle: true }))),
-      button('Queue all', () => run(() => post('queue/add', { tracks: ids(tracks), next: false }))),
-      button('Add all to playlist', () => run(() => editor.add(tracks)))));
-    target.append(el('ol', { class: 'track-list' }, tracks.map((track, i) => el('li', { class: 'track-row' },
-      el('div', { class: 'track-copy' },
-        el('p', { class: 'track-title' }, track.title),
-        el('p', { class: 'track-meta' }, `${track.artist} · ${clock(track.duration)}${track.bpm ? ` · ${Math.round(track.bpm)} BPM` : ''}`)),
-      el('div', { class: 'actions track-actions' },
-        actionButton('Play', () => run(() => post('play', { tracks: ids(tracks), index: i, shuffle: false })), `Play ${track.title}`),
-        actionButton('Next', () => run(() => post('queue/add', { tracks: [track.id], next: true })), `Play ${track.title} next`),
-        actionButton('Queue', () => run(() => post('queue/add', { tracks: [track.id], next: false })), `Queue ${track.title}`),
-        actionButton('Playlist', () => run(() => editor.add([track])), `Add ${track.title} to playlist`),
-        ...(options.extra?.(track, i) || []))))));
+      button([icon('shuffle', 20), 'Shuffle'], () => run(() => post('play', { tracks: ids(tracks), index: 0, shuffle: true })), { 'aria-label': 'Shuffle play' }),
+      el('span', { class: 'track-tools-gap' }),
+      trackIcon('queueAdd', () => run(() => post('queue/add', { tracks: ids(tracks), next: false })), 'Add all to queue', { class: 'is-outlined' }),
+      trackIcon('playlistAdd', () => run(() => editor.add(tracks)), 'Add all to playlist', { class: 'is-outlined' })));
+    target.append(el('ol', { class: 'track-list' }, tracks.map((track, i) => {
+      const extra = options.extra?.(track, i) || [];
+      return el('li', { class: extra.length ? 'track-row has-extra' : 'track-row' },
+        el('span', { class: 'track-number', 'aria-hidden': 'true' }, String(i + 1)),
+        el('div', { class: 'track-copy' },
+          el('p', { class: 'track-title' }, track.title),
+          el('p', { class: 'track-meta' }, `${clock(track.duration)} · ${track.artist}${track.bpm ? ` · ${Math.round(track.bpm)} BPM` : ''}`)),
+        el('div', { class: 'track-actions' },
+          trackIcon('play', () => run(() => post('play', { tracks: ids(tracks), index: i, shuffle: false })), `Play ${track.title}`, { class: 'is-play' }),
+          trackIcon('playNext', () => run(() => post('queue/add', { tracks: [track.id], next: true })), `Play ${track.title} next`),
+          trackIcon('queueAdd', () => run(() => post('queue/add', { tracks: [track.id], next: false })), `Add ${track.title} to queue`),
+          trackIcon('playlistAdd', () => run(() => editor.add([track])), `Add ${track.title} to playlist`),
+          ...extra));
+    })));
   }
 
   function open(type, id, from) {

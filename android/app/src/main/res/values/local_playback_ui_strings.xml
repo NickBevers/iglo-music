@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_now_playing">Now playing</string>
+    <string name="local_open_player">Open Now Playing</string>
+    <string name="local_close_player">Collapse Now Playing</string>
+    <string name="local_open_album">Open album</string>
+    <string name="local_artwork">Cover for %1$s</string>
+    <string name="local_play">Play</string>
+    <string name="local_pause">Pause</string>
+    <string name="local_next">Next track</string>
+    <string name="local_previous">Previous track</string>
+    <string name="local_shuffle">Shuffle</string>
+    <string name="local_shuffle_on">Shuffle on</string>
+    <string name="local_shuffle_off">Shuffle off</string>
+    <string name="local_repeat_off">Repeat off</string>
+    <string name="local_repeat_all">Repeat all</string>
+    <string name="local_repeat_one">Repeat one</string>
+    <string name="local_seek">Playback position</string>
+    <string name="local_time_minutes">%1$d:%2$02d</string>
+    <string name="local_time_hours">%1$d:%2$02d:%3$02d</string>
+    <string name="local_time_elapsed">%1$s elapsed</string>
+    <string name="local_time_remaining">%1$s remaining</string>
+    <string name="local_time_remaining_display">−%1$s</string>
+    <string name="local_up_next">Up next: %1$s</string>
+    <string name="local_track_unavailable">Playback details are unavailable.</string>
+    <string name="local_track_format">This audio format is unavailable.</string>
+    <string name="local_track_stream_unavailable">Not downloaded. Connect to your library on Wi-Fi to stream.</string>
+    <string name="local_track_skipped">Skipped %1$s.</string>
+    <string name="local_no_selected_track">No track selected</string>
+</resources>

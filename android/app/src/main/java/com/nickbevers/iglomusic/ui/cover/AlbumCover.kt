@@ -24,16 +24,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
+import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.ui.theme.IgloRadii
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 
 @Composable
 internal fun AlbumCover(
     loader: CoverLoader,
-    client: LibraryClient,
+    client: LibraryClient?,
     albumId: String?,
     description: String?,
     modifier: Modifier = Modifier,
+    offline: OfflineRepository? = null,
 ) {
     val label = if (description == null) Modifier else Modifier.semantics {
         contentDescription = description
@@ -44,9 +46,9 @@ internal fun AlbumCover(
         contentAlignment = Alignment.Center,
     ) {
         val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
-        val bitmap = if (albumId == null) null else key(client, albumId, pixels) {
-            val image by produceState(loader.cached(client, albumId, pixels)) {
-                value = loader.load(client, albumId, pixels)
+        val bitmap = if (albumId == null) null else key(client, albumId, pixels, offline) {
+            val image by produceState(loader.cached(client, albumId, pixels, offline != null)) {
+                value = loader.load(client, albumId, pixels, offline)
             }
             image
         }

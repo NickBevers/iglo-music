@@ -18,14 +18,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.playback.TrackPlayback
 import com.nickbevers.iglomusic.ui.theme.IgloRadii
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
@@ -40,7 +44,7 @@ internal fun TrackRow(
     number: Int? = null,
     first: Boolean = true,
     last: Boolean = true,
-    onOpen: (() -> Unit)? = null,
+    playback: TrackPlayback,
     status: (@Composable () -> Unit)? = null,
     menu: @Composable () -> Unit,
 ) {
@@ -56,9 +60,17 @@ internal fun TrackRow(
             Modifier.fillMaxWidth().padding(end = IgloSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val open = if (onOpen == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpen)
+            val open = playback.play?.let { Modifier.clickable(role = Role.Button, onClick = it) } ?: Modifier
+            val unavailable = playback.unavailable?.let { stringResource(it) }
+            val nowPlaying = stringResource(R.string.local_now_playing)
             Row(
-                Modifier.weight(1f).then(open).semantics(mergeDescendants = true) {}
+                Modifier.weight(1f).then(open).semantics(mergeDescendants = true) {
+                    if (unavailable != null) {
+                        contentDescription = listOfNotNull(title, artist, album, unavailable)
+                            .filter(String::isNotBlank).joinToString(". ")
+                    }
+                    if (playback.nowPlaying) stateDescription = nowPlaying
+                }.alpha(if (unavailable == null) 1f else 0.72f)
                     .heightIn(min = 60.dp).padding(horizontal = IgloSpacing.md, vertical = IgloSpacing.xs),
                 horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
@@ -84,6 +96,14 @@ internal fun TrackRow(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (playback.nowPlaying) {
+                            Icon(
+                                painterResource(R.drawable.ic_playback_playing),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = scheme.primary,
+                            )
+                        }
                         if (downloaded) {
                             Icon(
                                 painterResource(R.drawable.ic_download_done),

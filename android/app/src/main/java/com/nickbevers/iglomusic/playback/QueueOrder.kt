@@ -1,0 +1,74 @@
+package com.nickbevers.iglomusic.playback
+
+import kotlin.random.Random
+
+internal const val PREVIOUS_RESTART_MS = 3_000L
+
+internal fun previousIndex(index: Int, positionMs: Long): Int =
+    if (index > 0 && positionMs <= PREVIOUS_RESTART_MS) index - 1 else index
+
+internal fun nextIndex(index: Int, count: Int, repeatAll: Boolean): Int? = when {
+    index !in 0 until count -> null
+    index + 1 < count -> index + 1
+    repeatAll -> 0
+    else -> null
+}
+
+internal fun nextPlayableIndex(index: Int, count: Int, repeatAll: Boolean, failed: (Int) -> Boolean): Int? {
+    var next = nextIndex(index, count, repeatAll)
+    while (next != null && next != index) {
+        if (!failed(next)) return next
+        next = nextIndex(next, count, repeatAll)
+    }
+    return null
+}
+
+/** Each item has a unique slot even when several items have the same track ID. */
+internal class QueueOrder(private val random: Random = Random.Default) {
+    var shuffled = false
+        private set
+
+    fun newOrder(count: Int, start: Int, shuffle: Boolean = shuffled): List<Int> {
+        val slots = (0 until count).toList()
+        if (!shuffle || slots.isEmpty()) return slots
+        return listOf(start) + slots.filter { it != start }.shuffled(random)
+    }
+
+    fun startQueue(shuffle: Boolean) {
+        shuffled = shuffle
+    }
+
+    fun setShuffle(current: List<Int>, index: Int, enabled: Boolean): List<Int> {
+        if (shuffled == enabled) return current
+        shuffled = enabled
+        if (!enabled) return current.sorted()
+        val prefix = (index + 1).coerceIn(0, current.size)
+        return current.take(prefix) + current.drop(prefix).shuffled(random)
+    }
+
+    fun <T> shuffle(
+        items: List<T>,
+        index: Int,
+        enabled: Boolean,
+        slot: (T) -> Int,
+        replace: (Int, Int, List<T>) -> Unit,
+    ) {
+        val current = items.map(slot)
+        val target = setShuffle(current, index, enabled)
+        if (target == current) return
+        val bySlot = items.associateBy(slot)
+        val boundary = (index + 1).coerceIn(0, items.size)
+        val targetBoundary = if (index in items.indices) target.indexOf(current[index]) + 1 else boundary
+
+        // Replace each changed range in one edit. Leave the playing source in the timeline.
+        val tail = target.drop(targetBoundary)
+        if (tail != current.drop(boundary)) {
+            replace(boundary, items.size, tail.map(bySlot::getValue))
+        }
+        val head = target.take((targetBoundary - 1).coerceAtLeast(0))
+        val headEnd = (boundary - 1).coerceAtLeast(0)
+        if (head != current.take(headEnd)) {
+            replace(0, headEnd, head.map(bySlot::getValue))
+        }
+    }
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_mobile_data">Stream on mobile data</string>
+    <string name="stream_mobile_data_explanation">When off, songs that are not downloaded play over Wi-Fi only.</string>
+    <string name="playback_invalid_track">The track could not be added to playback.</string>
+    <string name="playback_session_unavailable">Could not connect to local playback.</string>
+    <string name="playback_skipped">Some songs could not be played.</string>
+    <string name="playback_all_skipped">None of the songs could be played.</string>
+</resources>

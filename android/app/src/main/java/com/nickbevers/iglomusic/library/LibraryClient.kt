@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.library
 
+import android.net.Network
 import com.nickbevers.iglomusic.library.model.Album
 import com.nickbevers.iglomusic.library.model.AlbumView
 import com.nickbevers.iglomusic.library.model.Artist
@@ -32,6 +33,7 @@ class LibraryClient internal constructor(
     private val address: LibraryAddress,
     private val readToken: () -> String?,
     private val pinnedTls: () -> PinnedTls? = { null },
+    private val network: Network? = null,
     private val onError: (LibraryError) -> Unit = {},
 ) {
     constructor(
@@ -126,27 +128,8 @@ class LibraryClient internal constructor(
         read: suspend (HttpURLConnection) -> T,
     ): T = withContext(Dispatchers.IO) {
         try {
-            val connection = URL("${address.url}api/$path").openConnection() as HttpURLConnection
+            val connection = openRequest(path, method, headers)
             try {
-                if (connection is HttpsURLConnection) {
-                    val tls = pinnedTls() ?: throw LibraryError.TrustRequired()
-                    tls.configure(connection)
-                }
-                connection.requestMethod = method
-                connection.connectTimeout = TIMEOUT_MS
-                connection.readTimeout = TIMEOUT_MS
-                connection.instanceFollowRedirects = false
-                connection.useCaches = false
-
-                headers.forEach(connection::setRequestProperty)
-
-                val token = readToken()
-                if (!token.isNullOrEmpty()) {
-                    if (token.any { it !in ' '..'~' }) throw LibraryError.WrongToken()
-                    connection.setRequestProperty("Authorization", "Bearer $token")
-                }
-                if (method != "GET") connection.setRequestProperty("X-Iglo-Request", "1")
-
                 val code = connection.responseCode
                 when {
                     code == HttpURLConnection.HTTP_UNAUTHORIZED -> throw LibraryError.WrongToken()
@@ -175,6 +158,44 @@ class LibraryClient internal constructor(
             fail(LibraryError.NotALibrary())
         } catch (error: LibraryError) {
             fail(error)
+        }
+    }
+
+    /** The caller owns the connection and must disconnect it. */
+    internal fun openPlaybackFile(id: String, range: String?): HttpURLConnection {
+        if (!address.isEncrypted) throw LibraryError.TrustRequired()
+        val headers = buildMap {
+            put("Accept-Encoding", "identity")
+            if (range != null) put("Range", range)
+        }
+        return openRequest("tracks/${encode(id)}/file", "GET", headers)
+    }
+
+    private fun openRequest(path: String, method: String, headers: Map<String, String>): HttpURLConnection {
+        val url = URL("${address.url}api/$path")
+        val connection = (network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
+        try {
+            if (connection is HttpsURLConnection) {
+                val tls = pinnedTls() ?: throw LibraryError.TrustRequired()
+                tls.configure(connection)
+            }
+            connection.requestMethod = method
+            connection.connectTimeout = TIMEOUT_MS
+            connection.readTimeout = TIMEOUT_MS
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+
+            headers.forEach(connection::setRequestProperty)
+            val token = readToken()
+            if (!token.isNullOrEmpty()) {
+                if (token.any { it !in ' '..'~' }) throw LibraryError.WrongToken()
+                connection.setRequestProperty("Authorization", "Bearer $token")
+            }
+            if (method != "GET") connection.setRequestProperty("X-Iglo-Request", "1")
+            return connection
+        } catch (error: Exception) {
+            connection.disconnect()
+            throw error
         }
     }
 

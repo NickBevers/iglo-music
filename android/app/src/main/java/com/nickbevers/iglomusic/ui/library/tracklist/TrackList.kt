@@ -7,21 +7,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.stringResource
 import com.nickbevers.iglomusic.R
-import com.nickbevers.iglomusic.library.model.Track
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
 import com.nickbevers.iglomusic.ui.library.trackdownloadmenu.TrackDownloadMenu
 import com.nickbevers.iglomusic.ui.library.trackrow.TrackRow
+import com.nickbevers.iglomusic.ui.playback.PlaybackList
 
 internal fun LazyGridScope.trackList(
-    tracks: List<Track>,
+    playback: PlaybackList,
     downloads: DownloadsViewModel,
     trackDownloads: TrackDownloads?,
     numbered: Boolean = true,
     showAlbum: Boolean = false,
     uniqueIds: Boolean = false,
 ) {
+    val tracks = playback.tracks
     if (tracks.isEmpty()) {
         fullWidth("empty-tracks") {
             Text(stringResource(R.string.library_no_tracks), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -29,14 +30,16 @@ internal fun LazyGridScope.trackList(
     }
     itemsIndexed(
         tracks,
-        key = { index, track -> if (uniqueIds) "track:${track.id}" else "track:$index" },
+        key = { index, track -> if (uniqueIds && track != null) "track:${track.id}" else "track:$index" },
         span = { _, _ -> GridItemSpan(maxLineSpan) },
     ) { index, track ->
+        if (track == null) return@itemsIndexed
         TrackRow(
             title = track.title,
             artist = track.artist,
             album = track.album.takeIf { showAlbum },
-            duration = track.duration,
+            duration = track.durationMs / 1000.0,
+            playback = playback.row(index),
             downloaded = trackDownloads?.downloadedIds?.contains(track.id) == true,
             number = (index + 1).takeIf { numbered },
             first = index == 0,

@@ -17,6 +17,7 @@ import kotlin.concurrent.thread
 internal class TestTlsLibrary(
     keyName: String = "library",
     private val token: String = "test_bearer",
+    private val respond: (FakeLibrary.Exchange) -> Unit = { it.reply(200, STATUS_JSON) },
 ) : AutoCloseable {
     private val server = serverContext(keyName).serverSocketFactory.createServerSocket().apply {
         bind(InetSocketAddress("127.0.0.1", 0))
@@ -44,7 +45,7 @@ internal class TestTlsLibrary(
                     val authorization = request.header("Authorization").orEmpty()
                     authorizationHeaders.add(authorization)
                     val ok = authorization == "Bearer $token"
-                    request.reply(if (ok) 200 else 401, if (ok) STATUS_JSON else "")
+                    if (ok) respond(request) else request.reply(401, "")
                 }
             }
         }

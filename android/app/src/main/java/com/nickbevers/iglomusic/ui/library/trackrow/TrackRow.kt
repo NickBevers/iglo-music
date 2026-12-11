@@ -1,0 +1,126 @@
+package com.nickbevers.iglomusic.ui.library.trackrow
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.theme.IgloRadii
+import com.nickbevers.iglomusic.ui.theme.IgloSpacing
+import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
+
+@Composable
+internal fun TrackRow(
+    title: String,
+    artist: String?,
+    album: String?,
+    duration: Double?,
+    downloaded: Boolean,
+    number: Int? = null,
+    first: Boolean = true,
+    last: Boolean = true,
+    onOpen: (() -> Unit)? = null,
+    status: (@Composable () -> Unit)? = null,
+    menu: @Composable () -> Unit,
+) {
+    val top = if (first) IgloRadii.md else 0.dp
+    val bottom = if (last) IgloRadii.md else 0.dp
+    val colors = LocalIgloColors.current
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(colors.card),
+    ) {
+        if (!first) HorizontalDivider(color = colors.outlineVariant)
+        Row(
+            Modifier.fillMaxWidth().padding(end = IgloSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val open = if (onOpen == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpen)
+            Row(
+                Modifier.weight(1f).then(open).semantics(mergeDescendants = true) {}
+                    .heightIn(min = 60.dp).padding(horizontal = IgloSpacing.md, vertical = IgloSpacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (number != null) {
+                    Text(
+                        number.toString(),
+                        Modifier.widthIn(min = 20.dp),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            title,
+                            color = scheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (downloaded) {
+                            Icon(
+                                painterResource(R.drawable.ic_download_done),
+                                stringResource(R.string.download_done),
+                                Modifier.size(16.dp),
+                                tint = scheme.primary,
+                            )
+                        }
+                    }
+                    val subtitle = when {
+                        artist.isNullOrBlank() -> album
+                        album.isNullOrBlank() -> artist
+                        else -> stringResource(R.string.library_track_subtitle, artist, album)
+                    }
+                    if (subtitle != null) {
+                        Text(
+                            subtitle,
+                            color = scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    status?.invoke()
+                }
+                if (duration != null) {
+                    val seconds = duration.toLong().coerceAtLeast(0)
+                    Text(
+                        stringResource(R.string.library_duration, seconds / 60, seconds % 60),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            menu()
+        }
+    }
+}

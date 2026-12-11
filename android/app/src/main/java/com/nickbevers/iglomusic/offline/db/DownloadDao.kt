@@ -4,9 +4,13 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Update
 import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DownloadDao {
+    @Query("SELECT trackId FROM download WHERE state = 'DONE'")
+    fun observeDoneTrackIds(): Flow<List<String>>
+
     @Query("SELECT * FROM download WHERE trackId = :trackId")
     suspend fun find(trackId: String): DownloadEntity?
 

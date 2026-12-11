@@ -9,6 +9,7 @@ import com.nickbevers.iglomusic.library.model.GenreView
 import com.nickbevers.iglomusic.library.model.Playlist
 import com.nickbevers.iglomusic.library.model.SearchResult
 import com.nickbevers.iglomusic.library.model.Status
+import com.nickbevers.iglomusic.library.model.Track
 import com.nickbevers.iglomusic.library.model.objects
 import com.nickbevers.iglomusic.library.tls.PeerKeyChanged
 import com.nickbevers.iglomusic.library.tls.PinnedTls
@@ -51,6 +52,15 @@ class LibraryClient internal constructor(
     suspend fun status(): Status = obj("status", Status::fromJson)
     suspend fun artists(): List<Artist> = list("artists", Artist::fromJson)
     suspend fun artist(id: String): ArtistView = obj("artists/${encode(id)}", ArtistView::fromJson)
+    suspend fun artistTracks(id: String): List<Track> = list("artists/${encode(id)}/tracks", Track::fromJson)
+    suspend fun tracks(): List<Track> = list("tracks", Track::fromJson)
+
+    suspend fun tracks(ids: Collection<String>): List<Track> =
+        ids.distinct().chunked(100).flatMap { batch ->
+            val query = batch.joinToString(",", transform = ::encode)
+            list("tracks?ids=$query", Track::fromJson)
+        }
+    suspend fun track(id: String): Track? = obj("tracks/${encode(id)}", Track::fromJson, onNotFound = { null })
     suspend fun albums(): List<Album> = list("albums", Album::fromJson)
     suspend fun album(id: String): AlbumView = obj("albums/${encode(id)}", AlbumView::fromJson)
     suspend fun genres(): List<Genre> = list("genres", Genre::fromJson)
@@ -84,7 +94,11 @@ class LibraryClient internal constructor(
         read = read,
     )
 
-    private suspend fun <T> obj(path: String, parse: (JSONObject) -> T): T = request(path) {
+    private suspend fun <T> obj(
+        path: String,
+        parse: (JSONObject) -> T,
+        onNotFound: (() -> T)? = null,
+    ): T = request(path, onNotFound = onNotFound) {
         parse(readJson(it.inputStream.readBody()) as? JSONObject ?: throw LibraryError.NotALibrary())
     }
 

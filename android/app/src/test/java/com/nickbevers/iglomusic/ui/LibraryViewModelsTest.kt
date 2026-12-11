@@ -1,6 +1,8 @@
 package com.nickbevers.iglomusic.ui
 
 import android.content.SharedPreferences
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.FakeLibrary
@@ -20,6 +22,7 @@ import com.nickbevers.iglomusic.ui.connect.ConnectViewModel
 import com.nickbevers.iglomusic.ui.home.HomeViewModel
 import com.nickbevers.iglomusic.ui.library.LibraryCategory
 import com.nickbevers.iglomusic.ui.library.LibraryViewModel
+import com.nickbevers.iglomusic.ui.library.SongSort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -124,6 +127,24 @@ class LibraryViewModelsTest {
     }
 
     @Test
+    fun libraryDefaultsToSongsAndKeepsTheSavedChip() = runTest {
+        val preferences = memoryPreferences()
+        val library = LibraryViewModel(preferences)
+        try {
+            assertEquals(LibraryCategory.SONGS, library.category.value)
+            library.select(LibraryCategory.GENRES)
+            val reopened = LibraryViewModel(preferences)
+            try {
+                assertEquals(LibraryCategory.GENRES, reopened.category.value)
+            } finally {
+                reopened.viewModelScope.cancel()
+            }
+        } finally {
+            library.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun libraryKeepsLoadedCategoriesAndOnlySearchesForTheFinalQuery() = runTest {
         val requests = ConcurrentLinkedQueue<String>()
         FakeLibrary({ request ->
@@ -135,32 +156,90 @@ class LibraryViewModelsTest {
                 else -> request.reply(404, "{}")
             }
         }).use { server ->
-            val library = LibraryViewModel()
+            val library = LibraryViewModel(memoryPreferences(mapOf("category" to "ALBUMS")))
+            try {
+                val source = LibrarySource(connection(server.address, FakeTokenStore()))
+                assertEquals(LibraryCategory.ALBUMS, library.category.value)
+                library.show(source)
+                val albums = library.albums.state.awaitResult()
+
+                library.select(LibraryCategory.ARTISTS)
+                val artists = library.artists.state.awaitResult()
+                library.select(LibraryCategory.ALBUMS)
+                assertSame(albums, library.albums.state.value)
+
+                library.updateQuery(TextFieldValue("old"))
+                advanceTimeBy(150)
+                val query = TextFieldValue(" new query ", selection = TextRange(4))
+                library.updateQuery(query)
+                advanceTimeBy(299)
+                assertSame(LibraryState.Loading, library.search.state.value)
+                assertEquals(listOf("/api/status", "/api/albums", "/api/artists"), requests.toList())
+                advanceTimeBy(1)
+                val search = library.search.state.awaitResult()
+                assertTrue(search is LibraryState.Loaded)
+                library.show(source)
+                assertSame(search, library.search.state.value)
+                library.select(LibraryCategory.ARTISTS)
+                assertEquals(query, library.query)
+                assertSame(search, library.search.state.value)
+                library.updateQuery(TextFieldValue())
+                assertSame(artists, library.artists.state.value)
+                assertEquals(
+                    listOf("/api/status", "/api/albums", "/api/artists", "/api/search?q=new%20query"),
+                    requests.toList(),
+                )
+            } finally {
+                library.viewModelScope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun songsFilterLocallyAndTheSameTextSearchesOnAnotherChip() = runTest {
+        val requests = ConcurrentLinkedQueue<String>()
+        val track = """{"id":"song","path":"song.flac","title":"Café","artist":"Artist",
+            "albumArtist":"Artist","album":"Album","albumId":"album","artistId":"artist","duration":5}"""
+        FakeLibrary({ request ->
+            requests += request.requestURI.toString()
+            when (request.requestURI.path) {
+                "/api/status" -> request.reply(200, STATUS_JSON)
+                "/api/tracks" -> request.reply(200, "[$track]")
+                "/api/search" -> request.reply(200, """{"artists":[],"albums":[],"tracks":[$track]}""")
+                else -> request.reply(404, "{}")
+            }
+        }).use { server ->
+            val library = LibraryViewModel(memoryPreferences())
             val source = LibrarySource(connection(server.address, FakeTokenStore()))
-            library.show(source)
-            val albums = library.albums.state.awaitResult()
+            try {
+                library.show(source)
+                val songs = library.songResults.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
+                assertEquals(listOf("song"), songs.data.map { it.id })
+                assertEquals(SongSort.TITLE, library.songSort.value)
+                library.sortSongs(SongSort.ALBUM)
+                val query = TextFieldValue("unknown", selection = TextRange(2))
+                library.updateQuery(query)
+                library.songResults.awaitValue { it is LibraryState.Loaded && it.data.isEmpty() }
+                advanceTimeBy(300)
+                runCurrent()
+                assertEquals(listOf("/api/status", "/api/tracks"), requests.toList())
 
-            library.select(LibraryCategory.ARTISTS)
-            val artists = library.artists.state.awaitResult()
-            library.select(LibraryCategory.ALBUMS)
-            assertSame(albums, library.albums.state.value)
+                library.select(LibraryCategory.ALBUMS)
+                assertEquals(query, library.query)
+                val search = library.search.state.awaitResult() as LibraryState.Loaded
+                assertEquals(listOf("song"), search.data.tracks.map { it.id })
 
-            library.setQuery("old")
-            advanceTimeBy(150)
-            library.setQuery("new query")
-            advanceTimeBy(299)
-            assertSame(LibraryState.Loading, library.search.state.value)
-            assertEquals(listOf("/api/status", "/api/albums", "/api/artists"), requests.toList())
-            advanceTimeBy(1)
-            val search = library.search.state.awaitResult()
-            library.show(source)
-            assertSame(search, library.search.state.value)
-            library.select(LibraryCategory.ARTISTS)
-            assertSame(artists, library.artists.state.value)
-            assertEquals(
-                listOf("/api/status", "/api/albums", "/api/artists", "/api/search?q=new%20query"),
-                requests.toList(),
-            )
+                library.select(LibraryCategory.SONGS)
+                assertEquals(query, library.query)
+                assertEquals(SongSort.ALBUM, library.songSort.value)
+                val filtered = library.songResults.value as LibraryState.Loaded
+                assertTrue(filtered.data.isEmpty())
+                library.updateQuery(TextFieldValue("CAFE artist album"))
+                library.songResults.awaitValue { it is LibraryState.Loaded && it.data.isNotEmpty() }
+                assertEquals(listOf("/api/status", "/api/tracks", "/api/search?q=unknown"), requests.toList())
+            } finally {
+                library.viewModelScope.cancel()
+            }
         }
     }
 

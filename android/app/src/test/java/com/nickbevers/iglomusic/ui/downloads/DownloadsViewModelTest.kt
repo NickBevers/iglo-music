@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.downloads
 
+import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.FakeLibrary
 import com.nickbevers.iglomusic.library.LibraryClient
@@ -7,6 +8,8 @@ import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.offline.FakeOfflineStorage
 import com.nickbevers.iglomusic.offline.OfflineFileStore
 import com.nickbevers.iglomusic.offline.OfflineRepository
+import com.nickbevers.iglomusic.offline.db.DownloadEntity
+import com.nickbevers.iglomusic.offline.db.DownloadState
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.download.NoOpDownloadScheduler
@@ -15,7 +18,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -101,6 +107,25 @@ class DownloadsViewModelTest {
         runCurrent()
         assertTrue(model.downloadOnMobileData.value)
         assertFalse(model.savingMobileData.value)
+    }
+
+    @Test
+    fun keepsDownloadedIdsAfterTheLastScreenStopsCollecting() = runTest {
+        val storage = FakeOfflineStorage()
+        storage.transaction {
+            storage.downloads().upsert(DownloadEntity("song", DownloadState.DONE, updatedAt = 1))
+        }
+        val repo = OfflineRepository(
+            storage, OfflineFileStore(folder.root), { error("Library should not be used") }, NoOpDownloadScheduler,
+        )
+        val model = DownloadsViewModel(repo, { false }, {})
+        try {
+            assertEquals(setOf("song"), model.trackDownloads.filterNotNull().first().downloadedIds)
+            advanceTimeBy(5_001)
+            assertEquals(setOf("song"), model.trackDownloads.first()?.downloadedIds)
+        } finally {
+            model.viewModelScope.cancel()
+        }
     }
 
     private fun repository(client: suspend () -> LibraryClient) =

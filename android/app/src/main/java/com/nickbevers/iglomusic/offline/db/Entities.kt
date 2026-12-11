@@ -5,7 +5,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-enum class PinKind { ALBUM, ARTIST, PLAYLIST }
+enum class PinKind { ALBUM, ARTIST, PLAYLIST, SONG }
 
 enum class DownloadState { QUEUED, RUNNING, DONE, FAILED }
 

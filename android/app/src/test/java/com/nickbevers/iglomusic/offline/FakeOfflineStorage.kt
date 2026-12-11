@@ -11,8 +11,10 @@ import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.db.PinProgress
 import com.nickbevers.iglomusic.offline.db.PinTrackEntity
+import com.nickbevers.iglomusic.offline.db.SavedSong
 import com.nickbevers.iglomusic.offline.db.TrackDao
 import com.nickbevers.iglomusic.offline.db.TrackEntity
+import com.nickbevers.iglomusic.offline.db.TrackPinOwner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -32,6 +34,30 @@ internal class FakeOfflineStorage : OfflineStorage {
 
     override fun pins(): PinDao = object : PinDao {
         override fun observePins() = revision.map { pinRows.values.toList() }
+        override fun observeTrackOwners() = revision.map {
+            trackOwners()
+        }
+
+        override suspend fun findTrackOwner(trackId: String) =
+            trackOwners().firstOrNull { it.trackId == trackId }?.title
+
+        private fun trackOwners() = links.filter { it.kind != PinKind.SONG }
+            .sortedWith(compareBy({ it.kind }, { pinRows.getValue(it.kind to it.key).createdAt }, { it.key }))
+            .map { TrackPinOwner(it.trackId, pinRows.getValue(it.kind to it.key).title) }
+
+        override fun observeSavedSongs() = revision.map {
+            pinRows.values.filter { it.kind == PinKind.SONG }
+                .sortedWith(compareBy({ it.createdAt }, { it.key }))
+                .map { pin ->
+                    val track = linksFor(pin.kind, pin.key).singleOrNull()?.let { trackRows[it.trackId] }
+                    val download = track?.let { downloadRows[it.id] }
+                    SavedSong(
+                        pin.key, track?.title ?: pin.title, track?.artist ?: pin.subtitle, track?.album,
+                        track?.albumId, track?.durationSec, download?.state, download?.error,
+                    )
+                }
+        }
+
         override suspend fun find(kind: PinKind, key: String) = pinRows[kind to key]
         override suspend fun hasPins() = pinRows.isNotEmpty()
 
@@ -95,6 +121,11 @@ internal class FakeOfflineStorage : OfflineStorage {
     }
 
     override fun downloads(): DownloadDao = object : DownloadDao {
+        override fun observeDoneTrackIds() = revision.map {
+            downloadRows.values.filter { it.state == DownloadState.DONE }.map { it.trackId }
+        }
+
+
         override suspend fun find(trackId: String) = downloadRows[trackId]
         override suspend fun nextQueued() = downloadRows.values.firstOrNull { it.state == DownloadState.QUEUED }
 

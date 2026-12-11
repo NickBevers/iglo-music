@@ -91,6 +91,7 @@ internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, onOpen:
                                 PinKind.ALBUM -> R.drawable.ic_download_album
                                 PinKind.ARTIST -> R.drawable.ic_menu_avatar
                                 PinKind.PLAYLIST -> R.drawable.ic_download_playlist
+                                PinKind.SONG -> R.drawable.ic_tab_downloads
                             },
                         ),
                         contentDescription = null,
@@ -131,6 +132,7 @@ private fun pinSubtitle(item: PinEntity): String {
             ?: stringResource(R.string.download_subtitle_album)
         PinKind.ARTIST -> stringResource(R.string.download_subtitle_artist)
         PinKind.PLAYLIST -> stringResource(R.string.download_subtitle_playlist)
+        PinKind.SONG -> stringResource(R.string.download_kind_song)
     }
     if (item.lastResolvedAt == null) return label
 

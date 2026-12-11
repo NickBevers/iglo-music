@@ -1,26 +1,17 @@
 package com.nickbevers.iglomusic.ui.library
 
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nickbevers.iglomusic.R
@@ -33,15 +24,16 @@ import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
 import com.nickbevers.iglomusic.ui.library.browsechips.BrowseChips
 import com.nickbevers.iglomusic.ui.library.browserow.BrowseRow
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
+import com.nickbevers.iglomusic.ui.library.searchfield.LibrarySearchField
+import com.nickbevers.iglomusic.ui.library.songcontrols.SongControls
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
 import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
-import com.nickbevers.iglomusic.ui.theme.IgloRadii
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
-import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 import kotlinx.coroutines.flow.Flow
 
 @Composable
@@ -50,21 +42,27 @@ internal fun LibraryScreen(
     covers: CoverLoader,
     onConnect: () -> Unit,
     scrollToTop: Flow<Unit>,
-    model: LibraryViewModel = viewModel(),
+    downloads: DownloadsViewModel,
+    model: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory),
     onDetail: (DetailKind, String) -> Unit,
 ) {
     LaunchedEffect(model, source) { model.show(source) }
     val category by model.category.collectAsStateWithLifecycle()
-    val query by model.query.collectAsStateWithLifecycle()
+    val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
+    val query = model.query
     val categoryScroll = LibraryCategory.entries.map { entry ->
         key(entry.name) { rememberLazyGridState() }
     }
-    val searchQuery = query.trim()
-    val searchScroll = key(searchQuery) { rememberLazyGridState() }
-    val focus = LocalFocusManager.current
+    val searchQuery = query.text.trim()
+    val searchingLibrary = category.usesLibrarySearch(searchQuery)
+    val resultsScroll = if (searchingLibrary) {
+        key(searchQuery) { rememberLazyGridState() }
+    } else {
+        categoryScroll[category.ordinal]
+    }
     val openAlbum: (String) -> Unit = { onDetail(DetailKind.ALBUM, it) }
 
-    val results = if (searchQuery.isNotEmpty()) {
+    val results = if (searchingLibrary) {
         model.search.gridContent(onConnect) { loaded ->
             val (artists, albums, tracks) = loaded.data
             if (artists.isEmpty() && albums.isEmpty() && tracks.isEmpty()) {
@@ -80,11 +78,32 @@ internal fun LibraryScreen(
             }
             if (tracks.isNotEmpty()) {
                 sectionHeading("search-tracks", R.string.library_tracks)
-                trackList(tracks)
+                trackList(tracks, downloads, trackDownloads, numbered = false, showAlbum = true)
             }
         }
     } else {
         when (category) {
+            LibraryCategory.SONGS -> {
+                val songs by model.songResults.collectAsStateWithLifecycle()
+                val sort by model.songSort.collectAsStateWithLifecycle()
+                val scroll = categoryScroll[category.ordinal]
+                songs.gridContent(onConnect, model::retrySongs) { loaded ->
+                    fullWidth("song-controls") {
+                        SongControls(sort, onSort = {
+                            if (it != sort) scroll.requestScrollToItem(0)
+                            model.sortSongs(it)
+                        })
+                    }
+                    if (loaded.data.isEmpty() && searchQuery.isNotEmpty()) {
+                        emptyMessage(R.string.library_no_matches)
+                    } else {
+                        trackList(
+                            loaded.data, downloads, trackDownloads,
+                            numbered = false, showAlbum = true, uniqueIds = true,
+                        )
+                    }
+                }
+            }
             LibraryCategory.ARTISTS -> model.artists.gridContent(onConnect) {
                 if (it.data.isEmpty()) emptyMessage(R.string.library_no_artists)
                 artistRows(it.data, onDetail)
@@ -112,8 +131,7 @@ internal fun LibraryScreen(
         }
     }
 
-    val resultsScroll = if (searchQuery.isNotEmpty()) searchScroll else categoryScroll[category.ordinal]
-    val scroll = if (searchQuery.isNotEmpty() || results.loaded) resultsScroll else rememberLazyGridState()
+    val scroll = if (searchingLibrary || results.loaded) resultsScroll else rememberLazyGridState()
     LaunchedEffect(scrollToTop, scroll, resultsScroll) {
         scrollToTop.collect {
             scroll.requestScrollToItem(0)
@@ -126,21 +144,7 @@ internal fun LibraryScreen(
         }
         if (source != null) {
             fullWidth("library-search") {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { model.setQuery(it.take(200)) },
-                    modifier = Modifier.fillMaxWidth().padding(top = IgloSpacing.sm),
-                    label = { Text(stringResource(R.string.library_search)) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_library_search), contentDescription = null) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    shape = IgloRadii.full,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = LocalIgloColors.current.card,
-                        unfocusedContainerColor = LocalIgloColors.current.card,
-                    ),
-                )
+                LibrarySearchField(query, category == LibraryCategory.SONGS, model::updateQuery)
             }
             fullWidth("library-categories") { BrowseChips(category, model::select) }
         }
@@ -159,11 +163,17 @@ private fun <T> LibraryLoad<T>.gridContent(
     content: LazyGridScope.(LibraryState.Loaded<T>) -> Unit,
 ): LibraryGridContent {
     val result by state.collectAsStateWithLifecycle()
-    return when (val current = result) {
-        is LibraryState.Loaded -> LibraryGridContent(loaded = true) { content(current) }
-        else -> LibraryGridContent(loaded = false) {
-            fullWidth("library-status") { LoadStatus(current, onConnect, ::retry) }
-        }
+    return result.gridContent(onConnect, ::retry, content)
+}
+
+private fun <T> LibraryState<T>.gridContent(
+    onConnect: () -> Unit,
+    onRetry: () -> Unit,
+    content: LazyGridScope.(LibraryState.Loaded<T>) -> Unit,
+): LibraryGridContent = when (this) {
+    is LibraryState.Loaded -> LibraryGridContent(loaded = true) { content(this@gridContent) }
+    else -> LibraryGridContent(loaded = false) {
+        fullWidth("library-status") { LoadStatus(this@gridContent, onConnect, onRetry) }
     }
 }
 

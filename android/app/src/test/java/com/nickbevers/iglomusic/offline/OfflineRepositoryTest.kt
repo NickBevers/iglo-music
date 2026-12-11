@@ -3,13 +3,19 @@ package com.nickbevers.iglomusic.offline
 import com.nickbevers.iglomusic.library.FakeLibrary
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.offline.db.DownloadState
+import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.download.DownloadScheduler
 import com.nickbevers.iglomusic.secure.FakeTokenStore
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -103,6 +109,101 @@ class OfflineRepositoryTest {
         assertEquals(PinState.None, repo.state(PinKind.ALBUM, "album1").first())
         assertEquals(12L, repo.spaceUsed.first())
         assertEquals(0, canceled)
+    }
+
+    @Test
+    fun songAndAlbumShareOneDownloadUntilBothPinsAreRemoved() = exercise { repo, files ->
+        responses["/api/tracks?ids=a"] = JSONArray(listOf(track("a"))).toString()
+        serveAlbum("album1", track("a"))
+
+        repo.pin(PinKind.SONG, "a", "a", "Artist")
+        val song = files.song("a", "flac").writeBytes(4)
+        setDownload("a", DownloadState.DONE, 4)
+        repo.pin(PinKind.ALBUM, "album1", "Album")
+
+        assertEquals(setOf("a"), repo.songPinIds.first())
+        assertEquals(setOf("a"), storage.downloadRows.keys)
+        assertEquals(mapOf("a" to "Album"), repo.trackPinOwners.first())
+        assertEquals(DownloadState.DONE, storage.downloadRows.getValue("a").state)
+        assertEquals("album1", repo.savedSongs.first().single().albumId)
+        assertEquals(DownloadState.DONE, repo.savedSongs.first().single().state)
+
+        assertEquals(SongRemoval.Kept("Album"), repo.removeSong("a", allowFileRemoval = true))
+        assertTrue(repo.songPinIds.first().isEmpty())
+        assertTrue(song.exists())
+        assertEquals(setOf("a"), repo.downloadedTrackIds.first())
+
+        repo.unpin(PinKind.ALBUM, "album1")
+        assertFalse(song.exists())
+        assertTrue(repo.downloadedTrackIds.first().isEmpty())
+    }
+
+    @Test
+    fun songMissingFromLibraryLosesItsFileOnRefresh() = exercise { repo, files ->
+        responses["/api/tracks?ids=a"] = JSONArray(listOf(track("a"))).toString()
+        val pin = repo.pin(PinKind.SONG, "a", "a", "Artist")
+        val song = files.song("a", "flac").writeBytes(4)
+        setDownload("a", DownloadState.DONE, 4)
+
+        assertEquals(SongRemoval.NeedsConfirmation, repo.removeSong("a", allowFileRemoval = false))
+        assertTrue(song.exists())
+        responses["/api/tracks?ids=a"] = "[]"
+        repo.resolve(pin)
+
+        assertFalse(song.exists())
+        assertTrue(trackIds(PinKind.SONG, "a").isEmpty())
+        assertTrue(repo.downloadedTrackIds.first().isEmpty())
+        assertEquals(setOf("a"), repo.songPinIds.first())
+        assertEquals(PinState.Unavailable, repo.state(PinKind.SONG, "a").first())
+        assertNull(repo.savedSongs.first().single().state)
+    }
+
+    @Test
+    fun refreshesSongPinsInBatchesAndKeepsMissingPins() = exercise { repo, _ ->
+        val ids = (1..101).map { "song$it" }
+        storage.transaction {
+            ids.forEach { id ->
+                storage.pins().upsert(PinEntity(PinKind.SONG, id, id, null, 0, null))
+            }
+        }
+        val firstBatch = ids.take(100)
+        responses["/api/tracks?ids=${firstBatch.joinToString(",")}"] =
+            JSONArray(firstBatch.map(::track)).toString()
+        responses["/api/tracks?ids=${ids.last()}"] = "[]"
+
+        repo.refreshSongs(ids)
+
+        assertEquals(firstBatch.toSet(), storage.downloadRows.keys)
+        assertEquals(ids.toSet(), repo.songPinIds.first())
+        assertEquals(PinState.Unavailable, repo.state(PinKind.SONG, ids.last()).first())
+    }
+
+    @Test
+    fun downloadedIdsEmitOnlyForFinishedTracksRegardlessOfPinKind() = exercise { repo, _ ->
+        serveAlbum("album1", track("a"), track("b"), track("c"))
+        repo.pin(PinKind.ALBUM, "album1", "Album")
+
+        coroutineScope {
+            val updates = Channel<Set<String>>(Channel.UNLIMITED)
+            val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+                repo.downloadedTrackIds.collect { updates.send(it) }
+            }
+            try {
+                withTimeout(5_000) {
+                    assertEquals(emptySet<String>(), updates.receive())
+                    setDownload("a", DownloadState.RUNNING, 2)
+                    setDownload("b", DownloadState.FAILED, 0)
+                    setDownload("c", DownloadState.DONE, 4)
+                    assertEquals(setOf("c"), updates.receive())
+                    setDownload("a", DownloadState.DONE, 4)
+                    assertEquals(setOf("a", "c"), updates.receive())
+                    repo.unpin(PinKind.ALBUM, "album1")
+                    assertEquals(emptySet<String>(), updates.receive())
+                }
+            } finally {
+                collector.cancel()
+            }
+        }
     }
 
     @Test
@@ -227,7 +328,8 @@ class OfflineRepositoryTest {
 
     private fun exercise(block: suspend (OfflineRepository, FileStore) -> Unit) {
         FakeLibrary { request ->
-            val json = responses[request.requestURI.path]
+            val uri = request.requestURI
+            val json = if (uri.rawQuery == null) responses[uri.path] else responses["${uri.path}?${uri.rawQuery}"]
             if (json == null) request.reply(404, """{"error":"Missing fixture"}""") else request.reply(200, json)
         }.use { library ->
             val files = OfflineFileStore(folder.root)

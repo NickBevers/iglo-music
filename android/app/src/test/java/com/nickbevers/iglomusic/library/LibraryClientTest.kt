@@ -102,6 +102,9 @@ class LibraryClientTest {
             "albumArtist":"Artist","album":"Album","albumId":"b1","artistId":"a1","duration":2}"""
         val replies = mapOf(
             "/api/status" to STATUS_JSON,
+            "/api/tracks" to "[${track.replace("t1", "t2")},$track]",
+            "/api/tracks/t1" to track,
+            "/api/artists/a1/tracks" to "[$track]",
             "/api/artists" to "[$artist]",
             "/api/artists/a1" to """{${artist.drop(1).dropLast(1)},"albumList":[$album]}""",
             "/api/albums" to "[$album]",
@@ -114,10 +117,14 @@ class LibraryClientTest {
         )
         FakeLibrary({ exchange ->
             val body = replies[exchange.requestURI.toASCIIString()]
-            if (body == null) exchange.reply(404, "{}") else exchange.reply(200, body)
+            if (body == null) exchange.reply(404, """{"error":"Missing fixture"}""") else exchange.reply(200, body)
         }).use { library ->
             val client = LibraryClient(library.address, FakeTokenStore())
             assertEquals(1, client.status().tracks)
+            assertEquals(listOf("t2", "t1"), client.tracks().map { it.id })
+            assertEquals("Song", client.track("t1")?.title)
+            assertNull(client.track("missing"))
+            assertEquals(listOf("t1"), client.artistTracks("a1").map { it.id })
             assertEquals("a1", client.artists().single().id)
             assertEquals("b1", client.artist("a1").albumList.single().id)
             assertEquals("b1", client.albums().single().id)

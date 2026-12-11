@@ -1,0 +1,120 @@
+package com.nickbevers.iglomusic.ui.library.trackdownloadmenu
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.offline.db.PinEntity
+import com.nickbevers.iglomusic.offline.db.PinKind
+import com.nickbevers.iglomusic.ui.dialog.IgloDialog
+import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
+import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
+
+@Composable
+internal fun TrackDownloadMenu(
+    id: String,
+    title: String,
+    artist: String?,
+    downloads: DownloadsViewModel,
+    state: TrackDownloads?,
+    showRefresh: Boolean = false,
+) {
+    var expanded by remember(id) { mutableStateOf(false) }
+    var confirming by rememberSaveable(id) { mutableStateOf(false) }
+    val item = PinEntity(PinKind.SONG, id, title, artist, 0, null)
+    val action = state?.actionFor(id)
+    Box {
+        IconButton(
+            onClick = { expanded = true },
+            enabled = state != null && (PinKind.SONG to id) !in state.busy,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_download_more),
+                stringResource(R.string.download_song_more, title),
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (showRefresh) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.download_refresh)) },
+                    onClick = {
+                        expanded = false
+                        downloads.refresh(item)
+                    },
+                )
+            }
+            when (action) {
+                SongDownloadAction.Download -> DropdownMenuItem(
+                    text = { Text(stringResource(R.string.download_action)) },
+                    onClick = {
+                        expanded = false
+                        downloads.pin(item)
+                    },
+                )
+                is SongDownloadAction.DownloadedWith -> DropdownMenuItem(
+                    text = { Text(stringResource(R.string.download_song_kept_by, action.owner)) },
+                    enabled = false,
+                    onClick = {},
+                )
+                SongDownloadAction.Downloaded -> DropdownMenuItem(
+                    text = { Text(stringResource(R.string.download_done)) },
+                    enabled = false,
+                    onClick = {},
+                )
+                is SongDownloadAction.Remove -> DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(R.string.download_remove))
+                            action.owner?.let {
+                                Text(
+                                    stringResource(R.string.download_song_stays_with, it),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        if (action.owner == null) confirming = true else downloads.removeSong(item, allowFileRemoval = false)
+                    },
+                )
+                null -> Unit
+            }
+        }
+    }
+    if (confirming && action is SongDownloadAction.Remove) {
+        IgloDialog(
+            title = R.string.download_remove,
+            onDismiss = { confirming = false },
+            confirmLabel = R.string.download_remove,
+            confirmDescription = stringResource(R.string.download_remove_description, title),
+            onConfirm = {
+                confirming = false
+                downloads.removeSong(item, allowFileRemoval = action.owner == null)
+            },
+            dismissLabel = R.string.cancel_action,
+        ) {
+            Text(
+                if (action.owner == null) stringResource(R.string.download_song_remove_file, title)
+                else stringResource(R.string.download_song_stays_with, action.owner),
+            )
+        }
+    }
+}

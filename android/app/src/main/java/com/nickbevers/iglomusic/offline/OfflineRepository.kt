@@ -27,6 +27,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal sealed interface SongRemoval {
+    data class Kept(val owner: String) : SongRemoval
+    data object Removed : SongRemoval
+    data object NeedsConfirmation : SongRemoval
+    data object Missing : SongRemoval
+}
+
 class OfflineRepository internal constructor(
     private val storage: OfflineStorage,
     private val files: FileStore,
@@ -50,6 +57,19 @@ class OfflineRepository internal constructor(
 
     val pins: Flow<List<PinEntity>> = pinDao.observePins().distinctUntilChanged()
 
+    val downloadedTrackIds: Flow<Set<String>> =
+        downloadDao.observeDoneTrackIds().map { it.toSet() }.distinctUntilChanged()
+
+    val songPinIds: Flow<Set<String>> = pins.map { pins ->
+        pins.filter { it.kind == PinKind.SONG }.map { it.key }.toSet()
+    }.distinctUntilChanged()
+
+    internal val trackPinOwners: Flow<Map<String, String>> = pinDao.observeTrackOwners().map { owners ->
+        buildMap { owners.forEach { putIfAbsent(it.trackId, it.title) } }
+    }.distinctUntilChanged()
+
+    internal val savedSongs = pinDao.observeSavedSongs().distinctUntilChanged()
+
     private val orphanFilesRemoved = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     internal val hasPendingPins: Flow<Boolean> = pinDao.observePendingPins().distinctUntilChanged()
@@ -66,6 +86,7 @@ class OfflineRepository internal constructor(
             when {
                 rows.isEmpty() -> PinState.None
                 failed != null -> PinState.Failed(failed.error ?: "Download failed.")
+                total == 0 && kind == PinKind.SONG -> PinState.Unavailable
                 done == total -> PinState.Done
                 rows.any { it.state == DownloadState.RUNNING } ->
                     PinState.Downloading(done, total, rows.sumOf { it.bytes ?: 0L })
@@ -83,30 +104,62 @@ class OfflineRepository internal constructor(
     }
 
     suspend fun resolve(pin: PinEntity) {
+        if (pin.kind == PinKind.SONG) {
+            refreshSongs(listOf(pin.key))
+            return
+        }
         val saved = pinDao.find(pin.kind, pin.key) ?: return
         val tracks = resolveTracks(pin.kind, pin.key)
         pinChanges.withLock {
-            // The pin may have changed or been removed while we fetched its tracks.
             if (pinDao.find(pin.kind, pin.key) == saved) saveResolution(saved, tracks)
+        }
+    }
+
+    internal suspend fun refreshSongs(ids: Collection<String>) {
+        val saved = ids.distinct().mapNotNull { pinDao.find(PinKind.SONG, it) }
+        if (saved.isEmpty()) return
+        val tracks = libraryClient().tracks(saved.map { it.key }).associateBy { it.id }
+        pinChanges.withLock {
+            for (pin in saved) {
+                // A pin may change while we fetch its tracks.
+                if (pinDao.find(pin.kind, pin.key) == pin) {
+                    saveResolution(pin, listOfNotNull(tracks[pin.key]?.offlineTrack()))
+                }
+            }
         }
     }
 
     suspend fun unpin(kind: PinKind, key: String) {
         pinChanges.withLock {
+            withStorageLock { deletePin(kind, key) }
+        }
+    }
+
+    internal suspend fun removeSong(id: String, allowFileRemoval: Boolean): SongRemoval =
+        pinChanges.withLock {
             withStorageLock {
-                withContext(NonCancellable) {
-                    val (removed, hasPins) = storage.transaction {
-                        if (pinDao.delete(kind, key) == 0) return@transaction emptyList<File>() to true
-                        removeUnused() to pinDao.hasPins()
-                    }
-                    try {
-                        deleteFiles(removed)
-                    } finally {
-                        if (!hasPins) scheduler.cancelAll()
-                    }
+                val owner = pinDao.findTrackOwner(id)
+                when {
+                    pinDao.find(PinKind.SONG, id) == null -> SongRemoval.Missing
+                    owner == null && !allowFileRemoval -> SongRemoval.NeedsConfirmation
+                    !deletePin(PinKind.SONG, id) -> SongRemoval.Missing
+                    owner != null -> SongRemoval.Kept(owner)
+                    else -> SongRemoval.Removed
                 }
             }
         }
+
+    private suspend fun deletePin(kind: PinKind, key: String): Boolean = withContext(NonCancellable) {
+        val (removed, hasPins) = storage.transaction {
+            if (pinDao.delete(kind, key) == 0) return@transaction null
+            removeUnused() to pinDao.hasPins()
+        } ?: return@withContext false
+        try {
+            deleteFiles(removed)
+        } finally {
+            if (!hasPins) scheduler.cancelAll()
+        }
+        true
     }
 
     internal suspend fun <T> withStorageLock(block: suspend () -> T): T =
@@ -182,6 +235,7 @@ class OfflineRepository internal constructor(
             PinKind.ALBUM -> client.album(key).trackList
             PinKind.ARTIST -> client.artist(key).albumList.flatMap { client.album(it.id).trackList }
             PinKind.PLAYLIST -> client.playlist(key).tracks
+            PinKind.SONG -> client.tracks(listOf(key)).filter { it.id == key }
         }
         return tracks.distinctBy { it.id }.map(Track::offlineTrack)
     }

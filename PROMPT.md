@@ -1,4 +1,39 @@
-# Brief: build the player and the phone page
+# Iglo Music handoff
+
+The Raspberry Pi boots into Iglo Home. The Iglo Music player starts as a
+separate service, and the phone remote responds. Read [AGENTS.md](AGENTS.md)
+and the [player API](docs/player-api.md) before changing playback or the
+phone app. Dashboard design and TV Music Queue and Library screens belong
+to [Iglo Home](https://github.com/NickBevers/iglo-home).
+
+## Todo in priority order
+
+1. **Finish and verify the phone controls.** Pick up the compact track rows
+   in [PR 13](https://github.com/NickBevers/iglo-music/pull/13). Reuse the
+   shared test notes in [PR 9](https://github.com/NickBevers/iglo-music/pull/9).
+   On Android and the Pi, verify album browsing, queue edits, pause and
+   resume, and volume. Confirm that reconnecting restores the current
+   track, queue and position from the Pi. Record the tested builds and
+   results in the PR.
+2. **Build the first offline Android release.** Start from the design in
+   [PR 12](https://github.com/NickBevers/iglo-music/pull/12). The first slice
+   downloads one album, plays it in airplane mode after an app restart,
+   and supports lock screen playback controls. Then add playlists and the
+   output switch between the phone and Pi. Agree on what happens to the
+   queue when switching outputs before implementing that part.
+3. **Investigate music volume, then improve track transitions.** Music
+   sounded quieter than video on the same setup. Record the Pi output
+   device, player volume and listening setup first. Use a tagged album to
+   test ReplayGain and confirm louder tracks avoid clipping. Follow with
+   a separate gapless playback change and test it on tracks that should
+   join without a silence.
+
+Keep phone and player changes compatible with the TV client. Use the
+repository checks and one PR per topic.
+
+## Original implementation brief
+
+The following sections record the original player and phone page build.
 
 You build `iglo-music-player`, the music player on the Raspberry Pi 4, and
 its phone page. Read these first, in this order:

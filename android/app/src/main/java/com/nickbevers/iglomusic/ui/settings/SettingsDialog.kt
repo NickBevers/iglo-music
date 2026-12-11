@@ -1,0 +1,71 @@
+package com.nickbevers.iglomusic.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.Appearance
+import com.nickbevers.iglomusic.ui.dialog.IgloDialog
+import com.nickbevers.iglomusic.ui.theme.IgloSpacing
+
+@Composable
+fun SettingsDialog(
+    appearance: Appearance,
+    onAppearanceChange: (Appearance) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    IgloDialog(R.string.settings_title, onDismiss) {
+        val scheme = MaterialTheme.colorScheme
+        Column {
+            Text(
+                text = stringResource(R.string.theme_label),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() }.padding(bottom = IgloSpacing.sm),
+            )
+            Column(Modifier.selectableGroup()) {
+                for (theme in Appearance.entries) {
+                    val selected = appearance == theme
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .background(if (selected) scheme.secondaryContainer else Color.Transparent)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { onAppearanceChange(theme) },
+                            )
+                            .padding(horizontal = IgloSpacing.md, vertical = IgloSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(theme.shortLabel),
+                            color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        RadioButton(selected = selected, onClick = null)
+                    }
+                }
+            }
+        }
+    }
+}

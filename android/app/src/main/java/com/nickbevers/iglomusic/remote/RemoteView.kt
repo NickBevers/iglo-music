@@ -22,9 +22,9 @@ import android.widget.ScrollView
 import android.widget.Toast
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.connection.PlayerOrigin
-import com.nickbevers.iglomusic.help.showPlayerHelp
-import com.nickbevers.iglomusic.playermenu.PlayerMenu
-import com.nickbevers.iglomusic.playertoolbar.PlayerToolbar
+import com.nickbevers.iglomusic.remote.help.showPlayerHelp
+import com.nickbevers.iglomusic.remote.playermenu.PlayerMenu
+import com.nickbevers.iglomusic.remote.playertoolbar.PlayerToolbar
 import com.nickbevers.iglomusic.ui.NativeStyle
 import com.nickbevers.iglomusic.ui.NativeStyle.Companion.dp
 import java.io.ByteArrayInputStream

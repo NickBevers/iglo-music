@@ -1,0 +1,109 @@
+package com.nickbevers.iglomusic.library
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.nickbevers.iglomusic.library.model.Status
+import com.nickbevers.iglomusic.secure.KeystoreTokenStore
+import com.nickbevers.iglomusic.secure.TokenStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+class LibraryConnection internal constructor(
+    private val preferences: SharedPreferences,
+    private val tokenStore: TokenStore,
+) {
+    constructor(context: Context, tokenStore: TokenStore = KeystoreTokenStore(context)) :
+        this(context.getSharedPreferences("library_connection", Context.MODE_PRIVATE), tokenStore)
+
+    data class Addresses(val home: LibraryAddress?, val away: LibraryAddress?)
+
+    enum class Location { HOME, AWAY }
+
+    sealed interface Result {
+        data class Connected(
+            val location: Location,
+            val address: LibraryAddress,
+            val status: Status,
+        ) : Result
+
+        data class Failed(val home: LibraryError?, val away: LibraryError?) : Result
+    }
+
+    fun addresses(): Addresses = synchronized(lock) {
+        Addresses(readAddress(HOME), readAddress(AWAY))
+    }
+
+    suspend fun save(home: LibraryAddress, away: LibraryAddress?, token: String? = null) {
+        withContext(Dispatchers.IO) {
+            synchronized(lock) {
+                if (token != null) {
+                    if (token.isEmpty()) tokenStore.remove() else tokenStore.write(token)
+                }
+                val edit = preferences.edit().putString(HOME, home.url).putString(AWAY, away?.url)
+                if (addresses() != Addresses(home, away)) edit.remove(LAST_ANSWER)
+                edit.apply()
+            }
+        }
+    }
+
+    suspend fun removeToken() = withContext(Dispatchers.IO) {
+        synchronized(lock) { tokenStore.remove() }
+    }
+
+    fun client(address: LibraryAddress): LibraryClient = LibraryClient(address, tokenStore)
+
+    suspend fun resolve(): Result = withContext(Dispatchers.IO) {
+        val (savedAddresses, awayFirst) = synchronized(lock) {
+            addresses() to (preferences.getString(LAST_ANSWER, null) == Location.AWAY.name)
+        }
+        val result = probe(savedAddresses, awayFirst, ::client)
+        if (result is Result.Connected) {
+            synchronized(lock) {
+                val answered = result.location.name
+                if (addresses() == savedAddresses && preferences.getString(LAST_ANSWER, null) != answered) {
+                    preferences.edit().putString(LAST_ANSWER, answered).apply()
+                }
+            }
+        }
+        result
+    }
+
+    suspend fun test(home: LibraryAddress, away: LibraryAddress?, token: String? = null): Result =
+        probe(Addresses(home, away), awayFirst = false) { address ->
+            if (token == null) client(address) else LibraryClient(address, { token })
+        }
+
+    private suspend fun probe(
+        addresses: Addresses,
+        awayFirst: Boolean,
+        createClient: (LibraryAddress) -> LibraryClient,
+    ): Result {
+        val endpoints = listOf(Location.HOME to addresses.home, Location.AWAY to addresses.away)
+        var homeError: LibraryError? = null
+        var awayError: LibraryError? = null
+        for ((location, address) in if (awayFirst) endpoints.asReversed() else endpoints) {
+            if (address == null) continue
+            try {
+                return Result.Connected(location, address, createClient(address).status())
+            } catch (error: LibraryError) {
+                when (location) {
+                    Location.HOME -> homeError = error
+                    Location.AWAY -> awayError = error
+                }
+            }
+        }
+        return Result.Failed(homeError, awayError)
+    }
+
+    private fun readAddress(key: String): LibraryAddress? {
+        val value = preferences.getString(key, null) ?: return null
+        return LibraryAddress.parseOrNull(value)
+    }
+
+    private companion object {
+        val lock = Any()
+        const val HOME = "home"
+        const val AWAY = "away"
+        const val LAST_ANSWER = "last_answer"
+    }
+}

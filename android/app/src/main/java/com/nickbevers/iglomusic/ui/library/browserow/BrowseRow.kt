@@ -1,0 +1,65 @@
+package com.nickbevers.iglomusic.ui.library.browserow
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.theme.IgloSpacing
+import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
+
+@Composable
+internal fun BrowseRow(title: String, tracks: Int, albums: Int? = null, onClick: () -> Unit) {
+    val colors = LocalIgloColors.current
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(bottom = IgloSpacing.sm),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.card,
+        contentColor = scheme.onSurface,
+        border = BorderStroke(1.dp, colors.outline),
+    ) {
+        Row(
+            Modifier.heightIn(min = 64.dp).padding(horizontal = IgloSpacing.lg, vertical = IgloSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val details = listOfNotNull(
+                    pluralStringResource(R.plurals.library_track_count, tracks, tracks),
+                    albums?.let { pluralStringResource(R.plurals.library_album_count, it, it) },
+                )
+                Text(
+                    details.joinToString(" · "),
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                painterResource(R.drawable.ic_library_forward),
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}

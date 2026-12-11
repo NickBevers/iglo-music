@@ -20,7 +20,7 @@ data class PlayerOrigin private constructor(val url: String) {
     }.getOrDefault(false)
 
     companion object {
-        fun parse(input: String): PlayerOrigin {
+        fun parse(input: String, bareHostPort: Int = 8791): PlayerOrigin {
             val value = input.trim()
             require(value.isNotEmpty()) { "Enter the address of your player." }
             require(value.none { it.isWhitespace() || it == '\\' || it == '%' }) {
@@ -48,7 +48,7 @@ data class PlayerOrigin private constructor(val url: String) {
             require(!uri.rawAuthority.orEmpty().endsWith(':') && (uri.port == -1 || uri.port in 1..65535)) {
                 "Use a port between 1 and 65535."
             }
-            val port = if (uri.port == -1 && !explicitScheme) 8791 else uri.port
+            val port = if (uri.port == -1 && !explicitScheme) bareHostPort else uri.port
             val defaultPort = if (scheme == "https") 443 else 80
             val suffix = if (port == -1 || port == defaultPort) "" else ":$port"
             return PlayerOrigin("$scheme://$host$suffix/")

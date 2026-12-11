@@ -1,0 +1,50 @@
+package com.nickbevers.iglomusic.ui.frame
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.nickbevers.iglomusic.library.LibraryConnection
+import com.nickbevers.iglomusic.secure.KeystoreTokenStore
+import com.nickbevers.iglomusic.ui.browsing.LibrarySource
+import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal class FrameViewModel(application: Application) : AndroidViewModel(application) {
+    val tokenStore = KeystoreTokenStore(application)
+    val connection = LibraryConnection(application, tokenStore)
+    val covers = CoverLoader(application)
+
+    private val librarySource = MutableStateFlow<LibrarySource?>(null)
+    val source = librarySource.asStateFlow()
+    private val connectionNotice = MutableStateFlow<LibraryConnection.Result.Connected?>(null)
+    val notice = connectionNotice.asStateFlow()
+
+    private val startingRoute = MutableStateFlow<String?>(null)
+    val startRoute = startingRoute.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val hasHome = withContext(Dispatchers.IO) { connection.addresses().home != null }
+            if (hasHome) librarySource.value = LibrarySource(connection)
+            startingRoute.value = if (hasHome) Tab.HOME.graph else Routes.CONNECT
+        }
+    }
+
+    fun connected(result: LibraryConnection.Result.Connected) {
+        librarySource.value = LibrarySource(connection)
+        connectionNotice.value = result
+    }
+
+    fun tokenRemoved() {
+        librarySource.value = librarySource.value?.let { LibrarySource(connection) }
+        dismissNotice()
+    }
+
+    fun dismissNotice() {
+        connectionNotice.value = null
+    }
+}

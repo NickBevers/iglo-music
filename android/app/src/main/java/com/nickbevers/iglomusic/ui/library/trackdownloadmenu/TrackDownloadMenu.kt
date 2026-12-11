@@ -34,6 +34,7 @@ internal fun TrackDownloadMenu(
     downloads: DownloadsViewModel,
     state: TrackDownloads?,
     showRefresh: Boolean = false,
+    onOpenAlbum: (() -> Unit)? = null,
 ) {
     var expanded by remember(id) { mutableStateOf(false) }
     var confirming by rememberSaveable(id) { mutableStateOf(false) }
@@ -51,6 +52,15 @@ internal fun TrackDownloadMenu(
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (onOpenAlbum != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.local_open_album)) },
+                    onClick = {
+                        expanded = false
+                        onOpenAlbum()
+                    },
+                )
+            }
             if (showRefresh) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.download_refresh)) },

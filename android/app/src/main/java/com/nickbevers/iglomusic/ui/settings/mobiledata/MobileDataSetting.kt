@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.settings.mobiledata
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,11 +18,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 @Composable
-internal fun MobileDataSetting(allowed: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+internal fun MobileDataSetting(
+    @StringRes title: Int,
+    @StringRes explanation: Int,
+    allowed: Boolean,
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clip(MaterialTheme.shapes.small)
@@ -31,9 +37,9 @@ internal fun MobileDataSetting(allowed: Boolean, enabled: Boolean, onChange: (Bo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.download_mobile_data), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
             Text(
-                stringResource(R.string.download_mobile_data_explanation),
+                stringResource(explanation),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

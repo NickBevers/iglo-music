@@ -11,12 +11,14 @@ import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
 import com.nickbevers.iglomusic.ui.library.trackdownloadmenu.TrackDownloadMenu
 import com.nickbevers.iglomusic.ui.library.trackrow.TrackRow
+import com.nickbevers.iglomusic.ui.playback.TrackPlayback
 
 @Composable
 internal fun SavedSongRow(
     song: SavedSong,
     downloads: DownloadsViewModel,
     trackDownloads: TrackDownloads?,
+    playback: TrackPlayback,
     onOpenAlbum: (() -> Unit)?,
 ) {
     TrackRow(
@@ -25,7 +27,7 @@ internal fun SavedSongRow(
         album = song.album,
         duration = song.durationSec,
         downloaded = song.state == DownloadState.DONE,
-        onOpen = onOpenAlbum,
+        playback = playback,
         status = {
             val label = when (song.state) {
                 DownloadState.DONE -> null
@@ -44,6 +46,9 @@ internal fun SavedSongRow(
             }
         },
     ) {
-        TrackDownloadMenu(song.id, song.title, song.artist, downloads, trackDownloads, showRefresh = true)
+        TrackDownloadMenu(
+            song.id, song.title, song.artist, downloads, trackDownloads,
+            showRefresh = true, onOpenAlbum = onOpenAlbum,
+        )
     }
 }

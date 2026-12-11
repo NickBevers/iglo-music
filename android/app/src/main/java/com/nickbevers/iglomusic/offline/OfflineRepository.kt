@@ -78,6 +78,24 @@ class OfflineRepository internal constructor(
         .map { withStorageLock { files.spaceUsed() } }
         .distinctUntilChanged()
 
+    /** Returns the indexed track details for a row in the offline library. */
+    suspend fun offlineTrack(trackId: String): TrackEntity? = trackDao.find(trackId)
+
+    internal suspend fun downloadedFile(trackId: String): File? = withStorageLock {
+        val track = trackDao.find(trackId) ?: return@withStorageLock null
+        if (downloadDao.find(trackId)?.state != DownloadState.DONE) return@withStorageLock null
+        files.song(trackId, track.extension).takeIf(File::isRegularFile)
+    }
+
+    internal suspend fun playbackCover(albumId: String): ByteArray? = withStorageLock {
+        for (size in coverSizes) {
+            if (coverDao.find(albumId, size)?.state != DownloadState.DONE) continue
+            val file = files.cover(albumId, size)
+            if (file.isRegularFile()) return@withStorageLock file.readBytes()
+        }
+        null
+    }
+
     fun state(kind: PinKind, key: String): Flow<PinState> =
         pinDao.observeProgress(kind, key).map { rows ->
             val total = rows.count { it.trackId != null }

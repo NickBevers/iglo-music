@@ -191,6 +191,25 @@ downloaded, from `GET /api/tracks/{id}/file`. Media3 reads it with range
 requests and the token in the header. Streaming defaults to Wi-Fi only; a
 setting allows mobile data, off by default. When the library can't be
 reached, songs that are not downloaded show dimmed and can't be played.
+Streaming uses a library address with pinned HTTPS.
+
+#### Formats
+
+With Media3 1.11 on Android 8.0 and later, the app plays AAC in `.m4a` or
+`.mp4`, ADTS AAC in `.aac`, MP3 in `.mp3`, PCM in `.wav`, and Ogg Vorbis
+or Opus in `.ogg`, `.oga` or `.opus`. The file still needs a supported
+codec and profile. For example, Android lists xHE-AAC from Android 9.
+
+The app uses Media3's built-in extractors for native `.flac` and Ogg FLAC.
+They pass FLAC frames to a decoder. Android's media formats table lists a
+platform FLAC decoder from Android 3.1 for mono or stereo at up to 48 kHz.
+The Media3 guide says the platform codec it relies on is required from
+Android 8.1 (API 27). On Android 8.0 (API 26), that codec depends on the
+device. The app dims and skips `.wma`, `.aiff` and `.aif`. Media3 1.11 has
+no default AIFF extractor and lists no WMA support.
+
+See [Media3 supported formats](https://developer.android.com/media/media3/exoplayer/supported-formats#progressive-container-formats)
+and [Android media formats](https://developer.android.com/media/platform/supported-formats#audio-formats).
 
 ### Playlists offline
 

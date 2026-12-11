@@ -1,6 +1,7 @@
 package com.nickbevers.iglomusic
 
 import android.app.Application
+import android.net.ConnectivityManager
 import com.nickbevers.iglomusic.library.LibraryConnection
 import com.nickbevers.iglomusic.offline.OfflineDownloadSettings
 import com.nickbevers.iglomusic.offline.OfflineFileStore
@@ -8,9 +9,34 @@ import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.offline.connectedClient
 import com.nickbevers.iglomusic.offline.db.OfflineDatabase
 import com.nickbevers.iglomusic.offline.download.DownloadEngine
+import com.nickbevers.iglomusic.playback.LocalPlaybackController
+import com.nickbevers.iglomusic.playback.PlaybackController
+import com.nickbevers.iglomusic.playback.StreamingAccess
+import com.nickbevers.iglomusic.settings.StreamingSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 
 class IgloMusicApplication : Application() {
     val downloadSettings by lazy { OfflineDownloadSettings(this) }
+    val streamingSettings by lazy { StreamingSettings(this) }
+
+    private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    internal val streamingAccess by lazy {
+        StreamingAccess(getSystemService(ConnectivityManager::class.java), streamingSettings, connection)
+    }
+
+    /** Collect the controller's state with the screen lifecycle to observe the local session. */
+    val playbackController: PlaybackController by lazy {
+        LocalPlaybackController(
+            this,
+            playbackScope,
+            offlineRepository.downloadedTrackIds,
+            streamingAccess.reachable.stateIn(playbackScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), false),
+        )
+    }
 
     private val database by lazy { OfflineDatabase.open(this) }
     private val files by lazy { OfflineFileStore(filesDir) }

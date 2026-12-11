@@ -7,13 +7,15 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.LibraryError
+import com.nickbevers.iglomusic.offline.OfflineRepository
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 internal class CoverLoader(context: Context) {
-    private data class Key(val client: LibraryClient, val albumId: String, val pixels: Int)
+    private data class Key(val client: LibraryClient?, val albumId: String, val pixels: Int, val localFirst: Boolean)
     private data class Cover(val bitmap: Bitmap?)
 
     private val memoryClass = context.getSystemService(ActivityManager::class.java).memoryClass
@@ -22,18 +24,28 @@ internal class CoverLoader(context: Context) {
     }
     private val permits = Semaphore(4)
 
-    fun cached(client: LibraryClient, albumId: String, pixels: Int): Bitmap? =
-        cache.get(key(client, albumId, pixels))?.bitmap
+    fun cached(client: LibraryClient?, albumId: String, pixels: Int, localFirst: Boolean): Bitmap? =
+        cache.get(key(client, albumId, pixels, localFirst))?.bitmap
 
-    suspend fun load(client: LibraryClient, albumId: String, pixels: Int): Bitmap? {
-        val key = key(client, albumId, pixels)
+    suspend fun load(
+        client: LibraryClient?,
+        albumId: String,
+        pixels: Int,
+        offline: OfflineRepository?,
+    ): Bitmap? {
+        val key = key(client, albumId, pixels, offline != null)
         cache.get(key)?.let { return it.bitmap }
         return permits.withPermit {
             cache.get(key)?.let { return@withPermit it.bitmap }
+            val local = try {
+                offline?.playbackCover(albumId)
+            } catch (_: IOException) {
+                null
+            }
             try {
-                val bytes = client.cover(albumId, size = key.pixels)
+                val bytes = local ?: client?.cover(albumId, size = key.pixels)
                 val image = bytes?.let { withContext(Dispatchers.Default) { decode(it, key.pixels) } }
-                cache.put(key, Cover(image))
+                if (image != null || offline == null) cache.put(key, Cover(image))
                 image
             } catch (_: LibraryError) {
                 null
@@ -41,14 +53,15 @@ internal class CoverLoader(context: Context) {
         }
     }
 
-    private fun key(client: LibraryClient, albumId: String, pixels: Int): Key {
-        val target = when (pixels) {
-            in 1..40 -> 40
-            in 41..80 -> 80
-            in 81..160 -> 160
+    private fun key(client: LibraryClient?, albumId: String, pixels: Int, localFirst: Boolean): Key {
+        val target = when {
+            pixels <= 40 -> 40
+            pixels <= 80 -> 80
+            pixels <= 160 -> 160
+            localFirst && pixels > 320 -> 600
             else -> 320
         }
-        return Key(client, albumId, target)
+        return Key(client, albumId, target, localFirst)
     }
 
     private fun decode(bytes: ByteArray, pixels: Int): Bitmap? {

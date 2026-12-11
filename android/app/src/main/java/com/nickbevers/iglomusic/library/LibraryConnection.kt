@@ -2,6 +2,7 @@ package com.nickbevers.iglomusic.library
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Network
 import com.nickbevers.iglomusic.library.model.Status
 import com.nickbevers.iglomusic.library.tls.PinStore
 import com.nickbevers.iglomusic.library.tls.PinnedTls
@@ -70,13 +71,28 @@ class LibraryConnection internal constructor(
 
     fun client(address: LibraryAddress): LibraryClient = LibraryClient(address, tokenStore::read, pins::tls)
 
+    internal fun client(address: LibraryAddress, network: Network): LibraryClient =
+        LibraryClient(address, tokenStore::read, pins::tls, network)
+
     suspend fun resolve(): Result = resolve(homeFirst = false)
 
-    internal suspend fun resolve(homeFirst: Boolean): Result = withContext(Dispatchers.IO) {
+    internal suspend fun resolve(homeFirst: Boolean): Result = resolve(homeFirst, null)
+
+    internal suspend fun resolveForPlayback(network: Network): Result {
+        if (pins.tls() == null) return Result.Failed(LibraryError.TrustRequired(), null)
+        return resolve(homeFirst = false, playbackNetwork = network)
+    }
+
+    private suspend fun resolve(homeFirst: Boolean, playbackNetwork: Network?): Result = withContext(Dispatchers.IO) {
         val (savedAddresses, awayFirst) = synchronized(lock) {
             addresses() to (!homeFirst && preferences.getString(LAST_ANSWER, null) == Location.AWAY.name)
         }
-        val result = probe(savedAddresses, awayFirst, ::client)
+        val endpoints = if (playbackNetwork != null) {
+            Addresses(savedAddresses.home?.takeIf { it.isEncrypted }, savedAddresses.away?.takeIf { it.isEncrypted })
+        } else savedAddresses
+        val result = probe(endpoints, awayFirst) { address ->
+            if (playbackNetwork == null) client(address) else client(address, playbackNetwork)
+        }
         if (result is Result.Connected) {
             synchronized(lock) {
                 val answered = result.location.name

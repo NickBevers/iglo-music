@@ -12,6 +12,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -23,6 +25,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.model.AlbumView
+import com.nickbevers.iglomusic.offline.db.OfflineDatabase
+import com.nickbevers.iglomusic.playback.PlaybackController
+import com.nickbevers.iglomusic.playback.PlaybackTrack
+import com.nickbevers.iglomusic.ui.library.detail.playactions.PlayActions
+import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
+import kotlinx.coroutines.flow.map
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
@@ -50,6 +58,7 @@ internal fun LibraryDetailScreen(
     onConnect: () -> Unit,
     onAlbum: (String) -> Unit,
     downloads: DownloadsViewModel,
+    playbackController: PlaybackController,
     savedPin: PinEntity? = null,
 ) {
     val model = viewModel { LibraryDetailViewModel(kind) }
@@ -60,12 +69,40 @@ internal fun LibraryDetailScreen(
     val artistSongs by model.artistSongs.state.collectAsStateWithLifecycle()
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
     val state by model.detail.state.collectAsStateWithLifecycle()
-    if (savedPin != null && state !is LibraryState.Loaded) {
+    val page = (state as? LibraryState.Loaded)?.data
+    val fallback = savedPin?.takeIf { page == null || (kind == DetailKind.ARTIST && artistSongs !is LibraryState.Loaded) }
+    val localTracks = if (fallback == null) emptyList() else {
+        val context = LocalContext.current
+        val pinnedTracks = remember(context, fallback.kind, fallback.key) {
+            val database = OfflineDatabase.open(context)
+            database.invalidationTracker.createFlow("pin_track", "track").map {
+                database.pins().tracks(fallback.kind, fallback.key).map(PlaybackTrack::from)
+            }
+        }
+        val tracks by pinnedTracks.collectAsStateWithLifecycle(emptyList())
+        tracks
+    }
+    val tracks = when (page) {
+        is LibraryDetail.AlbumPage -> page.album.trackList
+        is LibraryDetail.PlaylistPage -> page.playlist.tracks
+        is LibraryDetail.Albums -> (artistSongs as? LibraryState.Loaded)?.data
+        null -> null
+    }
+    val playback = rememberPlaybackList(
+        playbackController, if (tracks == null) localTracks else remember(tracks) { tracks.map(PlaybackTrack::from) },
+    )
+
+    if (savedPin != null && page == null) {
         AlbumGrid {
             fullWidth("saved-heading") {
                 DetailHeading(savedPin.title) { DownloadButton(savedPin, downloads) }
             }
-            fullWidth("detail-status") { LoadStatus(state, onConnect, model.detail::retry) }
+            fullWidth("saved-play-actions") { PlayActions(playback) }
+            if (localTracks.isNotEmpty()) {
+                trackList(playback, downloads, trackDownloads, numbered = kind != DetailKind.ARTIST, showAlbum = true)
+            } else {
+                fullWidth("detail-status") { LoadStatus(state, onConnect, model.detail::retry) }
+            }
         }
         return
     }
@@ -83,6 +120,9 @@ internal fun LibraryDetailScreen(
                             ScreenHeading(page.title, Modifier.padding(bottom = IgloSpacing.lg))
                         }
                     }
+                    if (kind == DetailKind.ARTIST) {
+                        fullWidth("artist-play-actions") { PlayActions(playback) }
+                    }
                     if (page.albums.isEmpty()) emptyMessage(R.string.library_no_albums)
                     albums(page.albums, loaded.client, covers, onAlbum)
                     if (kind == DetailKind.ARTIST) {
@@ -95,9 +135,11 @@ internal fun LibraryDetailScreen(
                         }
                         when (val songs = artistSongs) {
                             is LibraryState.Loaded ->
-                                trackList(songs.data, downloads, trackDownloads, numbered = false, showAlbum = true)
-                            else -> fullWidth("artist-tracks-status") {
-                                LoadStatus(songs, onConnect, model.artistSongs::retry)
+                                trackList(playback, downloads, trackDownloads, numbered = false, showAlbum = true)
+                            else -> if (localTracks.isNotEmpty()) {
+                                trackList(playback, downloads, trackDownloads, numbered = false, showAlbum = true)
+                            } else {
+                                fullWidth("artist-tracks-status") { LoadStatus(songs, onConnect, model.artistSongs::retry) }
                             }
                         }
                     }
@@ -109,7 +151,8 @@ internal fun LibraryDetailScreen(
                             DownloadButton(PinEntity(PinKind.ALBUM, id, album.name, album.artist, 0, null), downloads)
                         }
                     }
-                    trackList(page.album.trackList, downloads, trackDownloads)
+                    fullWidth("album-play-actions") { PlayActions(playback) }
+                    trackList(playback, downloads, trackDownloads)
                 }
                 is LibraryDetail.PlaylistPage -> {
                     val playlist = page.playlist
@@ -118,6 +161,7 @@ internal fun LibraryDetailScreen(
                             DownloadButton(PinEntity(PinKind.PLAYLIST, id, playlist.name, null, 0, null), downloads)
                         }
                     }
+                    fullWidth("playlist-play-actions") { PlayActions(playback) }
                     if (playlist.missing > 0) {
                         fullWidth("playlist-missing") {
                             Text(
@@ -127,7 +171,7 @@ internal fun LibraryDetailScreen(
                             )
                         }
                     }
-                    trackList(playlist.tracks, downloads, trackDownloads, showAlbum = true)
+                    trackList(playback, downloads, trackDownloads, showAlbum = true)
                 }
             }
         }

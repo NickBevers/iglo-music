@@ -17,12 +17,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.ui.Appearance
 import com.nickbevers.iglomusic.ui.dialog.IgloDialog
@@ -74,6 +76,21 @@ internal fun SettingsDialog(
         }
         val allowed by downloads.downloadOnMobileData.collectAsStateWithLifecycle()
         val saving by downloads.savingMobileData.collectAsStateWithLifecycle()
-        MobileDataSetting(allowed, !saving, downloads::setDownloadOnMobileData)
+        MobileDataSetting(
+            R.string.download_mobile_data,
+            R.string.download_mobile_data_explanation,
+            allowed,
+            !saving,
+            downloads::setDownloadOnMobileData,
+        )
+        val streaming = (LocalContext.current.applicationContext as IgloMusicApplication).streamingSettings
+        val streamOnMobileData by streaming.streamOnMobileData.collectAsStateWithLifecycle()
+        MobileDataSetting(
+            R.string.stream_mobile_data,
+            R.string.stream_mobile_data_explanation,
+            streamOnMobileData,
+            true,
+            streaming::setStreamOnMobileData,
+        )
     }
 }

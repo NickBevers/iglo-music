@@ -9,12 +9,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.playback.PlaybackController
+import com.nickbevers.iglomusic.playback.PlaybackTrack
+import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
 import com.nickbevers.iglomusic.library.model.Artist
 import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
 import com.nickbevers.iglomusic.ui.albumgrid.albums
@@ -43,6 +47,7 @@ internal fun LibraryScreen(
     onConnect: () -> Unit,
     scrollToTop: Flow<Unit>,
     downloads: DownloadsViewModel,
+    playbackController: PlaybackController,
     model: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory),
     onDetail: (DetailKind, String) -> Unit,
 ) {
@@ -63,7 +68,10 @@ internal fun LibraryScreen(
     val openAlbum: (String) -> Unit = { onDetail(DetailKind.ALBUM, it) }
 
     val results = if (searchingLibrary) {
-        model.search.gridContent(onConnect) { loaded ->
+        val search by model.search.state.collectAsStateWithLifecycle()
+        val tracks = (search as? LibraryState.Loaded)?.data?.tracks.orEmpty()
+        val playback = rememberPlaybackList(playbackController, remember(tracks) { tracks.map(PlaybackTrack::from) })
+        search.gridContent(onConnect, model.search::retry) { loaded ->
             val (artists, albums, tracks) = loaded.data
             if (artists.isEmpty() && albums.isEmpty() && tracks.isEmpty()) {
                 emptyMessage(R.string.library_no_matches)
@@ -78,7 +86,7 @@ internal fun LibraryScreen(
             }
             if (tracks.isNotEmpty()) {
                 sectionHeading("search-tracks", R.string.library_tracks)
-                trackList(tracks, downloads, trackDownloads, numbered = false, showAlbum = true)
+                trackList(playback, downloads, trackDownloads, numbered = false, showAlbum = true)
             }
         }
     } else {
@@ -87,6 +95,10 @@ internal fun LibraryScreen(
                 val songs by model.songResults.collectAsStateWithLifecycle()
                 val sort by model.songSort.collectAsStateWithLifecycle()
                 val scroll = categoryScroll[category.ordinal]
+                val tracks = (songs as? LibraryState.Loaded)?.data.orEmpty()
+                val playback = rememberPlaybackList(
+                    playbackController, remember(tracks) { tracks.map(PlaybackTrack::from) },
+                )
                 songs.gridContent(onConnect, model::retrySongs) { loaded ->
                     fullWidth("song-controls") {
                         SongControls(sort, onSort = {
@@ -98,7 +110,7 @@ internal fun LibraryScreen(
                         emptyMessage(R.string.library_no_matches)
                     } else {
                         trackList(
-                            loaded.data, downloads, trackDownloads,
+                            playback, downloads, trackDownloads,
                             numbered = false, showAlbum = true, uniqueIds = true,
                         )
                     }

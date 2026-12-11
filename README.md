@@ -32,6 +32,25 @@ curl -s localhost:8790/api/status
 
 The API is in [docs/api.md](docs/api.md).
 
+## Test with Iglo Home
+
+Use a Pi 4 running Raspberry Pi OS Lite 64 bit with SSH and `sudo` access.
+Start the library in the Iglo-OS Music container. Follow the
+[player installation guide](deploy/README.md) to connect the Pi player
+to that library on port 8790 and select the intended ALSA output.
+
+Connect the Iglo Music Android app to the Pi on port 8791 and play a track
+through the TV or sound system. Then install Iglo Home on the same Pi and set
+its `music.url` to `http://127.0.0.1:8791`. If authentication is enabled,
+use the player token for both clients. The library token belongs to the
+player service.
+
+Start an album from the TV, pause it from Android, then resume it from
+the TV. Confirm both show the same track, queue and position. Leave the
+TV Music screen and check that the track keeps playing. Record the result
+using the [shared Pi test in Iglo Home](https://github.com/NickBevers/iglo-home/blob/main/docs/pi-test.md),
+which also covers Jellyfin, the phone remote and Wolf.
+
 ## Checks
 
 ```sh

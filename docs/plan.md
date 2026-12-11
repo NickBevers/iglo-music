@@ -338,6 +338,13 @@ Out: suggested or automatic tracks, streaming services, scrobbling.
 Outside this repository: the Iglo-OS change that installs the library service
 in the Music container, and the Music screen in iglo-home.
 
+Alongside the phone work, outside the milestones below:
+
+- **The shared Pi test.** Test the real library, the Android controls and
+  Iglo Home together on the Pi. See the
+  [shared Pi test](../README.md#test-with-iglo-home).
+- **Jellyfin's Music library goes**, once the TV plays music without Kodi.
+
 ## Milestones
 
 Each milestone is one branch and one PR. The order puts something usable on

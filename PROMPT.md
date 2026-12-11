@@ -1,4 +1,36 @@
-# Brief: the native app skeleton
+# Iglo Music handoff
+
+The Raspberry Pi boots into Iglo Home. The Iglo Music player starts as a
+separate service, and the phone remote responds. Read [AGENTS.md](AGENTS.md),
+the [plan](docs/plan.md) and the [player API](docs/player-api.md) before
+changing playback or the phone app. Dashboard design and TV Music Queue and
+Library screens belong to [Iglo Home](https://github.com/NickBevers/iglo-home).
+
+## Todo in priority order
+
+1. **Verify the phone controls on the Pi.** The compact track rows (#13) and
+   the shared Pi test (#9) are merged. Run the
+   [shared Pi test](README.md#test-with-iglo-home). On Android and the Pi,
+   verify album browsing, queue edits, pause and resume, and volume. Confirm
+   that reconnecting restores the current track, queue and position from the
+   Pi. Record the tested builds and the results with the shared test notes.
+2. **Build the offline Android app, one milestone at a time.** The milestones
+   are in [docs/plan.md](docs/plan.md#milestones). The first is the online
+   skeleton, briefed below: browse the library from a native app, no
+   playback yet. HTTPS for the library comes second, then downloads and
+   playback. What happens to the queue when switching between the phone and
+   the Pi is decided: the app offers to move it.
+3. **Investigate music volume, then improve track transitions.** Music
+   sounded quieter than video on the same setup. Record the Pi output
+   device, player volume and listening setup first. Use a tagged album to
+   test ReplayGain and confirm louder tracks avoid clipping. Follow with
+   a separate gapless playback change and test it on tracks that should
+   join without a silence.
+
+Keep phone and player changes compatible with the TV client. Use the
+repository checks and one PR per topic.
+
+## Brief: the native app skeleton
 
 You build the first milestone of the native Iglo Music app for Android: a
 Compose app that connects to the library service and browses it online. No
@@ -16,7 +48,7 @@ playback yet. Read these first, in this order:
    `internal/phone/assets/app/app.css` and the screens in
    `internal/phone/assets/components/`.
 
-## What exists
+### What exists
 
 - The library service serves the library as JSON, covers in 160, 320 and 600,
   and each file with range requests. With `-token-file` every call needs
@@ -31,9 +63,9 @@ playback yet. Read these first, in this order:
 - The build: AGP 8.13, Kotlin 2.2, compileSdk and targetSdk 36, minSdk 26,
   JDK 17. CI runs only the Go checks.
 
-## What to build
+### What to build
 
-### 1. Compose and the tokens
+#### 1. Compose and the tokens
 
 - Move the app to Jetpack Compose with Material 3, on a `ComponentActivity`.
   Kotlin 2 needs the Compose compiler Gradle plugin at the Kotlin version.
@@ -47,7 +79,7 @@ playback yet. Read these first, in this order:
 - Keep each text pair at 4.5:1 and each control edge at 3:1, as the tokens
   were chosen for.
 
-### 2. The frame
+#### 2. The frame
 
 - Bottom navigation with Home, Library and Downloads. Back works between
   tabs and inside them, and a tab keeps its scroll position.
@@ -59,7 +91,7 @@ playback yet. Read these first, in this order:
 - An avatar menu at the top, as today, with Settings, Help and the library
   connection.
 
-### 3. Connecting to the library (`library`, `secure`)
+#### 3. Connecting to the library (`library`, `secure`)
 
 - A connect screen: a home address, an away address (the library's Tailscale
   name) and the token. A bare host uses port 8790. Reuse the checks of
@@ -83,7 +115,7 @@ playback yet. Read these first, in this order:
   `X-Iglo-Request: 1` on any call that changes something, though this
   milestone makes none.
 
-### 4. Browsing online
+#### 4. Browsing online
 
 - Library: Artists, Albums, Genres and Playlists, as in the redesign, with
   search over `GET /api/search`.
@@ -96,19 +128,19 @@ playback yet. Read these first, in this order:
 - A library that doesn't answer shows a message with a Retry, never a crash
   or an empty screen without a word.
 
-### 5. The Pi remote stays
+#### 5. The Pi remote stays
 
 The WebView remote is how the phone reaches the Pi until milestone 9. Keep it
 reachable from the avatar menu as "Pi remote", with its own saved address.
 Move its code; don't rewrite it.
 
-### 6. CI
+#### 6. CI
 
 Add an Android job to `.github/workflows/checks.yml`: JDK 17, the Android
 SDK, and `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`
 in `android/`. The Go job stays as it is.
 
-## Dependencies
+### Dependencies
 
 Each one gets a line in the PR with its reason and its license. All of these
 are Apache 2.0 and fit the private F-Droid repository:
@@ -122,7 +154,7 @@ are Apache 2.0 and fit the private F-Droid repository:
 Nothing else. No image library, no HTTP library, no JSON library, no Google
 Play services. Room, WorkManager and Media3 come in later milestones.
 
-## Not in this milestone
+### Not in this milestone
 
 - Playback of any kind, the mini player, Now Playing and the queue.
 - Downloads, Room, WorkManager and Media3.
@@ -131,7 +163,7 @@ Play services. Room, WorkManager and Media3 come in later milestones.
 - Any change to the Go code, the library API or the player API.
 - The art led Home beyond the placeholder grid.
 
-## Checks
+### Checks
 
 - `cd android && ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`
 - Unit tests on the JVM for: the address checks for the library, the JSON
@@ -141,7 +173,7 @@ Play services. Room, WorkManager and Media3 come in later milestones.
 - The Go checks still pass: `gofmt -l .`, `go vet ./...`,
   `go test -race ./...` and the arm64 build.
 
-## Verify on the phone
+### Verify on the phone
 
 1. Run the library service with a token file on a folder with a few albums,
    some with covers and one without.
@@ -170,7 +202,7 @@ Play services. Room, WorkManager and Media3 come in later milestones.
     idle on Library, and after scrolling the album grid to the end. Write
     both in the PR next to the same numbers for the WebView app of 0.1.2.
 
-## Done means
+### Done means
 
 - Every point above works on a real phone, and the PR says which phone and
   Android version.

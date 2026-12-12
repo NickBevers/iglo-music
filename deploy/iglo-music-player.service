@@ -8,8 +8,9 @@ Type=simple
 User=iglo-music-player
 Group=iglo-music-player
 SupplementaryGroups=audio
+Environment=LISTEN_TLS=:8793
 EnvironmentFile=/etc/iglo-music-player/player.conf
-ExecStart=/usr/local/bin/iglo-music-player -library ${LIBRARY} -library-fingerprint=${LIBRARY_FINGERPRINT} -library-token-file ${LIBRARY_TOKEN_FILE} -device ${DEVICE} -listen ${LISTEN} -state ${STATE} -token-file ${TOKEN_FILE}
+ExecStart=/usr/local/bin/iglo-music-player -library ${LIBRARY} -library-fingerprint=${LIBRARY_FINGERPRINT} -library-token-file ${LIBRARY_TOKEN_FILE} -device ${DEVICE} -listen ${LISTEN} -listen-tls=${LISTEN_TLS} -state ${STATE} -token-file ${TOKEN_FILE}
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=15s

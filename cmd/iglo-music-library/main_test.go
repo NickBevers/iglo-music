@@ -21,10 +21,6 @@ import (
 func TestRunServesHTTPAndHTTPS(t *testing.T) {
 	share := t.TempDir()
 	data := t.TempDir()
-	_, fingerprint, err := tlscert.LoadOrCreate(filepath.Join(data, "tls"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	const token = "test-library-token"
 	tokenFile := filepath.Join(data, "token")
 	if err := os.WriteFile(tokenFile, []byte(token+"\n"), 0o600); err != nil {
@@ -56,13 +52,18 @@ func TestRunServesHTTPAndHTTPS(t *testing.T) {
 		}
 	}()
 
+	var fingerprint string
 	tlsConfig := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		MaxVersion: tls.VersionTLS12,
 		// The pin replaces CA and hostname verification for this client.
 		InsecureSkipVerify: true,
 		VerifyConnection: func(state tls.ConnectionState) error {
-			actual := sha256.Sum256(state.PeerCertificates[0].RawSubjectPublicKeyInfo)
+			cert := state.PeerCertificates[0]
+			if got := cert.Subject.CommonName; got != "iglo-music-library" {
+				return fmt.Errorf("unexpected library certificate name %q", got)
+			}
+			actual := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 			if fmt.Sprintf("%X", actual) != strings.ReplaceAll(fingerprint, " ", "") {
 				return errors.New("wrong TLS fingerprint")
 			}
@@ -83,10 +84,15 @@ func TestRunServesHTTPAndHTTPS(t *testing.T) {
 		if listener.readHeaderTimeout != 10*time.Second {
 			t.Errorf("%s ReadHeaderTimeout = %v, want 10s", scheme, listener.readHeaderTimeout)
 		}
-		checkTokenRequests(t, client, scheme+"://"+listener.address, token)
 		if scheme == "https" {
 			tlsAddress = listener.address
+			_, fp, err := tlscert.Load(filepath.Join(data, "tls"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			fingerprint = fp
 		}
+		checkTokenRequests(t, client, scheme+"://"+listener.address, token)
 	}
 
 	tls11 := tlsConfig.Clone()

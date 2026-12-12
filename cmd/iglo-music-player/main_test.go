@@ -1,13 +1,27 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
 	"log"
+	"net"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+
+	"github.com/NickBevers/iglo-music/internal/tlscert"
 )
 
 func TestRunWarnsOnceForHTTPWithToken(t *testing.T) {
@@ -33,7 +47,7 @@ func TestRunWarnsOnceForHTTPWithToken(t *testing.T) {
 			output.Reset()
 			err := run(context.Background(), config{
 				library: tt.address, libraryFingerprint: tt.fingerprint, libraryTokenFile: tt.tokenFile, listen: "invalid-listen-address",
-			})
+			}, nil)
 			if err == nil || !strings.Contains(err.Error(), "missing port") {
 				t.Fatalf("got %v, want a listen address error", err)
 			}
@@ -55,11 +69,237 @@ func TestRunRejectsInvalidLibraryTLSConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := run(context.Background(), config{
 				library: tt.address, libraryFingerprint: tt.fingerprint, listen: "invalid-listen-address",
-			})
+			}, nil)
 			if err == nil || !strings.Contains(err.Error(), tt.message) {
 				t.Fatalf("got %v, want %q", err, tt.message)
 			}
 		})
+	}
+}
+
+func TestRunHTTPS(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config{
+		library: "http://library.invalid:8790", listen: "127.0.0.1:0", listenTLS: "127.0.0.1:0",
+		state: filepath.Join(dir, "state.json"),
+	}
+	const token = "test-player-token"
+	tokenFile := filepath.Join(dir, "player.token")
+	if err := os.WriteFile(tokenFile, []byte(token), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	writer := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(writer) })
+
+	var firstFingerprint string
+	for _, withToken := range []bool{false, true} {
+		logs.Reset()
+		if withToken {
+			cfg.tokenFile = tokenFile
+		}
+		httpAddr, httpsAddr, stop := startPlayer(t, cfg)
+		if httpsAddr == nil {
+			t.Fatal("HTTPS listener did not start")
+		}
+		_, fingerprint, err := tlscert.Load(tlsDir(cfg.state))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if withToken && fingerprint != firstFingerprint {
+			t.Fatal("fingerprint changed after restart")
+		}
+		firstFingerprint = fingerprint
+		pin := strings.ReplaceAll(fingerprint, " ", "")
+		transport := &http.Transport{TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: true,
+			VerifyConnection: func(state tls.ConnectionState) error {
+				cert := state.PeerCertificates[0]
+				if got := cert.Subject.CommonName; got != "iglo-music-player" {
+					return fmt.Errorf("unexpected player certificate name %q", got)
+				}
+				sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
+				if got := fmt.Sprintf("%X", sum); got != pin {
+					return fmt.Errorf("unexpected public key fingerprint %s", got)
+				}
+				return nil
+			},
+		}}
+		defer transport.CloseIdleConnections()
+		client := &http.Client{Transport: transport, Timeout: 3 * time.Second}
+		base := "https://" + httpsAddr.String()
+		bearer := ""
+		if withToken {
+			checkPlayerStatus(t, client, http.MethodGet, base+"/api/state", "", http.StatusUnauthorized)
+			bearer = token
+			checkPlayerStatus(t, client, http.MethodPost, base+"/api/stop", bearer, http.StatusForbidden)
+		}
+		checkPlayerStatus(t, client, http.MethodGet, base+"/api/state", bearer, http.StatusOK)
+		checkPlayerStatus(t, client, http.MethodGet, "http://"+httpAddr.String()+"/api/state", bearer, http.StatusOK)
+		phone := requestPlayer(t, client, http.MethodGet, base+"/", "", http.StatusOK)
+		body, err := io.ReadAll(phone.Body)
+		phone.Body.Close()
+		if err != nil || bytes.Contains(body, []byte(token)) {
+			t.Fatal("could not read the phone page or it exposed the token")
+		}
+		events := requestPlayer(t, client, http.MethodGet, base+"/api/events", bearer, http.StatusOK)
+		event, err := bufio.NewReader(events.Body).ReadString('\n')
+		if err != nil || event != "event: state\n" {
+			events.Body.Close()
+			t.Fatalf("first event = %q, error = %v", event, err)
+		}
+		stop()
+		events.Body.Close()
+		line := fmt.Sprintf("TLS on %s, fingerprint %s\n", httpsAddr, fingerprint)
+		if got := logs.String(); !strings.Contains(got, line) || strings.Contains(got, dir) || strings.Contains(got, token) {
+			t.Fatal("unexpected startup log")
+		}
+	}
+}
+
+func TestRunWithHTTPSDisabled(t *testing.T) {
+	dir := t.TempDir()
+	httpAddr, httpsAddr, stop := startPlayer(t, config{
+		library: "http://library.invalid:8790", listen: "127.0.0.1:0", listenTLS: "",
+		state: filepath.Join(dir, "state.json"),
+	})
+	if httpsAddr != nil {
+		t.Fatal("an HTTPS listener started")
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	checkPlayerStatus(t, client, http.MethodGet, "http://"+httpAddr.String()+"/api/state", "", http.StatusOK)
+	stop()
+	if _, err := os.Stat(filepath.Join(dir, "tls")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("TLS folder stat error = %v, want not exist", err)
+	}
+}
+
+func TestRunReportsHTTPSBindError(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+	address := occupied.Addr().String()
+	err = run(t.Context(), config{
+		library: "http://library.invalid:8790", listen: "127.0.0.1:0", listenTLS: address,
+		state: filepath.Join(t.TempDir(), "state.json"),
+	}, nil)
+	if !errors.Is(err, syscall.EADDRINUSE) || !strings.HasPrefix(err.Error(), "open HTTPS listener "+address+":") {
+		t.Fatalf("got %v, want address in use error naming %s", err, address)
+	}
+}
+
+func TestRunReportsTLSCauseWithoutPaths(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "tls"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := run(t.Context(), config{
+		library: "http://library.invalid:8790", listen: "127.0.0.1:0", listenTLS: "127.0.0.1:0",
+		state: filepath.Join(dir, "state.json"),
+	}, nil)
+	if !errors.Is(err, syscall.ENOTDIR) || !strings.Contains(err.Error(), syscall.ENOTDIR.Error()) || strings.Contains(err.Error(), dir) {
+		t.Fatalf("got %v, want not a directory error without the state folder path", err)
+	}
+}
+
+func TestFingerprintCommand(t *testing.T) {
+	const commandEnv = "IGLO_TEST_FINGERPRINT_COMMAND"
+	if os.Getenv(commandEnv) == "1" {
+		os.Args = append(os.Args[:1], flag.Args()...)
+		flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
+		main()
+		os.Exit(0)
+	}
+
+	dir := t.TempDir()
+	state := filepath.Join(dir, "player", "state.json")
+	fingerprintCommand := func() *exec.Cmd {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestFingerprintCommand$", "--", "-fingerprint", "-state", state)
+		cmd.Env = append(os.Environ(), commandEnv+"=1")
+		return cmd
+	}
+	stdout, err := fingerprintCommand().Output()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || len(stdout) != 0 ||
+		!bytes.Contains(exit.Stderr, []byte("The service creates the key on its first start")) {
+		t.Fatalf("missing pair: stdout = %q, error = %v", stdout, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("fingerprint changed the state directory: %v, %v", entries, err)
+	}
+
+	_, fingerprint, err := tlscert.LoadOrCreate(tlsDir(state), "iglo-music-player")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err = fingerprintCommand().Output()
+	if err != nil || string(stdout) != fingerprint+"\n" {
+		t.Fatalf("saved pair: stdout = %q, error = %v", stdout, err)
+	}
+}
+
+func startPlayer(t *testing.T, cfg config) (net.Addr, net.Addr, func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	ready := make(chan [2]net.Addr, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, cfg, func(httpAddr, httpsAddr net.Addr) {
+			ready <- [2]net.Addr{httpAddr, httpsAddr}
+		})
+	}()
+	stop := func() {
+		if ctx.Err() != nil {
+			return
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("player stopped with %v", err)
+		}
+	}
+	t.Cleanup(stop)
+	select {
+	case addrs := <-ready:
+		return addrs[0], addrs[1], stop
+	case err := <-done:
+		cancel()
+		t.Fatalf("player failed to start: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("player did not start")
+	}
+	return nil, nil, nil
+}
+
+func requestPlayer(t *testing.T, client *http.Client, method, url, token string, want int) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(method, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != want {
+		resp.Body.Close()
+		t.Fatalf("%s %s returned %d, want %d", method, url, resp.StatusCode, want)
+	}
+	return resp
+}
+
+func checkPlayerStatus(t *testing.T, client *http.Client, method, url, token string, want int) {
+	t.Helper()
+	resp := requestPlayer(t, client, method, url, token, want)
+	defer resp.Body.Close()
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -44,7 +44,7 @@ on one line. The installer never reads or prints the token contents.
 Settings live in `/etc/iglo-music-player/player.conf`. Only root can read or
 write this file. It holds token file paths, never token values. The installer
 keeps it on later runs and asks for a missing fingerprint when the library
-uses HTTPS. To change the library, fingerprint, device, listen address,
+uses HTTPS. To change the library, fingerprint, device, listen addresses,
 token paths or state path, edit it and restart the service:
 
 ```sh
@@ -53,24 +53,41 @@ sudo systemctl status iglo-music-player
 sudo journalctl -u iglo-music-player
 ```
 
-The API listens on `:8791`. The saved queue lives at
+The API listens on `:8791` for HTTP and `:8793` for HTTPS. Set `LISTEN_TLS`
+to a different address or to an empty value to turn HTTPS off. If the Pi
+uses a firewall, allow TCP port 8793 from the Android device.
+The saved queue lives at
 `/var/lib/iglo-music-player/state.json`. Keep a custom state path within
 `/var/lib/iglo-music-player`, which is the service's writable folder.
+The player keeps its HTTPS key pair in `tls/` beside the state file. Updates
+and reinstalls keep this folder.
 The service has a 256 MB memory limit and access to ALSA through the `audio`
 group. It restarts after a failure. The installer replaces the binary and
 unit, reloads systemd, enables the service at boot and restarts it.
+
+The installer prints the player fingerprint when HTTPS is on. Compare it
+with the fingerprint in the Android app when pairing. The service creates
+the key on its first start with HTTPS enabled. After it has started, run
+the following command as the service user to read the fingerprint:
+
+```sh
+sudo -u iglo-music-player /usr/local/bin/iglo-music-player -fingerprint -state /var/lib/iglo-music-player/state.json
+```
+
+Use the service's `STATE` value if you changed it.
 
 ## Connect the services
 
 | From | Connect to | Token |
 | --- | --- | --- |
 | Pi player | `https://<music-container>:8792` | Library token if configured |
-| Android app or phone browser | `http://<pi-address>:8791` | Player token if configured |
+| Android app | `https://<pi-address>:8793` | Player token if configured |
+| Phone browser | `http://<pi-address>:8791` | Player token if configured |
 | iglo-home on the Pi | `http://127.0.0.1:8791` | Player token if configured |
 
 Use the Music container address that the Pi can reach. The library indexes
 the songs and serves PCM over HTTPS on port 8792. The Pi plays that PCM and
-serves the queue, phone page, and library proxy on port 8791. The phone and
+serves the queue, phone page, and library proxy on both ports. The phone and
 TV share that single queue. Only the player needs the library token for
 requests through the Pi.
 

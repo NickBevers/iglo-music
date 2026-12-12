@@ -4,15 +4,14 @@
 
 Plays the music library of [Iglo-OS](https://github.com/NickBevers/iglo-os)
 without Jellyfin or Kodi. At home a Raspberry Pi plays it to the TV or a
-soundbar. The Android app is an offline player. It plays songs it
-downloaded from the library, and it will control the Pi too. See
-[docs/plan.md](docs/plan.md).
+soundbar. The Android app plays downloaded songs offline and controls the
+Pi in remote mode. See [docs/plan.md](docs/plan.md).
 
 | Part | Where | State |
 | --- | --- | --- |
 | The library service | `cmd/iglo-music-library` | done |
 | The Pi player and its phone page | `cmd/iglo-music-player`, [deploy/](deploy/README.md) | done |
-| Iglo Music for Android | [android/](android/README.md) | an offline player with downloads, sync and playlists; remote mode is next |
+| Iglo Music for Android | [android/](android/README.md) | native offline playback, downloads, playlists and Pi remote mode |
 
 ## The library service
 
@@ -45,9 +44,9 @@ to that library over HTTPS on port 8792. Set `LIBRARY_FINGERPRINT` in the
 service settings or pass `-library-fingerprint` when running the player
 directly. Select the intended ALSA output.
 
-Connect the Iglo Music Android app to the Pi over HTTPS on port 8793 and play a track
-through the TV or sound system. Then install Iglo Home on the same Pi and set
-its `music.url` to `http://127.0.0.1:8791`. If authentication is enabled,
+Pair the Iglo Music Android app with the Pi over HTTPS on port 8793.
+Play a track through the TV or sound system. Install Iglo Home on the same
+Pi and set its `music.url` to `http://127.0.0.1:8791`. If authentication is enabled,
 use the player token for both clients. The library token belongs to the
 player service.
 

@@ -29,7 +29,7 @@ internal fun AvatarMenu(
     onSettings: () -> Unit,
     onHelp: () -> Unit,
     onConnect: () -> Unit,
-    onPiRemote: () -> Unit,
+    onOutput: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val colors = LocalIgloColors.current
@@ -51,7 +51,7 @@ internal fun AvatarMenu(
                 R.string.settings_action to onSettings,
                 R.string.help_action to onHelp,
                 R.string.library_connection_action to onConnect,
-                R.string.pi_remote_action to onPiRemote,
+                R.string.remote_output_action to onOutput,
             ).forEach { (label, action) ->
                 DropdownMenuItem(
                     text = { Text(stringResource(label)) },

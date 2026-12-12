@@ -1,0 +1,34 @@
+package com.nickbevers.iglomusic.ui.playerconnect.playertrustdialog
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontFamily
+import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.dialog.IgloDialog
+import com.nickbevers.iglomusic.ui.playerconnect.PlayerConnectViewModel
+import com.nickbevers.iglomusic.ui.theme.IgloSpacing
+
+@Composable
+internal fun PlayerTrustDialog(key: PlayerConnectViewModel.State.NeedsTrust, onTrust: () -> Unit, onCancel: () -> Unit) {
+    IgloDialog(
+        title = R.string.remote_fingerprint,
+        onDismiss = onCancel,
+        confirmLabel = if (key.changed) R.string.library_trust_new_key_action else R.string.library_trust_action,
+        onConfirm = onTrust,
+        dismissLabel = R.string.cancel_action,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm)) {
+            if (key.changed) Text(stringResource(R.string.remote_key_changed))
+            Text(stringResource(R.string.remote_check_fingerprint))
+            Text(key.origin.url)
+            val spoken = key.pin.split(' ').joinToString(", ") { it.toList().joinToString(" ") }
+            Text(key.pin, Modifier.clearAndSetSemantics { contentDescription = spoken }, fontFamily = FontFamily.Monospace)
+        }
+    }
+}

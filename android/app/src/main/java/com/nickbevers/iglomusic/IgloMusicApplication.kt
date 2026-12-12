@@ -3,6 +3,7 @@ package com.nickbevers.iglomusic
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
+import com.nickbevers.iglomusic.connection.PlayerConnection
 import com.nickbevers.iglomusic.library.LibraryConnection
 import com.nickbevers.iglomusic.library.defaultNetwork
 import com.nickbevers.iglomusic.offline.OfflineDownloadSettings
@@ -16,19 +17,23 @@ import com.nickbevers.iglomusic.offline.playlists.PlaylistRepository
 import com.nickbevers.iglomusic.offline.sync.PinSync
 import com.nickbevers.iglomusic.offline.sync.PreferenceSyncStore
 import com.nickbevers.iglomusic.offline.sync.SyncScheduler
+import com.nickbevers.iglomusic.playback.Handoff
 import com.nickbevers.iglomusic.playback.LocalPlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackController
+import com.nickbevers.iglomusic.playback.PlaybackMode
+import com.nickbevers.iglomusic.playback.PlaybackRouter
 import com.nickbevers.iglomusic.playback.QueueStore
 import com.nickbevers.iglomusic.playback.StreamingAccess
+import com.nickbevers.iglomusic.playback.remote.RemotePlaybackController
 import com.nickbevers.iglomusic.settings.StreamingSettings
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,15 +49,38 @@ class IgloMusicApplication : Application() {
         StreamingAccess(getSystemService(ConnectivityManager::class.java), streamingSettings, connection)
     }
 
-    /** Collect the controller's state with the screen lifecycle to observe the local session. */
-    val playbackController: PlaybackController by lazy {
+    internal val playerConnection by lazy { PlayerConnection(this) }
+
+    private val localPlayback by lazy {
         LocalPlaybackController(
             this,
             playbackScope,
             offlineRepository.downloadedTrackIds,
-            streamingAccess.reachable.stateIn(playbackScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), false),
+            streamingAccess.reachable.shareIn(playbackScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), 1),
             streamingAccess::libraryTrackIds,
         )
+    }
+
+    internal val remotePlayback by lazy {
+        RemotePlaybackController(playbackScope, playerConnection, getSystemService(ConnectivityManager::class.java), streamingAccess)
+    }
+
+    internal val playbackRouter by lazy {
+        val preferences = getSharedPreferences("playback_mode", MODE_PRIVATE)
+        val mode = if (preferences.getBoolean("remote", false)) PlaybackMode.REMOTE else PlaybackMode.LOCAL
+        PlaybackRouter(playbackScope, localPlayback, remotePlayback, mode) {
+            withContext(Dispatchers.IO) {
+                if (!preferences.edit().putBoolean("remote", it == PlaybackMode.REMOTE).commit()) {
+                    throw IOException("Could not save playback mode.")
+                }
+            }
+        }
+    }
+
+    val playbackController: PlaybackController get() = playbackRouter
+
+    internal val handoff by lazy {
+        Handoff(localPlayback, remotePlayback::withHandoff, streamingAccess::libraryTrackIds, playbackRouter::select)
     }
 
     private val database by lazy { OfflineDatabase.open(this) }

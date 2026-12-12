@@ -19,7 +19,7 @@ internal class TestTlsLibrary(
     private val token: String = "test_bearer",
     private val respond: (FakeLibrary.Exchange) -> Unit = { it.reply(200, STATUS_JSON) },
 ) : AutoCloseable {
-    private val server = serverContext(keyName).serverSocketFactory.createServerSocket().apply {
+    private val server = testServerTlsContext(keyName).serverSocketFactory.createServerSocket().apply {
         bind(InetSocketAddress("127.0.0.1", 0))
     }
     val address = LibraryAddress.parse("https://127.0.0.1:${server.localPort}")
@@ -57,7 +57,7 @@ internal class TestTlsLibrary(
     }
 }
 
-private fun serverContext(keyName: String): SSLContext {
+internal fun testServerTlsContext(keyName: String): SSLContext {
     val keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
     keyManagers.init(loadTestKeystore(keyName), password)
     return SSLContext.getInstance("TLS").apply { init(keyManagers.keyManagers, null, null) }

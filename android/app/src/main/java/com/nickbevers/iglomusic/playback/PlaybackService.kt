@@ -4,8 +4,11 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Binder
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationManagerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
@@ -17,16 +20,21 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.MainActivity
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +49,10 @@ internal const val EXTRA_TRACKS = "iglo.tracks"
 internal const val EXTRA_INDEX = "iglo.index"
 internal const val EXTRA_TO = "iglo.to"
 internal const val EXTRA_NEXT = "iglo.next"
+internal const val EXTRA_POSITION = "iglo.position"
+internal const val EXTRA_REPEAT = "iglo.repeat"
+internal const val EXTRA_PAUSED = "iglo.paused"
+internal const val EXTRA_STOP_COMPLETION = "iglo.stopCompletion"
 internal const val EXTRA_QUEUE_LIMIT = "iglo.queueLimit"
 internal const val EXTRA_MOVED_SLOT = "iglo.movedSlot"
 internal const val EXTRA_MOVED_FROM = "iglo.movedFrom"
@@ -49,7 +61,11 @@ internal const val EXTRA_MOVED_TO = "iglo.movedTo"
 // The controller and service share a process. Large track lists stay out of the command parcel.
 internal class QueueTracks(val tracks: List<PlaybackTrack>) : Binder()
 
-internal enum class QueueEdit { PLAY, ADD, REMOVE, MOVE, CLEAR, JUMP, SHUFFLE }
+internal class QueueStop : Binder() {
+    val completed = CompletableDeferred<Unit>()
+}
+
+internal enum class QueueEdit { PLAY, ADD, REMOVE, MOVE, CLEAR, JUMP, SHUFFLE, PAUSE, RESUME, STOP }
 
 internal fun PlaybackRepeat.mediaRepeat(): Int = when (this) {
     PlaybackRepeat.OFF -> Player.REPEAT_MODE_OFF
@@ -78,10 +94,38 @@ class PlaybackService : MediaSessionService() {
     private val store get() = (application as IgloMusicApplication).queueStore
     private var checkpoint: QueueCheckpoint? = null
     private var entries: List<QueueEntry>? = null
+    private var explicitlyStopping = false
     private var stopped = false
     private var editingQueue = false
     private var queueEditor: QueueEditor? = null
     @Volatile private var trackMoves: QueueTrackMoves? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val provider = DefaultMediaNotificationProvider.Builder(applicationContext).build()
+        setMediaNotificationProvider(object : MediaNotification.Provider by provider {
+            override fun createNotification(
+                mediaSession: MediaSession,
+                mediaButtonPreferences: ImmutableList<CommandButton>,
+                actionFactory: MediaNotification.ActionFactory,
+                onNotificationChangedCallback: MediaNotification.Provider.Callback,
+            ): MediaNotification =
+                provider.createNotification(mediaSession, mediaButtonPreferences, actionFactory) { notification ->
+                    if (canPostNotification(mediaSession)) onNotificationChangedCallback.onNotificationChanged(notification)
+                }
+        })
+        setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER)
+    }
+
+    override fun onUpdateNotificationAsync(
+        session: MediaSession,
+        startInForegroundRequired: Boolean,
+    ): ListenableFuture<Void?> =
+        if (canPostNotification(session)) super.onUpdateNotificationAsync(session, startInForegroundRequired)
+        else Futures.immediateVoidFuture()
+
+    private fun canPostNotification(active: MediaSession): Boolean =
+        session === active && !explicitlyStopping
 
     private fun createSession(): MediaSession {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -100,6 +144,8 @@ class PlaybackService : MediaSessionService() {
             DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
         ).setLoadErrorHandlingPolicy(PlaybackLoadPolicy())
         val player = ExoPlayer.Builder(this, mediaSources)
+            // Media3 creates and posts notifications inline when both handlers use the main looper.
+            .setLooper(Looper.getMainLooper())
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true,
@@ -135,6 +181,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+                if (explicitlyStopping && playWhenReady) return Futures.immediateVoidFuture()
                 if (playWhenReady && player.mediaItemCount > 0) {
                     if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
                     if (stopped) {
@@ -147,6 +194,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+                if (explicitlyStopping) return Futures.immediateVoidFuture()
                 when (seekCommand) {
                     Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> previousTrack()
                     Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> nextTrack()
@@ -209,7 +257,12 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        if (!isOwnController(controllerInfo) && !controllerInfo.isTrusted) return null
+        if (explicitlyStopping) return null
+        if (!isOwnController(controllerInfo)) {
+            if (!controllerInfo.isTrusted) return null
+            val app = application as IgloMusicApplication
+            if (session == null && app.playbackRouter.mode.value == PlaybackMode.REMOTE) return null
+        }
         return session ?: createSession()
     }
 
@@ -219,8 +272,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        explicitlyStopping = true
         releasePlayback()
         super.onDestroy()
+        cancelPlaybackNotification()
     }
 
     private fun hasPlaybackIntent(): Boolean =
@@ -292,14 +347,22 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun stopPlaybackService() {
-        val active = session
-        pauseAllPlayersAndStopSelf()
-        if (active != null && active in sessions) removeSession(active)
+        explicitlyStopping = true
         releasePlayback()
+        pauseAllPlayersAndStopSelf()
+        cancelPlaybackNotification()
+        explicitlyStopping = false
+    }
+
+    private fun cancelPlaybackNotification() {
+        NotificationManagerCompat.from(this).cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
     }
 
     private fun releasePlayback() {
         val active = session ?: return
+        if (active in sessions) removeSession(active)
+        // The removed session takes Media3's synchronous removal path.
+        super.onUpdateNotificationAsync(active, false)
         saveQueue(forcePosition = true)
         checkpoint = null
         store.onTracksRemapped = null
@@ -414,8 +477,14 @@ class PlaybackService : MediaSessionService() {
                     val selected = slots.indexOf(firstSlot + start)
                     skippedSlots.clear()
                     failedSlots.clear()
-                    player.setMediaItems(items, selected, 0)
-                    startPlayback()
+                    val paused = args.getBoolean(EXTRA_PAUSED)
+                    if (paused) player.pause()
+                    player.setMediaItems(items, selected, args.getLong(EXTRA_POSITION).coerceAtLeast(0))
+                    if (args.containsKey(EXTRA_REPEAT)) player.repeatMode = args.getInt(EXTRA_REPEAT)
+                    if (paused) {
+                        stopped = false
+                        player.prepare()
+                    } else startPlayback()
                 } else {
                     val next = args.getBoolean(EXTRA_NEXT)
                     val at = queueInsertIndex(count, player.currentMediaItemIndex, next)
@@ -437,6 +506,12 @@ class PlaybackService : MediaSessionService() {
                 playAt(index)
             }
             QueueEdit.SHUFFLE -> shuffle(args.getBoolean(EXTRA_SHUFFLE))
+            QueueEdit.PAUSE -> player.pause()
+            QueueEdit.RESUME -> if (count > 0) startPlayback() else Unit
+            QueueEdit.STOP -> {
+                explicitlyStopping = true
+                stopAtCurrentTrack()
+            }
         }
     }
 
@@ -481,7 +556,7 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            if (!isOwnController(controller) || customCommand != queueCommand) {
+            if (explicitlyStopping || !isOwnController(controller) || customCommand != queueCommand) {
                 return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
             }
             editingQueue = true
@@ -499,7 +574,14 @@ class PlaybackService : MediaSessionService() {
             if (trackMoves?.readyToReplace() == true) remapQueueTracks(emptyMap())
             publishQueueDetails()
             updateIdleTimeout()
-            saveQueue(forcePosition = edit == QueueEdit.PLAY || edit == QueueEdit.JUMP)
+            saveQueue(forcePosition = edit in setOf(QueueEdit.PLAY, QueueEdit.JUMP, QueueEdit.PAUSE, QueueEdit.STOP))
+            if (edit == QueueEdit.STOP) {
+                val completion = args.getBinder(EXTRA_STOP_COMPLETION) as? QueueStop
+                Handler(Looper.getMainLooper()).post {
+                    stopPlaybackService()
+                    completion?.completed?.complete(Unit)
+                }
+            }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
     }

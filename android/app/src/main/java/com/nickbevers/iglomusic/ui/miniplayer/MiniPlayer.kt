@@ -30,6 +30,7 @@ import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.output.outputbutton.OutputButton
 import com.nickbevers.iglomusic.ui.playback.PlaybackUiState
 import com.nickbevers.iglomusic.ui.playback.playbackSwipe
 import com.nickbevers.iglomusic.ui.playbackbutton.PlaybackButton
@@ -43,6 +44,8 @@ internal fun MiniPlayer(
     covers: CoverLoader,
     client: LibraryClient?,
     offline: OfflineRepository,
+    remote: Boolean,
+    onOutput: () -> Unit,
     onOpen: () -> Unit,
 ) {
     val track = state.track
@@ -75,7 +78,7 @@ internal fun MiniPlayer(
                     AlbumCover(covers, client, track?.albumId?.takeIf(String::isNotBlank), null, Modifier.size(44.dp), offline)
                     Column {
                         Text(
-                            track?.title ?: stringResource(R.string.local_no_selected_track),
+                            track?.title ?: stringResource(if (remote) R.string.remote_empty else R.string.local_no_selected_track),
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -104,6 +107,7 @@ internal fun MiniPlayer(
                     controller::next,
                     enabled = state.canNext,
                 )
+                OutputButton(remote, onOutput)
             }
         }
     }

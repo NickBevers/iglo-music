@@ -213,7 +213,7 @@ private class FakePlaybackController : PlaybackController {
         tracks.map { it.id }.filter { it in ids }.toSet()
     }
 
-    override fun play(tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean) {
+    override fun play(tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean, startPositionMs: Long?) {
         starts += Start(tracks, startIndex, shuffle)
     }
 
@@ -228,6 +228,7 @@ private class FakePlaybackController : PlaybackController {
         clears++
         state.value = PlaybackState()
     }
+    override fun stop() = Unit
     override fun jumpTo(index: Int) = Unit
     override fun playPause() = Unit
     override fun next() = Unit

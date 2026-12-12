@@ -29,10 +29,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity
-            android:name=".remote.RemoteActivity"
-            android:configChanges="uiMode"
-            android:exported="false" />
         <!-- The playback service checks whether a media controller is trusted. -->
         <service
             android:name=".playback.PlaybackService"

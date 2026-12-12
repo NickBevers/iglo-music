@@ -12,14 +12,4 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
-    <style name="AppThemeLight" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">#1F6B4E</item>
-        <item name="android:colorBackground">#F6F8F7</item>
-        <item name="android:textColorPrimary">#101716</item>
-        <item name="android:textColorSecondary">#43524D</item>
-    </style>
-    <style name="PlayerMenuAnimation">
-        <item name="android:windowEnterAnimation">@anim/player_menu_enter</item>
-        <item name="android:windowExitAnimation">@anim/player_menu_exit</item>
-    </style>
 </resources>

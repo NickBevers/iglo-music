@@ -69,7 +69,15 @@ interface PlaybackController {
     val queueErrors: Flow<String> get() = emptyFlow()
 
     /** Replaces the queue and starts at [startIndex], with [shuffle] applied to the new queue. */
-    fun play(tracks: List<PlaybackTrack>, startIndex: Int = 0, shuffle: Boolean = false)
+    fun play(
+        tracks: List<PlaybackTrack>,
+        startIndex: Int = 0,
+        shuffle: Boolean = false,
+        startPositionMs: Long? = null,
+    )
+
+    /** Stops playback and keeps the queue. */
+    fun stop()
 
     /** Adds at the end or directly after the current track. Calls [onAdded] after success. */
     fun addToQueue(tracks: List<PlaybackTrack>, next: Boolean, onAdded: () -> Unit = {})

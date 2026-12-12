@@ -277,6 +277,15 @@ internal class LocalPlaybackController(
                 }
             }
         }
+        val movedTo = extras.getString(EXTRA_MOVED_TO)
+        val movedFrom = extras.getString(EXTRA_MOVED_FROM)
+        val movedSlot = extras.getInt(EXTRA_MOVED_SLOT, -1)
+        val displayQueue = if (movedTo == null) queue else queue.mapIndexed { index, track ->
+            if (queueSlots[index] == movedSlot && track.id == movedFrom) track.copy(id = movedTo) else track
+        }
+        val displaySkipped = if (movedTo == null) skipped else skipped.map { track ->
+            if (track.slot == movedSlot && track.id == movedFrom) track.copy(id = movedTo) else track
+        }
         val status = when {
             queue.isEmpty() || extras.getBoolean(EXTRA_STOPPED) ||
                 controller.playbackState == Player.STATE_ENDED -> PlaybackStatus.STOPPED
@@ -287,12 +296,12 @@ internal class LocalPlaybackController(
         mutableState.value = PlaybackState(
             status = status,
             positionMs = if (status == PlaybackStatus.STOPPED) 0 else controller.currentPosition,
-            queue = queue,
+            queue = displayQueue,
             queueSlots = queueSlots,
             currentIndex = if (queue.isEmpty()) -1 else controller.currentMediaItemIndex,
             shuffle = extras.getBoolean(EXTRA_SHUFFLE),
             repeat = controller.playbackRepeat(),
-            skipped = skipped,
+            skipped = displaySkipped,
             error = if (status == PlaybackStatus.STOPPED && skipped.isNotEmpty()) {
                 context.getString(skippedMessage(skipped.size, queue.size))
             } else null,

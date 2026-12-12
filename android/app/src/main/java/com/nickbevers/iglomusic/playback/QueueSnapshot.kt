@@ -23,6 +23,14 @@ internal data class QueueSnapshot(
         setRepeat(repeat)
     }
 
+    fun remapTracks(ids: Map<String, String>): QueueSnapshot {
+        if (entries.none { it.track.id in ids }) return this
+        return copy(entries = entries.map { entry ->
+            val id = ids[entry.track.id]
+            if (id == null) entry else entry.copy(track = entry.track.copy(id = id))
+        })
+    }
+
     val contents get() = QueueContents(entries, original, shuffle)
     val position get() = QueuePosition(index, positionMs, repeat)
 

@@ -9,6 +9,10 @@ import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.offline.connectedClient
 import com.nickbevers.iglomusic.offline.db.OfflineDatabase
 import com.nickbevers.iglomusic.offline.download.DownloadEngine
+import com.nickbevers.iglomusic.offline.requireConnected
+import com.nickbevers.iglomusic.offline.sync.PinSync
+import com.nickbevers.iglomusic.offline.sync.PreferenceSyncStore
+import com.nickbevers.iglomusic.offline.sync.SyncScheduler
 import com.nickbevers.iglomusic.playback.LocalPlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.QueueStore
@@ -20,6 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class IgloMusicApplication : Application() {
     val downloadSettings by lazy { OfflineDownloadSettings(this) }
@@ -47,7 +53,28 @@ class IgloMusicApplication : Application() {
     private val connection by lazy { LibraryConnection(this) }
 
     val offlineRepository by lazy {
-        OfflineRepository(database, files, connection, downloadSettings.scheduler)
+        OfflineRepository(
+            database, files, { connection.connectedClient() }, downloadSettings.scheduler,
+            onTracksMoved = { ids -> withContext(Dispatchers.Main) { queueStore.remapTracks(ids) } },
+        )
+    }
+
+    internal val syncScheduler by lazy { SyncScheduler(this) }
+    internal val pinSync by lazy {
+        PinSync(
+            offlineRepository,
+            connect = {
+                val connected = connection.requireConnected()
+                connection.client(connected.address) to connected.status
+            },
+            store = PreferenceSyncStore(this),
+        )
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        syncScheduler.schedulePeriodic()
+        playbackScope.launch { offlineRepository.watchQueueMoves() }
     }
 
     internal val downloadEngine by lazy {

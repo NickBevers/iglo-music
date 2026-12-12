@@ -27,6 +27,7 @@ import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.ui.downloads.downloadrow.DownloadRow
 import com.nickbevers.iglomusic.ui.downloads.downloadsummary.DownloadSummary
+import com.nickbevers.iglomusic.ui.downloads.downloadsyncstatus.DownloadSyncStatus
 import com.nickbevers.iglomusic.ui.downloads.savedsongrow.SavedSongRow
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -73,6 +74,7 @@ internal fun DownloadsScreen(
         } else {
             val pinnedAlbumIds = saved.filter { it.kind == PinKind.ALBUM }.map { it.key }.toSet()
             val doneSongs = songs.count { it.state == DownloadState.DONE }
+            item("sync") { DownloadSyncStatus(downloads) }
             item("space") { DownloadSummary(downloads, doneSongs, songs.size) }
             items(saved.filter { it.kind != PinKind.SONG }, key = { "${it.kind}:${it.key}" }) { pin ->
                 DownloadRow(pin, downloads) { onOpen(pin) }

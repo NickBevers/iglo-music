@@ -2,8 +2,9 @@ package com.nickbevers.iglomusic.offline
 
 import com.nickbevers.iglomusic.library.FakeLibrary
 import com.nickbevers.iglomusic.library.LibraryClient
+import com.nickbevers.iglomusic.library.LibraryError
+import com.nickbevers.iglomusic.library.STATUS_JSON
 import com.nickbevers.iglomusic.offline.db.DownloadState
-import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.download.DownloadScheduler
 import com.nickbevers.iglomusic.secure.FakeTokenStore
@@ -139,7 +140,7 @@ class OfflineRepositoryTest {
     }
 
     @Test
-    fun songMissingFromLibraryLosesItsFileOnRefresh() = exercise { repo, files ->
+    fun songMissingFromLibraryKeepsItsFileOnRefresh() = exercise { repo, files ->
         responses["/api/tracks?ids=a"] = JSONArray(listOf(track("a"))).toString()
         val pin = repo.pin(PinKind.SONG, "a", "a", "Artist")
         val song = files.song("a", "flac").writeBytes(4)
@@ -148,34 +149,36 @@ class OfflineRepositoryTest {
         assertEquals(SongRemoval.NeedsConfirmation, repo.removeSong("a", allowFileRemoval = false))
         assertTrue(song.exists())
         responses["/api/tracks?ids=a"] = "[]"
+        responses["/api/search?q=a%20Artist"] = """{"artists":[],"albums":[],"tracks":[]}"""
         repo.resolve(pin)
 
-        assertFalse(song.exists())
-        assertTrue(trackIds(PinKind.SONG, "a").isEmpty())
-        assertTrue(repo.downloadedTrackIds.first().isEmpty())
+        assertTrue(song.exists())
+        assertEquals(listOf("a"), trackIds(PinKind.SONG, "a"))
+        assertEquals(setOf("a"), repo.downloadedTrackIds.first())
         assertEquals(setOf("a"), repo.songPinIds.first())
-        assertEquals(PinState.Unavailable, repo.state(PinKind.SONG, "a").first())
-        assertNull(repo.savedSongs.first().single().state)
+        assertEquals(PinState.Done, repo.state(PinKind.SONG, "a").first())
+        assertEquals(11L, repo.savedSongs.first().single().missingSince)
+        assertEquals(DownloadState.DONE, repo.savedSongs.first().single().state)
     }
 
     @Test
-    fun refreshesSongPinsInBatchesAndKeepsMissingPins() = exercise { repo, _ ->
-        val ids = (1..101).map { "song$it" }
-        storage.transaction {
-            ids.forEach { id ->
-                storage.pins().upsert(PinEntity(PinKind.SONG, id, id, null, 0, null))
-            }
-        }
-        val firstBatch = ids.take(100)
-        responses["/api/tracks?ids=${firstBatch.joinToString(",")}"] =
-            JSONArray(firstBatch.map(::track)).toString()
-        responses["/api/tracks?ids=${ids.last()}"] = "[]"
+    fun aMissingSongCannotBePinnedButAnExistingMissingPinKeepsItsNewTitle() = exercise { repo, _ ->
+        responses["/api/tracks?ids=a"] = "[]"
+        val error = runCatching { repo.pin(PinKind.SONG, "a", "Original title") }.exceptionOrNull()
+        assertTrue(error is LibraryError.Server)
+        assertTrue(repo.pinSnapshot().isEmpty())
 
-        repo.refreshSongs(ids)
+        responses["/api/tracks?ids=a"] = JSONArray(listOf(track("a"))).toString()
+        repo.pin(PinKind.SONG, "a", "Original title")
+        responses["/api/tracks?ids=a"] = "[]"
+        responses["/api/search?q=a%20Artist"] = """{"artists":[],"albums":[],"tracks":[]}"""
+        repo.resolve(repo.pinSnapshot().single())
+        val missing = repo.pinSnapshot().single()
 
-        assertEquals(firstBatch.toSet(), storage.downloadRows.keys)
-        assertEquals(ids.toSet(), repo.songPinIds.first())
-        assertEquals(PinState.Unavailable, repo.state(PinKind.SONG, ids.last()).first())
+        val updated = repo.pin(PinKind.SONG, "a", "New title")
+
+        assertEquals(missing.copy(title = "New title"), updated)
+        assertEquals(updated, repo.pinSnapshot().single())
     }
 
     @Test
@@ -280,7 +283,7 @@ class OfflineRepositoryTest {
 
     @Test
     fun emptyPlaylistIsDoneAndCannotBeResurrectedByRefresh() = exercise { repo, _ ->
-        servePlaylist(missing = 2)
+        servePlaylist()
         val pin = repo.pin(PinKind.PLAYLIST, "Road trip", "Road trip")
         assertEquals(PinState.Done, repo.state(pin.kind, pin.key).first())
 
@@ -329,7 +332,11 @@ class OfflineRepositoryTest {
     private fun exercise(block: suspend (OfflineRepository, FileStore) -> Unit) {
         FakeLibrary { request ->
             val uri = request.requestURI
-            val json = if (uri.rawQuery == null) responses[uri.path] else responses["${uri.path}?${uri.rawQuery}"]
+            val json = when {
+                uri.path == "/api/status" -> STATUS_JSON
+                uri.rawQuery == null -> responses[uri.path]
+                else -> responses["${uri.path}?${uri.rawQuery}"]
+            }
             if (json == null) request.reply(404, """{"error":"Missing fixture"}""") else request.reply(200, json)
         }.use { library ->
             val files = OfflineFileStore(folder.root)

@@ -45,6 +45,7 @@ internal fun TrackRow(
     first: Boolean = true,
     last: Boolean = true,
     playback: TrackPlayback,
+    statusDescription: String? = null,
     status: (@Composable () -> Unit)? = null,
     menu: @Composable () -> Unit,
 ) {
@@ -69,7 +70,8 @@ internal fun TrackRow(
                         contentDescription = listOfNotNull(title, artist, album, unavailable)
                             .filter(String::isNotBlank).joinToString(". ")
                     }
-                    if (playback.nowPlaying) stateDescription = nowPlaying
+                    val state = listOfNotNull(nowPlaying.takeIf { playback.nowPlaying }, statusDescription)
+                    if (state.isNotEmpty()) stateDescription = state.joinToString(". ")
                 }.alpha(if (unavailable == null) 1f else 0.72f)
                     .heightIn(min = 60.dp).padding(horizontal = IgloSpacing.md, vertical = IgloSpacing.xs),
                 horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
@@ -107,7 +109,7 @@ internal fun TrackRow(
                         if (downloaded) {
                             Icon(
                                 painterResource(R.drawable.ic_download_done),
-                                stringResource(R.string.download_done),
+                                if (statusDescription == null) stringResource(R.string.download_done) else null,
                                 Modifier.size(16.dp),
                                 tint = scheme.primary,
                             )

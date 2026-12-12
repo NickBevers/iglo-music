@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.offline
 
+import android.util.Log
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.LibraryConnection
 import com.nickbevers.iglomusic.library.LibraryError
@@ -14,15 +15,24 @@ import com.nickbevers.iglomusic.offline.db.PinTrackEntity
 import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.download.DownloadScheduler
 import com.nickbevers.iglomusic.offline.download.NoOpDownloadScheduler
+import com.nickbevers.iglomusic.offline.sync.SyncPaused
+import com.nickbevers.iglomusic.offline.sync.SyncResult
+import com.nickbevers.iglomusic.offline.sync.requireSyncAvailable
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -39,6 +49,10 @@ class OfflineRepository internal constructor(
     private val files: FileStore,
     private val libraryClient: suspend () -> LibraryClient,
     private val scheduler: DownloadScheduler,
+    private val onTracksMoved: suspend (Map<String, String>) -> Unit = {},
+    private val warnQueueRemap: () -> Unit = {
+        Log.w("OfflineRepository", "Could not update the playback queue after a song moved.")
+    },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     constructor(
@@ -49,7 +63,15 @@ class OfflineRepository internal constructor(
     ) : this(storage, files, { connection.connectedClient() }, scheduler)
 
     private val pinChanges = Mutex()
+    private var lastPinWrite = Long.MIN_VALUE
     private val storageLock = Mutex()
+    private val downloadClaims = Mutex()
+    private val songFileMoves = SongFileMoves(files)
+    private val pendingQueueMoves = PendingQueueMoves(
+        files.song("moves", "txt").parentFile!!.resolveSibling("queue-track-moves.txt"),
+    )
+    private val moveSignals = Channel<Unit>(Channel.CONFLATED)
+    private val deliveringMoves = Mutex()
     private val pinDao = storage.pins()
     private val trackDao = storage.tracks()
     private val downloadDao = storage.downloads()
@@ -113,38 +135,94 @@ class OfflineRepository internal constructor(
         }.distinctUntilChanged()
 
     suspend fun pin(kind: PinKind, key: String, title: String, subtitle: String? = null): PinEntity {
-        val tracks = resolveTracks(kind, key)
+        val wasPinned = pinChanges.withLock { pinDao.find(kind, key) != null }
+        val client = libraryClient()
+        client.checkPinStatus(wasPinned)
+        val tracks = resolveTracks(client, kind, key)
+        client.checkPinStatus(wasPinned)
+        if (tracks == null) throw LibraryError.Server(404)
         return pinChanges.withLock {
             val existing = pinDao.find(kind, key)
-            val pin = PinEntity(kind, key, title, subtitle, existing?.createdAt ?: now(), null)
-            saveResolution(pin, tracks)
+            val pin = existing?.copy(title = title, subtitle = subtitle)
+                ?: PinEntity(kind, key, title, subtitle, now(), null)
+            if (kind != PinKind.SONG || tracks.isNotEmpty()) saveResolution(pin, tracks)
+            else if (existing != null) markMissing(pin)
+            else throw LibraryError.Server(404)
         }
     }
 
     suspend fun resolve(pin: PinEntity) {
-        if (pin.kind == PinKind.SONG) {
-            refreshSongs(listOf(pin.key))
-            return
-        }
-        val saved = pinDao.find(pin.kind, pin.key) ?: return
-        val tracks = resolveTracks(pin.kind, pin.key)
-        pinChanges.withLock {
-            if (pinDao.find(pin.kind, pin.key) == saved) saveResolution(saved, tracks)
+        val saved = pinChanges.withLock { pinDao.find(pin.kind, pin.key) } ?: return
+        val client = libraryClient()
+        client.status().requireSyncAvailable()
+        if (saved.kind == PinKind.SONG) {
+            resolveSong(saved, client.tracks(listOf(saved.key)).firstOrNull { it.id == saved.key }, client)
+        } else resolve(saved, client)
+    }
+
+    internal suspend fun pinSnapshot(): List<PinEntity> = pinChanges.withLock { pins.first() }
+
+    internal suspend fun resolve(pin: PinEntity, client: LibraryClient): Boolean =
+        applyResolution(pin, resolveTracks(client, pin.kind, pin.key), client)
+
+    internal suspend fun resolveSong(pin: PinEntity, track: Track?, client: LibraryClient): Boolean =
+        if (track != null) applyResolution(pin, listOf(track.offlineTrack()), client)
+        else resolveMissingSong(pin, client)
+
+    internal suspend fun missingMoveTagIds(): List<String> = trackDao.idsMissingMoveTags()
+
+    internal suspend fun saveMoveTags(tracks: List<Track>) = withStorageLock {
+        storage.transaction {
+            for (track in tracks) trackDao.fillMoveTags(track.id, track.albumArtist, track.disc)
         }
     }
 
-    internal suspend fun refreshSongs(ids: Collection<String>) {
-        val saved = ids.distinct().mapNotNull { pinDao.find(PinKind.SONG, it) }
-        if (saved.isEmpty()) return
-        val tracks = libraryClient().tracks(saved.map { it.key }).associateBy { it.id }
-        pinChanges.withLock {
-            for (pin in saved) {
-                // A pin may change while we fetch its tracks.
-                if (pinDao.find(pin.kind, pin.key) == pin) {
-                    saveResolution(pin, listOfNotNull(tracks[pin.key]?.offlineTrack()))
-                }
-            }
+    private suspend fun resolveMissingSong(pin: PinEntity, client: LibraryClient): Boolean {
+        val old = pinChanges.withLock {
+            if (pinDao.find(pin.kind, pin.key) != pin) return false
+            trackDao.find(pin.key)
         }
+        val candidates = if (old != null && old.title.isNotBlank() && old.hasMoveTags()) {
+            val query = listOf(old.title, old.artist).filter(String::isNotBlank).joinToString(" ")
+            if (query.isBlank()) emptyList() else client.search(query).tracks
+                .filter { it.id != pin.key }.distinctBy { it.id }.map(Track::offlineTrack)
+        } else emptyList()
+
+        client.status().requireSyncAvailable()
+        return pinChanges.withLock {
+            if (pinDao.find(pin.kind, pin.key) != pin) return@withLock false
+            val current = trackDao.find(pin.key)
+            val matching = if (current == null) emptyList() else candidates.filter {
+                current.sameSong(it) && pinDao.find(PinKind.SONG, it.id) == null
+            }
+            val replacement = matching.singleOrNull()
+            if (replacement == null) markMissing(pin)
+            else saveResolution(pin, listOf(replacement), key = replacement.id)
+            true
+        }
+    }
+
+    private suspend fun applyResolution(pin: PinEntity, tracks: List<TrackEntity>?, client: LibraryClient): Boolean {
+        client.status().requireSyncAvailable()
+        return pinChanges.withLock {
+            // A pin may change while we fetch its tracks.
+            if (pinDao.find(pin.kind, pin.key) != pin) return@withLock false
+            if (tracks == null) markMissing(pin) else saveResolution(pin, tracks)
+            true
+        }
+    }
+
+    private suspend fun markMissing(pin: PinEntity): PinEntity {
+        val missing = pin.copy(missingSince = pin.missingSince ?: pinWriteTime(pin))
+        if (pinDao.find(pin.kind, pin.key) != missing) storage.transaction { pinDao.upsert(missing) }
+        return missing
+    }
+
+    // Give each write a new timestamp even when two edits happen in the same millisecond.
+    private fun pinWriteTime(pin: PinEntity): Long {
+        lastPinWrite = maxOf(now(), lastPinWrite + 1, (pin.lastResolvedAt ?: Long.MIN_VALUE) + 1,
+            (pin.missingSince ?: Long.MIN_VALUE) + 1)
+        return lastPinWrite
     }
 
     suspend fun unpin(kind: PinKind, key: String) {
@@ -170,7 +248,7 @@ class OfflineRepository internal constructor(
     private suspend fun deletePin(kind: PinKind, key: String): Boolean = withContext(NonCancellable) {
         val (removed, hasPins) = storage.transaction {
             if (pinDao.delete(kind, key) == 0) return@transaction null
-            removeUnused() to pinDao.hasPins()
+            removeUnused().files to pinDao.hasPins()
         } ?: return@withContext false
         try {
             deleteFiles(removed)
@@ -180,8 +258,61 @@ class OfflineRepository internal constructor(
         true
     }
 
-    internal suspend fun <T> withStorageLock(block: suspend () -> T): T =
-        withContext(Dispatchers.IO) { storageLock.withLock { block() } }
+    // A pass can queue a new ID before a later pin releases the downloaded file.
+    internal suspend fun <T> withDownloadClaimsLock(block: suspend () -> T): T =
+        downloadClaims.withLock { block() }
+
+    internal suspend fun <T> withStorageLock(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+        var notify = false
+        suspend fun recover() = withContext(NonCancellable) {
+            songFileMoves.recover({ trackDao.find(it) != null }) { moves ->
+                try {
+                    pendingQueueMoves.add(moves)
+                    notify = true
+                } catch (_: Exception) {
+                    warnQueueRemap()
+                }
+            }
+        }
+        try {
+            storageLock.withLock {
+                recover()
+                try {
+                    block()
+                } catch (error: Throwable) {
+                    try {
+                        recover()
+                    } catch (recoveryError: Exception) {
+                        error.addSuppressed(recoveryError)
+                    }
+                    throw error
+                }.also {
+                    // After a commit, recovery can retry from the journal without undoing the saved rows.
+                    recover()
+                }
+            }
+        } finally {
+            if (notify) moveSignals.trySend(Unit)
+        }
+    }
+
+    internal suspend fun watchQueueMoves() {
+        moveSignals.receiveAsFlow().onStart { emit(Unit) }.collect { deliverPendingQueueMoves() }
+    }
+
+    internal suspend fun deliverPendingQueueMoves() = deliveringMoves.withLock {
+        try {
+            val moves = withStorageLock { pendingQueueMoves.snapshot() }
+            if (moves.isNotEmpty()) {
+                onTracksMoved(moves)
+                withContext(Dispatchers.IO) { pendingQueueMoves.acknowledge(moves) }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            warnQueueRemap()
+        }
+    }
 
     // The engine calls this with storageLock held.
     internal suspend fun removeOrphanFiles() {
@@ -211,51 +342,60 @@ class OfflineRepository internal constructor(
         if (removed) orphanFilesRemoved.tryEmit(Unit)
     }
 
-    private suspend fun saveResolution(pin: PinEntity, tracks: List<TrackEntity>): PinEntity {
-        val timestamp = now()
-        val resolved = pin.copy(lastResolvedAt = timestamp)
+    private suspend fun saveResolution(pin: PinEntity, tracks: List<TrackEntity>, key: String = pin.key): PinEntity {
+        val timestamp = pinWriteTime(pin)
+        val resolved = pin.copy(key = key, lastResolvedAt = timestamp, missingSince = null)
         withStorageLock {
             withContext(NonCancellable) {
-                val removed = storage.transaction {
-                    pinDao.upsert(resolved)
-                    val changedFormats = buildSet {
-                        for (track in tracks) {
-                            val previous = trackDao.find(track.id)
-                            if (previous != null && previous.extension != track.extension) add(track.id)
-                        }
-                    }
-                    trackDao.upsert(tracks)
-                    pinDao.clearTracks(pin.kind, pin.key)
-                    pinDao.insertTracks(tracks.mapIndexed { position, track ->
-                        PinTrackEntity(pin.kind, pin.key, track.id, position)
-                    })
-                    tracks.forEach { queueSong(it, timestamp, it.id in changedFormats) }
-                    val albumIds = tracks.map { it.albumId }.filter { it.isNotEmpty() }.distinct()
-                    coverDao.insertMissing(albumIds.flatMap { albumId ->
-                        coverSizes.map { CoverEntity(albumId, it, DownloadState.QUEUED) }
-                    })
-                    albumIds.forEach { coverDao.retryFailed(it) }
-                    removeUnused()
-                }
+                val (removed, needsWorker) = storage.transaction { writeResolution(pin, resolved, tracks, timestamp) }
                 try {
                     deleteFiles(removed)
                 } finally {
-                    scheduler.enqueue()
+                    if (needsWorker) scheduler.enqueue()
                 }
             }
         }
         return resolved
     }
 
-    private suspend fun resolveTracks(kind: PinKind, key: String): List<TrackEntity> {
-        val client = libraryClient()
+    private suspend fun writeResolution(
+        pin: PinEntity,
+        resolved: PinEntity,
+        tracks: List<TrackEntity>,
+        timestamp: Long,
+    ): Pair<List<File>, Boolean> {
+        val changedFormats = tracks.mapNotNullTo(mutableSetOf()) { track ->
+            val stored = trackDao.find(track.id)
+            track.id.takeIf { stored != null && stored.extension != track.extension }
+        }
+        if (pin.key != resolved.key) pinDao.delete(pin.kind, pin.key)
+        pinDao.upsert(resolved)
+        trackDao.upsert(tracks)
+        pinDao.clearTracks(resolved.kind, resolved.key)
+        pinDao.insertTracks(tracks.mapIndexed { position, track ->
+            PinTrackEntity(resolved.kind, resolved.key, track.id, position)
+        })
+        tracks.forEach { queueSong(it, timestamp, it.id in changedFormats) }
+        val albumIds = tracks.map { it.albumId }.filter { it.isNotEmpty() }.distinct()
+        coverDao.insertMissing(albumIds.flatMap { albumId ->
+            coverSizes.map { CoverEntity(albumId, it, DownloadState.QUEUED) }
+        })
+        albumIds.forEach { coverDao.retryFailed(it) }
+        val removed = removeUnused()
+        val needsWorker = !removed.movedSongs || downloadDao.nextQueued() != null || coverDao.nextQueued() != null
+        return removed.files to needsWorker
+    }
+
+    private suspend fun resolveTracks(client: LibraryClient, kind: PinKind, key: String): List<TrackEntity>? {
         val tracks = when (kind) {
-            PinKind.ALBUM -> client.album(key).trackList
-            PinKind.ARTIST -> client.artist(key).albumList.flatMap { client.album(it.id).trackList }
-            PinKind.PLAYLIST -> client.playlist(key).tracks
+            PinKind.ALBUM -> sourceOrMissing { client.album(key) }?.trackList
+            PinKind.ARTIST -> sourceOrMissing { client.artist(key) }?.albumList
+                ?.flatMap { album -> sourceOrMissing { client.album(album.id) }?.trackList.orEmpty() }
+            PinKind.PLAYLIST -> sourceOrMissing { client.playlist(key) }
+                ?.takeUnless { it.tracks.isEmpty() && it.missing > 0 }?.tracks
             PinKind.SONG -> client.tracks(listOf(key)).filter { it.id == key }
         }
-        return tracks.distinctBy { it.id }.map(Track::offlineTrack)
+        return tracks?.distinctBy { it.id }?.map(Track::offlineTrack)
     }
 
     private suspend fun queueSong(track: TrackEntity, timestamp: Long, changedFormat: Boolean) {
@@ -272,8 +412,12 @@ class OfflineRepository internal constructor(
         )
     }
 
-    private suspend fun removeUnused(): List<File> {
-        val songs = trackDao.unused().flatMap { track ->
+    private data class UnusedFiles(val files: List<File>, val movedSongs: Boolean)
+
+    private suspend fun removeUnused(): UnusedFiles {
+        val unused = trackDao.unused()
+        val reused = reuseUnusedSongs(unused)
+        val songs = unused.flatMap { track ->
             listOf(files.song(track.id, track.extension), files.partialSong(track.id, track.extension))
         }
         trackDao.deleteUnused()
@@ -282,7 +426,31 @@ class OfflineRepository internal constructor(
             listOf(cover, cover.coverPartial())
         }
         coverDao.deleteUnused()
-        return songs + covers
+        val replacedPartials = reused.map { files.partialSong(it.id, it.extension) }
+        return UnusedFiles(songs + covers + replacedPartials, reused.isNotEmpty())
+    }
+
+    private suspend fun reuseUnusedSongs(unused: List<TrackEntity>): List<TrackEntity> {
+        val sources = unused.filter { track ->
+            track.hasMoveTags() && downloadDao.find(track.id)?.state == DownloadState.DONE &&
+                files.song(track.id, track.extension).isRegularFile()
+        }
+        if (sources.isEmpty()) return emptyList()
+
+        val candidates = trackDao.awaitingDownload().filter { track ->
+            Files.notExists(files.song(track.id, track.extension).toPath(), NOFOLLOW_LINKS)
+        }
+        val matches = matchSongMoves(sources, candidates)
+        val timestamp = now()
+        val transfers = matches.map { (old, new) ->
+            val size = Files.size(files.song(old.id, old.extension).toPath())
+            SongFileMove(old.id, new.id, old.extension) to DownloadEntity(
+                new.id, DownloadState.DONE, bytes = size, total = size, updatedAt = timestamp,
+            )
+        }
+        songFileMoves.move(transfers.map { it.first })
+        transfers.forEach { (_, download) -> downloadDao.upsert(download) }
+        return matches.map { (_, track) -> track }
     }
 
     private fun deleteFiles(removed: List<File>) {
@@ -293,12 +461,18 @@ class OfflineRepository internal constructor(
 private fun Track.offlineTrack(): TrackEntity {
     requireSafeFileId(id)
     if (albumId.isNotEmpty()) requireSafeFileId(albumId)
-    return TrackEntity(id, title, artist, album, albumId, number, duration, songExtension(path), size = null)
+    return TrackEntity(
+        id, title, artist, album, albumId, number, duration, songExtension(path), size = null,
+        albumArtist = albumArtist, disc = disc,
+    )
 }
 
 internal suspend fun LibraryConnection.connectedClient(homeFirst: Boolean = false): LibraryClient =
+    client(requireConnected(homeFirst).address)
+
+internal suspend fun LibraryConnection.requireConnected(homeFirst: Boolean = false): LibraryConnection.Result.Connected =
     when (val result = resolve(homeFirst)) {
-        is LibraryConnection.Result.Connected -> client(result.address)
+        is LibraryConnection.Result.Connected -> result
         is LibraryConnection.Result.NeedsTrust -> throw LibraryError.TrustRequired()
         is LibraryConnection.Result.Failed -> {
             val errors = listOfNotNull(result.home, result.away)
@@ -307,3 +481,19 @@ internal suspend fun LibraryConnection.connectedClient(homeFirst: Boolean = fals
                 ?: LibraryError.Unreachable()
         }
     }
+
+private suspend fun LibraryClient.checkPinStatus(wasPinned: Boolean) {
+    try {
+        status().requireSyncAvailable()
+    } catch (error: SyncPaused) {
+        if (!wasPinned && error.result == SyncResult.LIBRARY_EMPTY) throw LibraryError.Server(404)
+        throw error
+    }
+}
+
+private suspend fun <T> sourceOrMissing(fetch: suspend () -> T): T? = try {
+    fetch()
+} catch (error: LibraryError.Server) {
+    if (error.code != 404) throw error
+    null
+}

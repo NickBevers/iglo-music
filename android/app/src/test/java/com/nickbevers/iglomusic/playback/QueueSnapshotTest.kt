@@ -1,5 +1,9 @@
 package com.nickbevers.iglomusic.playback
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -43,6 +47,30 @@ class QueueSnapshotTest {
         disk.write(QueueSnapshot.empty)
         assertEquals(QueueSnapshot.empty, disk.read())
         assertEquals(setOf("queue.json", "queue-position.json"), folder.root.list()?.toSet())
+    }
+
+    @Test
+    fun movedIdsAreWrittenToTheSavedQueueWithoutChangingItsOrderOrPosition() = runBlocking {
+        val file = folder.root.resolve("queue.json")
+        QueueFile(file).write(saved)
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            val store = QueueStore(file, scope)
+            var published = emptyMap<String, String>()
+            store.onTracksRemapped = { published = it }
+            val mapping = mapOf("a" to "new")
+
+            store.remapTracks(mapping)
+
+            val expected = saved.copy(entries = saved.entries.map {
+                it.copy(track = it.track.copy(id = "new"))
+            })
+            assertEquals(expected, QueueFile(file).read())
+            assertEquals(expected, store.load())
+            assertEquals(mapping, published)
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

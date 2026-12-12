@@ -9,8 +9,25 @@ interface TrackDao {
     @Query("SELECT * FROM track WHERE id = :id")
     suspend fun find(id: String): TrackEntity?
 
+    @Query("SELECT id FROM track WHERE albumArtist IS NULL OR disc IS NULL ORDER BY id")
+    suspend fun idsMissingMoveTags(): List<String>
+
+    @Query("""
+        UPDATE track SET albumArtist = :albumArtist, disc = :disc
+        WHERE id = :id AND (albumArtist IS NULL OR disc IS NULL)
+    """)
+    suspend fun fillMoveTags(id: String, albumArtist: String, disc: Int)
+
     @Upsert
     suspend fun upsert(tracks: List<TrackEntity>)
+
+    @Query("""
+        SELECT track.* FROM track JOIN download ON download.trackId = track.id
+        WHERE download.state IN ('QUEUED', 'RUNNING', 'FAILED')
+            AND track.albumArtist IS NOT NULL AND track.disc IS NOT NULL
+            AND EXISTS (SELECT 1 FROM pin_track WHERE trackId = track.id)
+    """)
+    suspend fun awaitingDownload(): List<TrackEntity>
 
     @Query("SELECT * FROM track WHERE NOT EXISTS (SELECT 1 FROM pin_track WHERE trackId = track.id)")
     suspend fun unused(): List<TrackEntity>

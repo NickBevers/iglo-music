@@ -2,6 +2,7 @@ package com.nickbevers.iglomusic.offline.download
 
 import com.nickbevers.iglomusic.library.FakeLibrary
 import com.nickbevers.iglomusic.library.LibraryClient
+import com.nickbevers.iglomusic.library.STATUS_JSON
 import com.nickbevers.iglomusic.offline.FakeOfflineStorage
 import com.nickbevers.iglomusic.offline.OfflineFileStore
 import com.nickbevers.iglomusic.offline.OfflineRepository
@@ -304,7 +305,9 @@ class DownloadEngineTest {
     ) {
         FakeLibrary { request ->
             val uri = request.requestURI
-            if (uri.path == "/api/albums/album") {
+            if (uri.path == "/api/status") {
+                request.reply(200, STATUS_JSON)
+            } else if (uri.path == "/api/albums/album") {
                 request.reply(200, album(tracks))
             } else {
                 requests += Request(

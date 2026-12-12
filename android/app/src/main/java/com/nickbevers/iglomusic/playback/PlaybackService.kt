@@ -43,6 +43,9 @@ internal const val EXTRA_INDEX = "iglo.index"
 internal const val EXTRA_TO = "iglo.to"
 internal const val EXTRA_NEXT = "iglo.next"
 internal const val EXTRA_QUEUE_LIMIT = "iglo.queueLimit"
+internal const val EXTRA_MOVED_SLOT = "iglo.movedSlot"
+internal const val EXTRA_MOVED_FROM = "iglo.movedFrom"
+internal const val EXTRA_MOVED_TO = "iglo.movedTo"
 
 // The controller and service share a process. Large track lists stay out of the command parcel.
 internal class QueueTracks(val tracks: List<PlaybackTrack>) : Binder()
@@ -79,12 +82,20 @@ class PlaybackService : MediaSessionService() {
     private var stopped = false
     private var editingQueue = false
     private var queueEditor: QueueEditor? = null
+    @Volatile private var trackMoves: QueueTrackMoves? = null
 
     private fun createSession(): MediaSession {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         playbackScope = scope
         val app = application as IgloMusicApplication
-        val resolver = TrackSourceResolver(app.offlineRepository::downloadedFile, app.streamingAccess::streamEndpoint)
+        val resolver = TrackSourceResolver(
+            downloadedFile = { id ->
+                app.offlineRepository.downloadedFile(id) ?: trackMoves?.replacementSource(id)?.let {
+                    app.offlineRepository.downloadedFile(it)
+                }
+            },
+            reachableEndpoint = app.streamingAccess::streamEndpoint,
+        )
         val mediaSources = DefaultMediaSourceFactory(
             DataSource.Factory { TrackDataSource(resolver) },
             DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
@@ -102,6 +113,7 @@ class PlaybackService : MediaSessionService() {
                     .build()
             }
         activePlayer = player
+        trackMoves = QueueTrackMoves(player)
         queueEditor = QueueEditor(
             player, order, skippedSlots, failedSlots,
             slotAt = { player.getMediaItemAt(it).queueSlot() },
@@ -165,6 +177,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 if (session !== active || editingQueue) return
+                if (trackMoves?.readyToReplace() == true) remapQueueTracks(emptyMap())
                 if (player.isPlaying) failedSlots.clear()
                 if (player.playbackState == Player.STATE_ENDED && player.playWhenReady) {
                     // Adding to a finished queue must leave it stopped.
@@ -234,6 +247,7 @@ class PlaybackService : MediaSessionService() {
         )
         entries = snapshot.entries
         checkpoint = QueueCheckpoint(snapshot)
+        store.onTracksRemapped = ::remapQueueTracks
         updateIdleTimeout()
     }
 
@@ -241,7 +255,9 @@ class PlaybackService : MediaSessionService() {
         val checkpoint = checkpoint ?: return
         val queue = entries ?: List(player.mediaItemCount) { index ->
             val item = player.getMediaItemAt(index)
-            QueueEntry(item.queueSlot(), item.playbackTrack())
+            val slot = item.queueSlot()
+            val track = item.playbackTrack()
+            QueueEntry(slot, track.copy(id = trackMoves?.savedId(slot, track.id) ?: track.id))
         }.also { entries = it }
         val snapshot = QueueSnapshot(
             queue, order.original, player.currentMediaItemIndex.takeIf { queue.isNotEmpty() } ?: -1,
@@ -249,6 +265,18 @@ class PlaybackService : MediaSessionService() {
             order.shuffled, player.playbackRepeat(),
         )
         checkpoint.update(snapshot, player.playWhenReady, forcePosition, SystemClock.elapsedRealtime())?.let(store::save)
+    }
+
+    private fun remapQueueTracks(ids: Map<String, String>) {
+        editingQueue = true
+        try {
+            trackMoves?.remap(ids)
+        } finally {
+            editingQueue = false
+        }
+        entries = null
+        publishQueueDetails()
+        saveQueue()
     }
 
     private fun updateIdleTimeout() {
@@ -275,6 +303,8 @@ class PlaybackService : MediaSessionService() {
         val active = session ?: return
         saveQueue(forcePosition = true)
         checkpoint = null
+        store.onTracksRemapped = null
+        trackMoves = null
         entries = null
         session = null
         idleTimeout = null
@@ -346,6 +376,16 @@ class PlaybackService : MediaSessionService() {
         putBoolean(EXTRA_SHUFFLE, order.shuffled)
         putBoolean(EXTRA_STOPPED, stopped)
         putIntArray(EXTRA_SKIPPED, skippedSlots.toIntArray())
+        player.currentMediaItem?.let { item ->
+            val slot = item.queueSlot()
+            val old = item.mediaId
+            val new = trackMoves?.savedId(slot, old)
+            if (new != null && new != old) {
+                putInt(EXTRA_MOVED_SLOT, slot)
+                putString(EXTRA_MOVED_FROM, old)
+                putString(EXTRA_MOVED_TO, new)
+            }
+        }
     }
 
     private fun publishQueueDetails() {
@@ -457,6 +497,7 @@ class PlaybackService : MediaSessionService() {
                 editingQueue = false
             }
             if (edit != QueueEdit.JUMP) entries = null
+            if (trackMoves?.readyToReplace() == true) remapQueueTracks(emptyMap())
             publishQueueDetails()
             updateIdleTimeout()
             saveQueue(forcePosition = edit == QueueEdit.PLAY || edit == QueueEdit.JUMP)

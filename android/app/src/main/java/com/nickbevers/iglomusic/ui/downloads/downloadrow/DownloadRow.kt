@@ -29,6 +29,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -57,7 +58,8 @@ internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, onOpen:
     val progress = remember(downloads, item.kind, item.key) { downloads.repository.state(item.kind, item.key) }
     val state by progress.collectAsStateWithLifecycle(null)
     val status = state?.takeUnless { it == PinState.None }?.status()
-    val announcement = status?.announcement()
+    val missing = item.missingSince?.let { stringResource(R.string.download_sync_missing) }
+    val announcement = listOfNotNull(missing, status?.announcement()).joinToString(". ")
     val busy by downloads.busy.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
     val colors = LocalIgloColors.current
@@ -74,7 +76,7 @@ internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, onOpen:
                     .clickable(role = Role.Button, onClick = onOpen)
                     .semantics {
                         contentDescription = openDescription
-                        if (announcement != null) stateDescription = announcement
+                        if (announcement.isNotEmpty()) stateDescription = announcement
                         liveRegion = LiveRegionMode.Polite
                     }
                     .padding(start = IgloSpacing.md, top = IgloSpacing.md, bottom = IgloSpacing.md),
@@ -105,6 +107,14 @@ internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, onOpen:
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (missing != null) {
+                        Text(
+                            missing,
+                            modifier = Modifier.clearAndSetSemantics {},
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (status != null) DownloadStatusLabel(status)
                 }
             }

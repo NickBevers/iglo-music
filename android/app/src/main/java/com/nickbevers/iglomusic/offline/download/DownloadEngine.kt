@@ -12,14 +12,11 @@ import com.nickbevers.iglomusic.offline.db.DownloadState
 import com.nickbevers.iglomusic.offline.db.OfflineStorage
 import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.isRegularFile
+import com.nickbevers.iglomusic.offline.moveFileAtomically
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.channels.FileChannel
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.nio.file.StandardOpenOption.READ
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -72,6 +69,8 @@ internal class DownloadEngine(
                         finishSong(song, DownloadState.FAILED, error.message)
                     } catch (error: DownloadFileError) {
                         finishSong(song, DownloadState.FAILED, error.message)
+                    } catch (error: LibraryError) {
+                        if (repo.withStorageLock { runningSong(song) != null }) throw error
                     } finally {
                         finishSong(song, DownloadState.QUEUED)
                     }
@@ -115,13 +114,15 @@ internal class DownloadEngine(
 
     private data class Song(val row: DownloadEntity, val track: TrackEntity, val partial: File)
 
-    private suspend fun claimSong(): Song? = repo.withStorageLock {
-        val row = downloads.nextQueued() ?: return@withStorageLock null
-        val track = checkNotNull(storage.tracks().find(row.trackId))
-        val partial = files.partialSong(track.id, track.extension)
-        val running = row.copy(state = DownloadState.RUNNING, updatedAt = now())
-        downloads.update(running)
-        Song(running, track, partial)
+    private suspend fun claimSong(): Song? = repo.withDownloadClaimsLock {
+        repo.withStorageLock {
+            val row = downloads.nextQueued() ?: return@withStorageLock null
+            val track = checkNotNull(storage.tracks().find(row.trackId))
+            val partial = files.partialSong(track.id, track.extension)
+            val running = row.copy(state = DownloadState.RUNNING, updatedAt = now())
+            downloads.update(running)
+            Song(running, track, partial)
+        }
     }
 
     private suspend fun downloadSong(client: LibraryClient, song: Song): Boolean {
@@ -171,6 +172,7 @@ internal class DownloadEngine(
         }
     }
 
+    // A pin can reuse a finished file and complete this row while the response is open.
     private suspend fun runningSong(song: Song): DownloadEntity? =
         downloads.find(song.track.id)?.takeIf { it.state == DownloadState.RUNNING }
 
@@ -223,12 +225,6 @@ internal class DownloadEngine(
     private fun File.savedLength(): Long = if (isRegularFile()) length() else 0L
 
     private fun move(partial: File, target: File) = fileOperation {
-        val path = target.toPath()
-        Files.move(partial.toPath(), path, ATOMIC_MOVE, REPLACE_EXISTING)
-        try {
-            FileChannel.open(path.parent, READ).use { it.force(true) }
-        } catch (_: IOException) {
-            // Some platforms do not allow syncing a directory.
-        }
+        moveFileAtomically(partial, target)
     }
 }

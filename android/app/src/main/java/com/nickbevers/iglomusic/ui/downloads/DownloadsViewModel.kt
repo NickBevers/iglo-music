@@ -10,10 +10,16 @@ import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.offline.SongRemoval
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
+import com.nickbevers.iglomusic.offline.sync.PinSync
+import com.nickbevers.iglomusic.offline.sync.SyncPaused
+import com.nickbevers.iglomusic.offline.sync.SyncScheduler
+import com.nickbevers.iglomusic.offline.sync.SyncState
+import com.nickbevers.iglomusic.offline.sync.message
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -24,12 +30,15 @@ internal class DownloadsViewModel(
     val repository: OfflineRepository,
     private val readMobileData: () -> Boolean,
     private val writeMobileData: suspend (Boolean) -> Unit,
+    val syncStatus: StateFlow<SyncState> = MutableStateFlow(SyncState()),
+    private val requestSync: suspend () -> Unit = {},
 ) : ViewModel() {
-    constructor(repository: OfflineRepository, settings: OfflineDownloadSettings) : this(
-        repository,
-        { settings.downloadOnMobileData },
-        settings::setDownloadOnMobileData,
-    )
+    constructor(
+        repository: OfflineRepository,
+        settings: OfflineDownloadSettings,
+        sync: PinSync,
+        scheduler: SyncScheduler,
+    ) : this(repository, { settings.downloadOnMobileData }, settings::setDownloadOnMobileData, sync.status, scheduler::syncNow)
 
     private val eventsChannel = Channel<Event>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
@@ -70,6 +79,18 @@ internal class DownloadsViewModel(
         }
     }
 
+    fun syncNow() {
+        viewModelScope.launch {
+            try {
+                requestSync()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                eventsChannel.send(Event.Error(R.string.download_sync_start_error))
+            }
+        }
+    }
+
     fun setDownloadOnMobileData(allowed: Boolean) {
         if (saving.value) return
         saving.value = true
@@ -94,6 +115,8 @@ internal class DownloadsViewModel(
         viewModelScope.launch {
             try {
                 action()
+            } catch (error: SyncPaused) {
+                eventsChannel.send(Event.Message(error.result.message()))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

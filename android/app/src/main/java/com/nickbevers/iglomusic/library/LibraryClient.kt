@@ -58,7 +58,7 @@ class LibraryClient internal constructor(
     suspend fun tracks(): List<Track> = list("tracks", Track::fromJson)
 
     suspend fun tracks(ids: Collection<String>): List<Track> =
-        ids.distinct().chunked(100).flatMap { batch ->
+        ids.distinct().chunked(TRACK_BATCH_SIZE).flatMap { batch ->
             val query = batch.joinToString(",", transform = ::encode)
             list("tracks?ids=$query", Track::fromJson)
         }
@@ -207,7 +207,8 @@ class LibraryClient internal constructor(
     private fun encode(value: String): String =
         URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20").replace(".", "%2E")
 
-    private companion object {
-        const val TIMEOUT_MS = 5_000
+    internal companion object {
+        const val TRACK_BATCH_SIZE = 100
+        private const val TIMEOUT_MS = 5_000
     }
 }

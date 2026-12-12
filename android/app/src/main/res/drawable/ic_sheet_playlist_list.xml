@@ -1,0 +1,11 @@
+<!-- Google Material Symbols Outlined, list, Apache 2.0.
+     https://raw.githubusercontent.com/google/material-design-icons/master/symbols/android/list/materialsymbolsoutlined/list_24px.xml -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M320,720V640H840V720H320ZM320,520V440H840V520H320ZM320,320V240H840V320H320ZM160,740Q135,740 117.5,722.5Q100,705 100,680Q100,655 117.5,637.5Q135,620 160,620Q185,620 202.5,637.5Q220,655 220,680Q220,705 202.5,722.5Q185,740 160,740ZM160,540Q135,540 117.5,522.5Q100,505 100,480Q100,455 117.5,437.5Q135,420 160,420Q185,420 202.5,437.5Q220,455 220,480Q220,505 202.5,522.5Q185,540 160,540ZM160,340Q135,340 117.5,322.5Q100,305 100,280Q100,255 117.5,237.5Q135,220 160,220Q185,220 202.5,237.5Q220,255 220,280Q220,305 202.5,322.5Q185,340 160,340Z"/>
+</vector>

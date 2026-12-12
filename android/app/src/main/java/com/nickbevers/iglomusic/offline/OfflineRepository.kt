@@ -12,9 +12,13 @@ import com.nickbevers.iglomusic.offline.db.OfflineStorage
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.db.PinTrackEntity
+import com.nickbevers.iglomusic.offline.db.PlaylistDao
+import com.nickbevers.iglomusic.offline.db.PlaylistEntity
+import com.nickbevers.iglomusic.offline.db.PlaylistEntryEntity
 import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.download.DownloadScheduler
 import com.nickbevers.iglomusic.offline.download.NoOpDownloadScheduler
+import com.nickbevers.iglomusic.offline.playlists.downloadTrack
 import com.nickbevers.iglomusic.offline.sync.SyncPaused
 import com.nickbevers.iglomusic.offline.sync.SyncResult
 import com.nickbevers.iglomusic.offline.sync.requireSyncAvailable
@@ -23,12 +27,15 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
@@ -53,6 +60,8 @@ class OfflineRepository internal constructor(
     private val warnQueueRemap: () -> Unit = {
         Log.w("OfflineRepository", "Could not update the playback queue after a song moved.")
     },
+    private val playlistDao: PlaylistDao? = null,
+    private val loadPlaylistForPin: (suspend (String) -> String)? = null,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     constructor(
@@ -118,7 +127,17 @@ class OfflineRepository internal constructor(
         null
     }
 
-    fun state(kind: PinKind, key: String): Flow<PinState> =
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun state(kind: PinKind, key: String): Flow<PinState> {
+        val dao = playlistDao
+        if (kind != PinKind.PLAYLIST || dao == null) return pinState(kind, key)
+        return combine(dao.observeAll(), pins) { playlists, pinned ->
+            val playlist = playlists.findPlaylist(key)
+            pinned.firstOrNull { it.kind == kind && playlist != null && it.linksTo(playlist) }?.key ?: key
+        }.distinctUntilChanged().flatMapLatest { pinState(kind, it) }
+    }
+
+    private fun pinState(kind: PinKind, key: String): Flow<PinState> =
         pinDao.observeProgress(kind, key).map { rows ->
             val total = rows.count { it.trackId != null }
             val done = rows.count { it.state == DownloadState.DONE }
@@ -135,6 +154,13 @@ class OfflineRepository internal constructor(
         }.distinctUntilChanged()
 
     suspend fun pin(kind: PinKind, key: String, title: String, subtitle: String? = null): PinEntity {
+        if (kind == PinKind.PLAYLIST && playlistDao != null) {
+            pinLocalPlaylist(key, title, subtitle)?.let { return it }
+
+            // The online browse page can supply a name before the first sync.
+            val id = loadPlaylistForPin?.invoke(key) ?: throw LibraryError.Server(404)
+            return pinLocalPlaylist(id, title, subtitle, legacyName = key) ?: throw LibraryError.Server(404)
+        }
         val wasPinned = pinChanges.withLock { pinDao.find(kind, key) != null }
         val client = libraryClient()
         client.checkPinStatus(wasPinned)
@@ -151,8 +177,45 @@ class OfflineRepository internal constructor(
         }
     }
 
+    private suspend fun pinLocalPlaylist(
+        key: String,
+        title: String,
+        subtitle: String?,
+        legacyName: String? = null,
+    ): PinEntity? = pinChanges.withLock {
+        val dao = requireNotNull(playlistDao)
+        val playlist = dao.all().findPlaylist(key) ?: return@withLock null
+        if (playlist.deleted) throw LibraryError.Server(404)
+        val kind = PinKind.PLAYLIST
+        val existing = findPlaylistPin(key)
+            ?: legacyName?.let { pinDao.find(kind, it)?.takeIf { pin -> pin.localPlaylistId == null } }
+        val pin = existing?.copy(title = title, subtitle = subtitle, localPlaylistId = playlist.localId)
+            ?: PinEntity(kind, playlist.pinKey, title, subtitle, now(), null, localPlaylistId = playlist.localId)
+        saveResolution(pin, dao.entries(playlist.localId).availableTracks(), key = playlist.pinKey)
+    }
+
     suspend fun resolve(pin: PinEntity) {
-        val saved = pinChanges.withLock { pinDao.find(pin.kind, pin.key) } ?: return
+        val saved = pinChanges.withLock {
+            if (pin.kind == PinKind.PLAYLIST) {
+                val current = findPlaylistPin(pin.key) ?: return
+                val id = current.localPlaylistId ?: playlistDao?.all()?.findPlaylist(pin.key)?.localId
+                if (id != null) {
+                    resolveLocalPlaylistPin(current.copy(localPlaylistId = id))
+                    return
+                }
+                current
+            } else pinDao.find(pin.kind, pin.key)
+        } ?: return
+        if (saved.kind == PinKind.PLAYLIST && loadPlaylistForPin != null) {
+            val id = sourceOrMissing { loadPlaylistForPin.invoke(saved.key) }
+            pinChanges.withLock {
+                if (pinDao.find(saved.kind, saved.key) == saved) {
+                    if (id == null) markMissing(saved)
+                    else resolveLocalPlaylistPin(saved.copy(localPlaylistId = id))
+                }
+            }
+            return
+        }
         val client = libraryClient()
         client.status().requireSyncAvailable()
         if (saved.kind == PinKind.SONG) {
@@ -164,6 +227,50 @@ class OfflineRepository internal constructor(
 
     internal suspend fun resolve(pin: PinEntity, client: LibraryClient): Boolean =
         applyResolution(pin, resolveTracks(client, pin.kind, pin.key), client)
+
+    internal suspend fun refreshPlaylistPins(id: String) = pinChanges.withLock {
+        for (pin in pins.first().filter { it.kind == PinKind.PLAYLIST && it.localPlaylistId == id }) {
+            resolveLocalPlaylistPin(pin)
+        }
+    }
+
+    internal suspend fun resolvePlaylistPin(pin: PinEntity, legacyIds: Map<String, String>): Boolean =
+        pinChanges.withLock {
+            if (pinDao.find(pin.kind, pin.key) != pin) return@withLock false
+            if (pin.localPlaylistId != null) return@withLock resolveLocalPlaylistPin(pin)
+
+            val serverId = legacyIds[pin.key] ?: return@withLock false
+            val localId = playlistDao?.localIdForServer(serverId) ?: return@withLock false
+            resolveLocalPlaylistPin(pin.copy(localPlaylistId = localId))
+        }
+
+    private suspend fun resolveLocalPlaylistPin(pin: PinEntity): Boolean {
+        val dao = requireNotNull(playlistDao)
+        val local = pin.localPlaylistId?.let { dao.find(it) }
+            ?: dao.localIdForServer(pin.key)?.let { dao.find(it) }
+        if (local == null || local.playlist.deleted) {
+            markMissing(pin)
+        } else {
+            saveResolution(
+                pin.copy(localPlaylistId = local.playlist.localId, title = local.playlist.name),
+                local.entries.availableTracks(),
+                key = local.playlist.pinKey,
+            )
+        }
+        return true
+    }
+
+    // The existing playlist page supplies a name. The download list supplies the stored key.
+    private suspend fun findPlaylistPin(key: String): PinEntity? {
+        val dao = playlistDao ?: return pinDao.find(PinKind.PLAYLIST, key)
+        val playlist = dao.all().findPlaylist(key)
+        return if (playlist == null) pinDao.find(PinKind.PLAYLIST, key)
+        else pins.first().firstOrNull { it.kind == PinKind.PLAYLIST && it.linksTo(playlist) }
+            ?: pinDao.find(PinKind.PLAYLIST, key)?.takeIf { it.localPlaylistId == null }
+    }
+
+    private fun PinEntity.linksTo(playlist: PlaylistEntity): Boolean =
+        localPlaylistId == playlist.localId || (localPlaylistId != null && key == playlist.pinKey)
 
     internal suspend fun resolveSong(pin: PinEntity, track: Track?, client: LibraryClient): Boolean =
         if (track != null) applyResolution(pin, listOf(track.offlineTrack()), client)
@@ -227,9 +334,24 @@ class OfflineRepository internal constructor(
 
     suspend fun unpin(kind: PinKind, key: String) {
         pinChanges.withLock {
-            withStorageLock { deletePin(kind, key) }
+            val storedKey = if (kind == PinKind.PLAYLIST) findPlaylistPin(key)?.key ?: return else key
+            withStorageLock { deletePin(kind, storedKey) }
         }
     }
+
+    internal fun playlistHasDownload(playlist: PlaylistEntity): Flow<Boolean> =
+        pins.map { pins -> pins.any { it.belongsToPlaylist(playlist) } }.distinctUntilChanged()
+
+    internal suspend fun unpinDeletedPlaylist(playlist: PlaylistEntity, markDeleted: suspend () -> Unit) {
+        pinChanges.withLock {
+            val keys = pins.first().filter { it.belongsToPlaylist(playlist) }.map { it.key }
+            withStorageLock { deletePins(PinKind.PLAYLIST, keys, markDeleted) }
+        }
+    }
+
+    private fun PinEntity.belongsToPlaylist(playlist: PlaylistEntity): Boolean =
+        kind == PinKind.PLAYLIST && (linksTo(playlist) || (localPlaylistId == null &&
+            (key == playlist.pinKey || (playlist.serverId != null && !playlist.nameDirty && key == playlist.name))))
 
     internal suspend fun removeSong(id: String, allowFileRemoval: Boolean): SongRemoval =
         pinChanges.withLock {
@@ -245,9 +367,16 @@ class OfflineRepository internal constructor(
             }
         }
 
-    private suspend fun deletePin(kind: PinKind, key: String): Boolean = withContext(NonCancellable) {
+    private suspend fun deletePin(kind: PinKind, key: String): Boolean = deletePins(kind, listOf(key))
+
+    private suspend fun deletePins(
+        kind: PinKind,
+        keys: List<String>,
+        beforeDelete: suspend () -> Unit = {},
+    ): Boolean = withContext(NonCancellable) {
         val (removed, hasPins) = storage.transaction {
-            if (pinDao.delete(kind, key) == 0) return@transaction null
+            beforeDelete()
+            if (keys.sumOf { pinDao.delete(kind, it) } == 0) return@transaction null
             removeUnused().files to pinDao.hasPins()
         } ?: return@withContext false
         try {
@@ -497,3 +626,10 @@ private suspend fun <T> sourceOrMissing(fetch: suspend () -> T): T? = try {
     if (error.code != 404) throw error
     null
 }
+
+private fun List<PlaylistEntity>.findPlaylist(key: String): PlaylistEntity? =
+    firstOrNull { it.localId == key || it.serverId == key }
+        ?: firstOrNull { it.serverId != null && it.name == key && !it.deleted && !it.nameDirty }
+
+private fun List<PlaylistEntryEntity>.availableTracks(): List<TrackEntity> =
+    filterNot { it.unavailable }.distinctBy { it.trackId }.map { it.downloadTrack() }

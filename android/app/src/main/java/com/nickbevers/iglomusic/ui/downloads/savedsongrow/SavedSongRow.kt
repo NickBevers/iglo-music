@@ -22,6 +22,7 @@ internal fun SavedSongRow(
     trackDownloads: TrackDownloads?,
     playback: TrackPlayback,
     onOpenAlbum: (() -> Unit)?,
+    onPlaylistAdd: (() -> Unit)?,
     onQueueAdd: (Boolean) -> Unit,
 ) {
     val missing = song.missingSince?.let { stringResource(R.string.download_sync_missing) }
@@ -55,7 +56,7 @@ internal fun SavedSongRow(
     ) {
         TrackDownloadMenu(
             song.id, song.title, song.artist, downloads, trackDownloads,
-            onQueueAdd = onQueueAdd, showRefresh = true, onOpenAlbum = onOpenAlbum,
+            onQueueAdd = onQueueAdd, onPlaylistAdd = onPlaylistAdd, showRefresh = true, onOpenAlbum = onOpenAlbum,
         )
     }
 }

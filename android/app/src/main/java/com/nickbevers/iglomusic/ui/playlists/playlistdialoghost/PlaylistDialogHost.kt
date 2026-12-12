@@ -1,0 +1,59 @@
+package com.nickbevers.iglomusic.ui.playlists.playlistdialoghost
+
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.dialog.IgloDialog
+import com.nickbevers.iglomusic.ui.playlists.PlaylistPrompt
+import com.nickbevers.iglomusic.ui.playlists.PlaylistDialog
+import com.nickbevers.iglomusic.ui.playlists.PlaylistNameAction
+import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
+import com.nickbevers.iglomusic.ui.playlists.playlistconflictsheet.PlaylistConflictSheet
+import com.nickbevers.iglomusic.ui.playlists.playlistdialogerror.PlaylistDialogError
+import com.nickbevers.iglomusic.ui.playlists.playlistnamedialog.PlaylistNameDialog
+import com.nickbevers.iglomusic.ui.playlists.playlistpickerdialog.PlaylistPickerDialog
+
+@Composable
+internal fun PlaylistDialogHost(model: PlaylistViewModel) {
+    val dialog by model.dialog.collectAsStateWithLifecycle()
+    val state = dialog ?: return
+    when (val prompt = state.prompt) {
+        is PlaylistPrompt.Name -> {
+            val action = prompt.action
+            if (action is PlaylistNameAction.Resolve) ConflictSheetFor(action.id, model, state)
+            else PlaylistNameDialog(action, state, model::updateName, model::dismiss, model::submitName)
+        }
+        is PlaylistPrompt.Pick -> {
+            val playlists by model.destinations.collectAsStateWithLifecycle(emptyList())
+            PlaylistPickerDialog(playlists, state, model::choose, { model.newPlaylist(prompt.track) }, model::dismiss)
+        }
+        is PlaylistPrompt.Delete -> {
+            val message = remember(model, prompt.playlist) { model.deleteBody(prompt.playlist) }
+            val body by message.collectAsStateWithLifecycle(null)
+            body?.let {
+                IgloDialog(
+                    R.string.playlist_delete_title, model::dismiss,
+                    confirmLabel = R.string.playlist_delete, onConfirm = model::confirmDelete,
+                    dismissLabel = R.string.cancel_action.takeUnless { state.busy }, confirmEnabled = !state.busy,
+                ) {
+                    Text(stringResource(it))
+                    state.error?.let { error -> PlaylistDialogError(error) }
+                }
+            }
+        }
+        is PlaylistPrompt.Conflict -> ConflictSheetFor(prompt.id, model, state)
+    }
+}
+
+@Composable
+private fun ConflictSheetFor(id: String, model: PlaylistViewModel, state: PlaylistDialog) {
+    val stored = remember(model, id) { model.observe(id) }
+    val copy by stored.collectAsStateWithLifecycle(null)
+    copy?.let {
+        PlaylistConflictSheet(it, state, model::dismiss, model::resolve, model::updateName, model::submitName)
+    }
+}

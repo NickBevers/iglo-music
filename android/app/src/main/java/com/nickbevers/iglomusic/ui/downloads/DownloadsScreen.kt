@@ -41,6 +41,7 @@ internal fun DownloadsScreen(
     playbackController: PlaybackController,
     onQueueAdd: (QueueAddResult) -> Unit,
     onOpenSongAlbum: (String) -> Unit,
+    onPlaylistAdd: (PlaybackTrack) -> Unit,
     onOpen: (PinEntity) -> Unit,
 ) {
     val pins by downloads.repository.pins.collectAsStateWithLifecycle(null)
@@ -86,7 +87,11 @@ internal fun DownloadsScreen(
                         it.isNotBlank() && (libraryReachable || it in pinnedAlbumIds)
                     }
                     val openAlbum = albumId?.let { id -> { onOpenSongAlbum(id) } }
-                    SavedSongRow(song, downloads, trackDownloads, playback.row(index), openAlbum) { next ->
+                    val track = tracksById[song.id]
+                    SavedSongRow(
+                        song, downloads, trackDownloads, playback.row(index), openAlbum,
+                        onPlaylistAdd = track?.let { { onPlaylistAdd(it) } },
+                    ) { next ->
                         playback.add(next, index)
                     }
                 }

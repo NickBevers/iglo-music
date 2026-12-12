@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.library.model.Album
 import com.nickbevers.iglomusic.library.model.AlbumView
-import com.nickbevers.iglomusic.library.model.Playlist
 import com.nickbevers.iglomusic.library.model.Track
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
@@ -19,7 +18,6 @@ internal enum class DetailKind(val path: String, val pinKind: PinKind? = null) {
 internal sealed interface LibraryDetail {
     data class Albums(val title: String, val albums: List<Album>) : LibraryDetail
     data class AlbumPage(val album: AlbumView) : LibraryDetail
-    data class PlaylistPage(val playlist: Playlist) : LibraryDetail
 }
 
 internal class LibraryDetailViewModel(kind: DetailKind) : ViewModel() {
@@ -29,7 +27,7 @@ internal class LibraryDetailViewModel(kind: DetailKind) : ViewModel() {
             DetailKind.ARTIST -> artist(id).let { LibraryDetail.Albums(it.name, it.albumList) }
             DetailKind.ALBUM -> LibraryDetail.AlbumPage(album(id))
             DetailKind.GENRE -> genre(id).let { LibraryDetail.Albums(it.name, it.albumList) }
-            DetailKind.PLAYLIST -> LibraryDetail.PlaylistPage(playlist(id))
+            DetailKind.PLAYLIST -> error("Playlists use the local detail screen.")
         }
     }
 }

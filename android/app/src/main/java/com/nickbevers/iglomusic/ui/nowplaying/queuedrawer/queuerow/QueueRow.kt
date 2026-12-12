@@ -55,6 +55,7 @@ internal fun QueueRow(
     onJump: () -> Unit,
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
+    onPlaylistAdd: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val current = stringResource(R.string.local_now_playing)
@@ -134,6 +135,10 @@ internal fun QueueRow(
                 QueueMoveItem(R.string.local_queue_move_up, row.up, onMove)
                 QueueMoveItem(R.string.local_queue_move_down, row.down, onMove)
                 QueueMoveItem(R.string.local_play_next, row.playNext, onMove)
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.playlist_add_to)) },
+                    onClick = onPlaylistAdd,
+                )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.local_queue_remove), color = scheme.error) },
                     onClick = onRemove,

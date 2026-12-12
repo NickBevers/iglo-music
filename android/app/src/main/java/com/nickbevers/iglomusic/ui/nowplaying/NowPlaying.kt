@@ -51,6 +51,7 @@ import androidx.core.view.WindowCompat
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.offline.OfflineRepository
+import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.playback.PlaybackRepeat
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
@@ -71,6 +72,7 @@ internal fun NowPlaying(
     client: LibraryClient?,
     offline: OfflineRepository,
     snackbar: SnackbarHostState,
+    onPlaylistAdd: (PlaybackTrack) -> Unit,
     onCollapse: () -> Unit,
     onOpenAlbum: (String) -> Unit,
 ) {
@@ -231,7 +233,7 @@ internal fun NowPlaying(
             if (!queueOpen) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
         if (queueOpen) {
-            QueueDrawer(controller, covers, client, offline, snackbar) { queueOpen = false }
+            QueueDrawer(controller, covers, client, offline, snackbar, onPlaylistAdd) { queueOpen = false }
         }
     }
 }

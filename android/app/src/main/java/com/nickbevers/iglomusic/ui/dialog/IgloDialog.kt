@@ -38,6 +38,7 @@ internal fun IgloDialog(
     onConfirm: () -> Unit = onDismiss,
     @StringRes dismissLabel: Int? = null,
     confirmDescription: String? = null,
+    confirmEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -73,6 +74,7 @@ internal fun IgloDialog(
                     }
                     Button(
                         onClick = onConfirm,
+                        enabled = confirmEnabled,
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics {
                             if (confirmDescription != null) contentDescription = confirmDescription
                         },

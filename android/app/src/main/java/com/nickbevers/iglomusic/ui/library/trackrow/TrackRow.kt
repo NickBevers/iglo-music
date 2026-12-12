@@ -2,6 +2,8 @@ package com.nickbevers.iglomusic.ui.library.trackrow
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,14 +18,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +54,8 @@ internal fun TrackRow(
     playback: TrackPlayback,
     statusDescription: String? = null,
     status: (@Composable () -> Unit)? = null,
+    onOpenMenu: (() -> Unit)? = null,
+    accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
     menu: @Composable () -> Unit,
 ) {
     val top = if (first) IgloRadii.md else 0.dp
@@ -61,7 +70,19 @@ internal fun TrackRow(
             Modifier.fillMaxWidth().padding(end = IgloSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val open = playback.play?.let { Modifier.clickable(role = Role.Button, onClick = it) } ?: Modifier
+            val play = playback.play
+            val menuLabel = stringResource(R.string.download_song_more, title)
+            val openMenu by rememberUpdatedState(onOpenMenu)
+            val open = when {
+                play != null && onOpenMenu != null -> Modifier.combinedClickable(
+                    role = Role.Button, onClick = play, onLongClick = onOpenMenu, onLongClickLabel = menuLabel,
+                )
+                play != null -> Modifier.clickable(role = Role.Button, onClick = play)
+                onOpenMenu != null -> Modifier.pointerInput(Unit) {
+                    detectTapGestures(onLongPress = { openMenu?.invoke() })
+                }
+                else -> Modifier
+            }
             val unavailable = playback.unavailable?.let { stringResource(it) }
             val nowPlaying = stringResource(R.string.local_now_playing)
             Row(
@@ -69,6 +90,15 @@ internal fun TrackRow(
                     if (unavailable != null) {
                         contentDescription = listOfNotNull(title, artist, album, unavailable)
                             .filter(String::isNotBlank).joinToString(". ")
+                    }
+                    if (onOpenMenu != null || accessibilityActions.isNotEmpty()) {
+                        val menuAction = onOpenMenu?.let {
+                            CustomAccessibilityAction(menuLabel) {
+                                it()
+                                true
+                            }
+                        }
+                        customActions = accessibilityActions + listOfNotNull(menuAction)
                     }
                     val state = listOfNotNull(nowPlaying.takeIf { playback.nowPlaying }, statusDescription)
                     if (state.isNotEmpty()) stateDescription = state.joinToString(". ")

@@ -1,0 +1,130 @@
+package com.nickbevers.iglomusic.ui.playlists.playlistdetail
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.offline.db.PinEntity
+import com.nickbevers.iglomusic.offline.db.PinKind
+import com.nickbevers.iglomusic.offline.db.StoredPlaylist
+import com.nickbevers.iglomusic.offline.playlists.playbackTrack
+import com.nickbevers.iglomusic.playback.PlaybackController
+import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
+import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
+import com.nickbevers.iglomusic.ui.albumgrid.fullWidthItems
+import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
+import com.nickbevers.iglomusic.ui.downloads.downloadbutton.DownloadButton
+import com.nickbevers.iglomusic.ui.downloads.rememberPinnedTracks
+import com.nickbevers.iglomusic.ui.heading.ScreenHeading
+import com.nickbevers.iglomusic.ui.library.detail.playactions.PlayActions
+import com.nickbevers.iglomusic.ui.library.emptyMessage
+import com.nickbevers.iglomusic.ui.library.tracklist.trackList
+import com.nickbevers.iglomusic.ui.playback.QueueAddResult
+import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
+import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
+import com.nickbevers.iglomusic.ui.playlists.playlistconflictnotice.PlaylistConflictNotice
+import com.nickbevers.iglomusic.ui.playlists.playlistheadermenu.PlaylistHeaderMenu
+import com.nickbevers.iglomusic.ui.playlists.playlisttrackrow.PlaylistTrackRow
+import com.nickbevers.iglomusic.ui.theme.IgloSpacing
+import kotlinx.coroutines.flow.map
+
+@Composable
+internal fun PlaylistDetailScreen(
+    id: String,
+    model: PlaylistViewModel,
+    downloads: DownloadsViewModel,
+    savedPin: PinEntity?,
+    controller: PlaybackController,
+    onQueueAdd: (QueueAddResult) -> Unit,
+) {
+    val summaries by model.summaries.collectAsStateWithLifecycle(emptyList())
+    val localId = summaries.firstOrNull {
+        val playlist = it.playlist
+        playlist.localId == id || (savedPin != null &&
+            (playlist.serverId == savedPin.key || (savedPin.localPlaylistId == null && playlist.name == savedPin.key)))
+    }?.playlist?.localId ?: id
+    val stored = remember(model, localId) { model.observe(localId).map(::DetailSnapshot) }
+    val snapshot by stored.collectAsStateWithLifecycle(null)
+    val copy = snapshot?.playlist?.takeUnless { it.playlist.deleted && it.playlist.conflict == null }
+    val playlist = copy?.playlist
+    val entries = remember(copy) { copy?.entries.orEmpty() }
+    val pinned = rememberPinnedTracks(savedPin.takeIf { copy == null })
+    val tracks = if (copy == null) pinned else remember(entries, playlist?.deleted) {
+        if (playlist?.deleted == true) emptyList() else entries.map { it.playbackTrack() }
+    }
+    val playback = rememberPlaybackList(controller, tracks, onQueueAdd)
+    val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
+    val editable = playlist != null && playlist.conflict == null && !playlist.deleted
+    val title = playlist?.name ?: savedPin?.title
+
+    AlbumGrid {
+        if (snapshot == null) return@AlbumGrid
+        if (title == null) {
+            fullWidth("playlist-heading") { ScreenHeading(stringResource(R.string.library_playlists)) }
+            emptyMessage(R.string.playlist_no_longer_here)
+            return@AlbumGrid
+        }
+        fullWidth("playlist-heading") {
+            FlowRow(
+                Modifier.fillMaxWidth().padding(bottom = IgloSpacing.md),
+                horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+            ) {
+                ScreenHeading(title, Modifier.align(Alignment.CenterVertically))
+                val pin = playlist?.takeUnless { it.deleted }?.let {
+                    PinEntity(PinKind.PLAYLIST, it.localId, title, null, 0, null)
+                } ?: savedPin
+                if (pin != null) DownloadButton(pin, downloads)
+                if (playlist?.deleted != true) {
+                    PlaylistHeaderMenu(
+                        title,
+                        onRename = if (editable && playlist != null) ({ model.rename(playlist) }) else null,
+                        onDelete = if (editable && playlist != null) ({ model.delete(playlist) }) else null,
+                        onQueueAdd = if (tracks.isNotEmpty()) ({ next -> playback.add(next) }) else null,
+                    )
+                }
+            }
+        }
+        playlist?.conflict?.let { conflict ->
+            fullWidth("playlist-conflict") { PlaylistConflictNotice(conflict) { model.conflict(playlist) } }
+        }
+        if (playlist?.deleted == true) return@AlbumGrid
+
+        fullWidth("playlist-play-actions") { PlayActions(playback) }
+        if (copy == null) {
+            trackList(playback, downloads, trackDownloads, model::add, showAlbum = true)
+        } else {
+            if (entries.isEmpty()) emptyMessage(R.string.library_no_tracks)
+            val unavailable = entries.count { it.unavailable }
+            if (unavailable > 0) {
+                fullWidth("playlist-unavailable") {
+                    Text(
+                        pluralStringResource(R.plurals.library_missing_tracks, unavailable, unavailable),
+                        Modifier.padding(bottom = IgloSpacing.md),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            fullWidthItems(entries, key = { it.entryId }) { entry ->
+                PlaylistTrackRow(
+                    entry, entries.size, playback, downloads, trackDownloads, model, editable,
+                    onMove = { down -> model.move(copy, entry.position, down) },
+                    onRemove = { model.remove(copy, entry.position) },
+                )
+            }
+        }
+    }
+}
+
+private data class DetailSnapshot(val playlist: StoredPlaylist?)

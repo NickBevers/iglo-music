@@ -33,7 +33,8 @@ internal class FakeLibrary(respond: (Exchange) -> Unit) : AutoCloseable {
 
     class Exchange private constructor(
         private val socket: Socket,
-        reader: BufferedReader,
+        private val reader: BufferedReader,
+        val method: String,
         val requestURI: URI,
     ) {
         private val requestHeaders = mutableMapOf<String, String>()
@@ -48,6 +49,12 @@ internal class FakeLibrary(respond: (Exchange) -> Unit) : AutoCloseable {
         }
 
         fun header(name: String): String? = requestHeaders[name.lowercase()]
+
+        fun readBody(): String {
+            val length = header("Content-Length")?.toInt() ?: 0
+            val bytes = ByteArray(length) { reader.read().also { check(it >= 0) }.toByte() }
+            return bytes.toString(Charsets.UTF_8)
+        }
 
         fun reply(code: Int, body: String, type: String = "application/json") =
             reply(code, body.toByteArray(Charsets.UTF_8), type)
@@ -79,7 +86,8 @@ internal class FakeLibrary(respond: (Exchange) -> Unit) : AutoCloseable {
             fun read(socket: Socket): Exchange? {
                 val reader = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
                 val requestLine = reader.readLine() ?: return null
-                return Exchange(socket, reader, URI(requestLine.split(' ')[1]))
+                val (method, path) = requestLine.split(' ')
+                return Exchange(socket, reader, method, URI(path))
             }
         }
     }

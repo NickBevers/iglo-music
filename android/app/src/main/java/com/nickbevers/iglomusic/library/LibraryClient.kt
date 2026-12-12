@@ -69,6 +69,52 @@ class LibraryClient internal constructor(
     suspend fun genre(id: String): GenreView = obj("genres/${encode(id)}", GenreView::fromJson)
     suspend fun playlists(): List<Playlist> = list("playlists", Playlist::fromJson)
     suspend fun playlist(name: String): Playlist = obj("playlists/${encode(name)}", Playlist::fromJson)
+    suspend fun createPlaylist(name: String): PlaylistWriteResult<Playlist> =
+        playlistWrite("playlists", "POST", body = JSONObject().put("name", name), parse = ::readPlaylist)
+
+    suspend fun putPlaylist(name: String, version: String, trackIds: List<String>): PlaylistWriteResult<Playlist> =
+        playlistWrite(
+            "playlists/${encode(name)}", "PUT", version,
+            JSONObject().put("tracks", JSONArray(trackIds)).put("exact", true), ::readPlaylist,
+        )
+
+    suspend fun renamePlaylist(name: String, version: String, newName: String): PlaylistWriteResult<Playlist> =
+        playlistWrite(
+            "playlists/${encode(name)}/rename", "POST", version,
+            JSONObject().put("name", newName), ::readPlaylist,
+        )
+
+    suspend fun deletePlaylist(name: String, version: String): PlaylistWriteResult<Unit> =
+        playlistWrite("playlists/${encode(name)}", "DELETE", version) {}
+
+    private suspend fun <T> playlistWrite(
+        path: String,
+        method: String,
+        version: String? = null,
+        body: JSONObject? = null,
+        parse: (InputStream) -> T,
+    ): PlaylistWriteResult<T> = request(
+        path, method,
+        headers = buildMap {
+            if (version != null) put("If-Match", "\"$version\"")
+            if (body != null) put("Content-Type", "application/json")
+        },
+        body = body?.toString(),
+        onResponse = { code, connection ->
+            when (code) {
+                404 -> PlaylistWriteResult.Missing
+                409 -> PlaylistWriteResult.NameTaken
+                412 -> PlaylistWriteResult.Changed(
+                    readPlaylist(connection.errorStream ?: throw LibraryError.NotALibrary()),
+                )
+                else -> null
+            }
+        },
+    ) { PlaylistWriteResult.Saved(parse(it.inputStream)) }
+
+    private fun readPlaylist(stream: InputStream): Playlist =
+        Playlist.fromJson(readJson(stream.readBody()) as? JSONObject ?: throw LibraryError.NotALibrary())
+
     suspend fun search(query: String): SearchResult = obj("search?q=${encode(query)}", SearchResult::fromJson)
 
     suspend fun cover(id: String, size: Int = 320): ByteArray? =
@@ -125,12 +171,19 @@ class LibraryClient internal constructor(
         onNotFound: (() -> T)? = null,
         headers: Map<String, String> = emptyMap(),
         acceptUnsatisfiedRange: Boolean = false,
+        body: String? = null,
+        onResponse: ((Int, HttpURLConnection) -> T?)? = null,
         read: suspend (HttpURLConnection) -> T,
     ): T = withContext(Dispatchers.IO) {
         try {
             val connection = openRequest(path, method, headers)
             try {
+                if (body != null) {
+                    connection.doOutput = true
+                    connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                }
                 val code = connection.responseCode
+                onResponse?.invoke(code, connection)?.let { return@withContext it }
                 when {
                     code == HttpURLConnection.HTTP_UNAUTHORIZED -> throw LibraryError.WrongToken()
                     code in 500..599 || code == 408 || code == 429 -> throw LibraryError.Unreachable()

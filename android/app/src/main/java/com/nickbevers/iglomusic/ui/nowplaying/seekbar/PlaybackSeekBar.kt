@@ -34,10 +34,10 @@ internal fun PlaybackSeekBar(state: PlaybackUiState, onSeek: (Long) -> Unit) {
     var drag by remember(state.track, state.canSeek) { mutableStateOf<Float?>(null) }
     val position = drag?.let { (it * state.durationMs).roundToLong() } ?: state.positionMs
     val elapsed = playbackTime(position)
-    val remaining = playbackTime(state.durationMs - position)
+    val length = playbackTime(state.durationMs)
     val label = stringResource(R.string.local_seek)
     val elapsedLabel = stringResource(R.string.local_time_elapsed, elapsed)
-    val remainingLabel = stringResource(R.string.local_time_remaining, remaining)
+    val lengthLabel = stringResource(R.string.local_time_length, length)
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val colors = SliderDefaults.colors(
@@ -92,10 +92,10 @@ internal fun PlaybackSeekBar(state: PlaybackUiState, onSeek: (Long) -> Unit) {
                 modifier = Modifier.clearAndSetSemantics { contentDescription = elapsedLabel },
             )
             Text(
-                stringResource(R.string.local_time_remaining_display, remaining),
+                length,
                 color = scheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.clearAndSetSemantics { contentDescription = remainingLabel },
+                modifier = Modifier.clearAndSetSemantics { contentDescription = lengthLabel },
             )
         }
     }

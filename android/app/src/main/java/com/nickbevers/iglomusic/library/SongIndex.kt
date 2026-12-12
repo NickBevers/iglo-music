@@ -1,4 +1,4 @@
-package com.nickbevers.iglomusic.ui.library
+package com.nickbevers.iglomusic.library
 
 import com.nickbevers.iglomusic.library.model.Track
 import java.text.Collator
@@ -7,7 +7,7 @@ import java.util.Locale
 
 internal enum class SongSort { TITLE, ARTIST, ALBUM }
 
-internal class SongIndex(tracks: List<Track>, locale: Locale = Locale.getDefault()) {
+internal class SongIndex(private val tracks: List<Track>, private val locale: Locale = Locale.getDefault()) {
     private class Song(val track: Track) {
         val title = track.title.foldForSearch()
         val artist = track.artist.foldForSearch()
@@ -28,6 +28,9 @@ internal class SongIndex(tracks: List<Track>, locale: Locale = Locale.getDefault
         )
     }
 
+    fun update(tracks: List<Track>): SongIndex =
+        if (this.tracks == tracks) this else SongIndex(tracks, locale)
+
     fun filter(sort: SongSort, query: String): List<Track> {
         val words = query.foldForSearch().trim().split(whitespace).filter(String::isNotEmpty)
         return sorted.getValue(sort).asSequence()
@@ -42,5 +45,5 @@ internal class SongIndex(tracks: List<Track>, locale: Locale = Locale.getDefault
 private val marks = Regex("\\p{M}+")
 private val whitespace = Regex("\\s+")
 
-private fun String.foldForSearch(): String =
+internal fun String.foldForSearch(): String =
     Normalizer.normalize(lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(marks, "")

@@ -45,7 +45,7 @@ internal fun HomeScreen(
                     Text(stringResource(R.string.library_no_albums), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            albums(loaded.data, loaded.client, covers, onAlbum)
+            albums(loaded.data, loaded.client, covers, onAlbum = onAlbum)
         }
     }
 }

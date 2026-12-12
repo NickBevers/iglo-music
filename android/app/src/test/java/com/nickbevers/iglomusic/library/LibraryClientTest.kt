@@ -67,7 +67,7 @@ class LibraryClientTest {
     }
 
     @Test
-    fun retriesTemporaryStatusesRegardlessOfTheBody() = runTest {
+    fun reportsTemporaryHttpStatusesAsServerErrorsRegardlessOfTheBody() = runTest {
         val responses = ConcurrentLinkedQueue(
             listOf(
                 Triple(404, "<html>Error</html>", "text/html"),
@@ -84,11 +84,25 @@ class LibraryClientTest {
         }).use { library ->
             val client = LibraryClient(library.address, FakeTokenStore())
             assertTrue(client.failure() is LibraryError.NotALibrary)
-            repeat(5) {
-                val error = client.failure()
-                assertTrue(error is LibraryError.Unreachable)
-                assertEquals(R.string.library_unreachable, error.stringRes())
+            for (code in listOf(408, 429, 500, 502, 599)) {
+                val error = client.failure() as LibraryError.Server
+                assertEquals(code, error.code)
+                assertTrue(error.retryable)
+                assertEquals(R.string.library_server_error, error.stringRes())
             }
+        }
+    }
+
+    @Test
+    fun ioFailureAfterResponseHeadersIsAReadError() = runTest {
+        FakeLibrary({ it.reply(200, "audio") }).use { library ->
+            val client = LibraryClient(library.address, FakeTokenStore())
+            val error = runCatching {
+                client.trackFile("song", offset = 0, validator = null) {
+                    throw java.io.IOException("Interrupted read")
+                }
+            }.exceptionOrNull()
+            assertTrue(error is LibraryError.ResponseRead)
         }
     }
 

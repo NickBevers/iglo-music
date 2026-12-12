@@ -2,7 +2,9 @@ package com.nickbevers.iglomusic
 
 import android.app.Application
 import android.net.ConnectivityManager
+import android.net.Network
 import com.nickbevers.iglomusic.library.LibraryConnection
+import com.nickbevers.iglomusic.library.defaultNetwork
 import com.nickbevers.iglomusic.offline.OfflineDownloadSettings
 import com.nickbevers.iglomusic.offline.OfflineFileStore
 import com.nickbevers.iglomusic.offline.OfflineRepository
@@ -23,7 +25,9 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,6 +37,8 @@ class IgloMusicApplication : Application() {
     val streamingSettings by lazy { StreamingSettings(this) }
 
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    internal lateinit var defaultNetwork: SharedFlow<Network?>
+        private set
     internal val queueStore by lazy { QueueStore(File(filesDir, "playback-queue.json"), playbackScope) }
     internal val streamingAccess by lazy {
         StreamingAccess(getSystemService(ConnectivityManager::class.java), streamingSettings, connection)
@@ -59,6 +65,7 @@ class IgloMusicApplication : Application() {
             playlistDao = database.playlists(),
             loadPlaylistForPin = { playlistRepository.loadForPin(it) },
             onTracksMoved = { ids -> withContext(Dispatchers.Main) { queueStore.remapTracks(ids) } },
+            browseScope = playbackScope,
         )
     }
 
@@ -82,6 +89,8 @@ class IgloMusicApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        defaultNetwork = getSystemService(ConnectivityManager::class.java).defaultNetwork()
+            .shareIn(playbackScope, SharingStarted.Eagerly, replay = 1)
         syncScheduler.schedulePeriodic()
         playbackScope.launch { offlineRepository.watchQueueMoves() }
     }

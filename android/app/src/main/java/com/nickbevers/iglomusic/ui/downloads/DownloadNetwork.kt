@@ -7,21 +7,6 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-internal fun ConnectivityManager.defaultNetwork() = callbackFlow {
-    val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            trySend(network)
-        }
-
-        override fun onLost(network: Network) {
-            trySend(null)
-        }
-    }
-    registerDefaultNetworkCallback(callback)
-    trySend(activeNetwork)
-    awaitClose { unregisterNetworkCallback(callback) }
-}.distinctUntilChanged()
-
 internal fun ConnectivityManager.unmeteredNetwork() = callbackFlow {
     fun update(capabilities: NetworkCapabilities?) {
         trySend(

@@ -22,7 +22,7 @@ internal class PinSync(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val runs = Mutex()
-    private val absentMoveTags = mutableSetOf<String>()
+    private val missingFromLibrary = mutableSetOf<String>()
     private val state = MutableStateFlow(SyncState(record = store.read()))
     val status = state.asStateFlow()
 
@@ -81,11 +81,12 @@ internal class PinSync(
         progress: SyncProgress,
         syncedPlaylists: SyncedPlaylists?,
     ) {
-        backfillMoveTags(client, progress)
+        if (scanChanged) missingFromLibrary.clear()
+        backfillTrackTags(client, progress)
         for (pin in pins) {
             if (pin.kind == PinKind.PLAYLIST && syncedPlaylists != null) {
                 val resolved = progress.fetchPlaylist {
-                    repository.resolvePlaylistPin(pin, syncedPlaylists.idsByName, syncedPlaylists.sizesByTrack)
+                    repository.resolvePlaylistPin(pin, syncedPlaylists.idsByName, syncedPlaylists.tagsByTrack)
                 }
                 if (resolved == true) progress.markSynced()
             } else if (pin.kind != PinKind.SONG && (scanChanged || pin.kind == PinKind.PLAYLIST)) {
@@ -104,14 +105,14 @@ internal class PinSync(
         }
     }
 
-    private suspend fun backfillMoveTags(client: LibraryClient, progress: SyncProgress) {
-        val missing = repository.missingMoveTagIds()
-        absentMoveTags.retainAll(missing.toSet())
-        for (batch in missing.filterNot(absentMoveTags::contains).chunked(LibraryClient.TRACK_BATCH_SIZE)) {
+    private suspend fun backfillTrackTags(client: LibraryClient, progress: SyncProgress) {
+        val missing = (repository.missingMoveTagIds() + repository.missingBrowseTagIds()).toSet()
+        missingFromLibrary.retainAll(missing)
+        for (batch in missing.filterNot(missingFromLibrary::contains).chunked(LibraryClient.TRACK_BATCH_SIZE)) {
             val tracks = progress.fetch { client.tracks(batch) } ?: continue
             val found = tracks.filter { it.id in batch }
-            repository.saveMoveTags(found)
-            absentMoveTags.addAll(batch - found.mapTo(mutableSetOf()) { it.id })
+            repository.saveTrackTags(found)
+            missingFromLibrary.addAll(batch - found.mapTo(mutableSetOf()) { it.id })
         }
     }
 
@@ -150,7 +151,8 @@ private class SyncProgress {
     } catch (error: Exception) {
         when (error) {
             is SyncPaused, is CancellationException, is LibraryError.Unreachable,
-            is LibraryError.TrustRequired, is LibraryError.KeyChanged -> throw error
+            is LibraryError.TrustRequired, is LibraryError.KeyChanged, is LibraryError.ResponseRead -> throw error
+            is LibraryError.Server -> if (error.retryable) throw error else null.also { failed = true }
             else -> null.also { failed = true }
         }
     }

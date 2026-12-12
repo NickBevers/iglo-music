@@ -56,6 +56,7 @@ internal fun TrackRow(
     status: (@Composable () -> Unit)? = null,
     onOpenMenu: (() -> Unit)? = null,
     accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
+    cover: (@Composable () -> Unit)? = null,
     menu: @Composable () -> Unit,
 ) {
     val top = if (first) IgloRadii.md else 0.dp
@@ -115,6 +116,7 @@ internal fun TrackRow(
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
+                cover?.invoke()
                 Column(Modifier.weight(1f)) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),

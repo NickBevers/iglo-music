@@ -132,6 +132,7 @@ internal class PinSyncFixture(private val root: File) : AutoCloseable {
         .put("id", id).put("path", "$id.flac").put("title", title).put("albumId", album)
         .put("album", album).put("artist", "Artist").put("albumArtist", "Artist").put("artistId", "artist")
         .put("number", 3).put("disc", 2).put("duration", duration)
+        .put("genres", JSONArray(listOf("Rock", "Pop"))).put("year", 2005)
 
     override fun close() = library.close()
 }

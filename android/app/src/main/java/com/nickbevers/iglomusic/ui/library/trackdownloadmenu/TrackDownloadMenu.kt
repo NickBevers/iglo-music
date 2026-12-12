@@ -41,6 +41,7 @@ internal fun TrackDownloadMenu(
     showRefresh: Boolean = false,
     onOpenAlbum: (() -> Unit)? = null,
     showDownloadActions: Boolean = true,
+    allowDownload: Boolean = true,
     menuState: MutableState<Boolean> = remember(id) { mutableStateOf(false) },
     extraItems: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -83,7 +84,7 @@ internal fun TrackDownloadMenu(
                 },
             )
             val downloadActionsEnabled = state != null && (PinKind.SONG to id) !in state.busy
-            if (showRefresh) {
+            if (showRefresh && allowDownload) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.download_refresh)) },
                     enabled = downloadActionsEnabled,
@@ -94,7 +95,7 @@ internal fun TrackDownloadMenu(
                 )
             }
             when (action) {
-                SongDownloadAction.Download -> DropdownMenuItem(
+                SongDownloadAction.Download -> if (allowDownload) DropdownMenuItem(
                     text = { Text(stringResource(R.string.download_action)) },
                     enabled = downloadActionsEnabled,
                     onClick = {

@@ -1,5 +1,7 @@
 package com.nickbevers.iglomusic.ui.library
 
+import com.nickbevers.iglomusic.library.SongIndex
+import com.nickbevers.iglomusic.library.SongSort
 import com.nickbevers.iglomusic.library.model.Track
 import java.util.Locale
 import org.junit.Assert.assertEquals

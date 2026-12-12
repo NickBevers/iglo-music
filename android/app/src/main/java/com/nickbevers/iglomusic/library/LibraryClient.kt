@@ -35,7 +35,7 @@ class LibraryClient internal constructor(
     private val pinnedTls: () -> PinnedTls? = { null },
     private val network: Network? = null,
     private val onError: (LibraryError) -> Unit = {},
-) {
+) : LibraryCatalog {
     constructor(
         address: LibraryAddress,
         tokenStore: TokenStore,
@@ -52,10 +52,10 @@ class LibraryClient internal constructor(
     }
 
     suspend fun status(): Status = obj("status", Status::fromJson)
-    suspend fun artists(): List<Artist> = list("artists", Artist::fromJson)
-    suspend fun artist(id: String): ArtistView = obj("artists/${encode(id)}", ArtistView::fromJson)
-    suspend fun artistTracks(id: String): List<Track> = list("artists/${encode(id)}/tracks", Track::fromJson)
-    suspend fun tracks(): List<Track> = list("tracks", Track::fromJson)
+    override suspend fun artists(): List<Artist> = list("artists", Artist::fromJson)
+    override suspend fun artist(id: String): ArtistView = obj("artists/${encode(id)}", ArtistView::fromJson)
+    override suspend fun artistTracks(id: String): List<Track> = list("artists/${encode(id)}/tracks", Track::fromJson)
+    override suspend fun tracks(): List<Track> = list("tracks", Track::fromJson)
 
     suspend fun tracks(ids: Collection<String>): List<Track> =
         ids.distinct().chunked(TRACK_BATCH_SIZE).flatMap { batch ->
@@ -63,10 +63,13 @@ class LibraryClient internal constructor(
             list("tracks?ids=$query", Track::fromJson)
         }
     suspend fun track(id: String): Track? = obj("tracks/${encode(id)}", Track::fromJson, onNotFound = { null })
-    suspend fun albums(): List<Album> = list("albums", Album::fromJson)
-    suspend fun album(id: String): AlbumView = obj("albums/${encode(id)}", AlbumView::fromJson)
-    suspend fun genres(): List<Genre> = list("genres", Genre::fromJson)
+    override suspend fun albums(): List<Album> = list("albums", Album::fromJson)
+    override suspend fun album(id: String): AlbumView = obj("albums/${encode(id)}", AlbumView::fromJson)
+    override suspend fun genres(): List<Genre> = list("genres", Genre::fromJson)
     suspend fun genre(id: String): GenreView = obj("genres/${encode(id)}", GenreView::fromJson)
+    override suspend fun findGenre(id: String): GenreView? =
+        obj("genres/${encode(id)}", GenreView::fromJson, onNotFound = { null })
+    override suspend fun genreTracks(id: String): List<Track> = list("genres/${encode(id)}/tracks", Track::fromJson)
     suspend fun playlists(): List<Playlist> = list("playlists", Playlist::fromJson)
     suspend fun playlist(name: String): Playlist = obj("playlists/${encode(name)}", Playlist::fromJson)
     suspend fun createPlaylist(name: String): PlaylistWriteResult<Playlist> =
@@ -115,7 +118,7 @@ class LibraryClient internal constructor(
     private fun readPlaylist(stream: InputStream): Playlist =
         Playlist.fromJson(readJson(stream.readBody()) as? JSONObject ?: throw LibraryError.NotALibrary())
 
-    suspend fun search(query: String): SearchResult = obj("search?q=${encode(query)}", SearchResult::fromJson)
+    override suspend fun search(query: String): SearchResult = obj("search?q=${encode(query)}", SearchResult::fromJson)
 
     suspend fun cover(id: String, size: Int = 320): ByteArray? =
         request("albums/${encode(id)}/cover?size=$size", onNotFound = { null }) { connection ->
@@ -175,6 +178,7 @@ class LibraryClient internal constructor(
         onResponse: ((Int, HttpURLConnection) -> T?)? = null,
         read: suspend (HttpURLConnection) -> T,
     ): T = withContext(Dispatchers.IO) {
+        var receivedResponse = false
         try {
             val connection = openRequest(path, method, headers)
             try {
@@ -183,10 +187,11 @@ class LibraryClient internal constructor(
                     connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                 }
                 val code = connection.responseCode
+                receivedResponse = code != -1
                 onResponse?.invoke(code, connection)?.let { return@withContext it }
                 when {
                     code == HttpURLConnection.HTTP_UNAUTHORIZED -> throw LibraryError.WrongToken()
-                    code in 500..599 || code == 408 || code == 429 -> throw LibraryError.Unreachable()
+                    isRetryableStatus(code) -> throw LibraryError.Server(code)
                     code in 200..299 || (code == 416 && acceptUnsatisfiedRange) -> read(connection)
                     code == -1 || code in 300..399 -> throw LibraryError.NotALibrary()
                     else -> {
@@ -206,7 +211,11 @@ class LibraryClient internal constructor(
         } catch (error: IOException) {
             val changed = generateSequence<Throwable>(error) { it.cause }
                 .filterIsInstance<PeerKeyChanged>().firstOrNull()
-            fail(if (changed == null) LibraryError.Unreachable() else LibraryError.KeyChanged(changed.fingerprint))
+            fail(when {
+                changed != null -> LibraryError.KeyChanged(changed.fingerprint)
+                receivedResponse -> LibraryError.ResponseRead()
+                else -> LibraryError.Unreachable()
+            })
         } catch (_: JSONException) {
             fail(LibraryError.NotALibrary())
         } catch (error: LibraryError) {

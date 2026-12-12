@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.model.Album
+import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -66,17 +67,24 @@ internal fun <T> LazyGridScope.fullWidthItems(
 
 internal fun LazyGridScope.albums(
     albums: List<Album>,
-    client: LibraryClient,
+    client: LibraryClient?,
     covers: CoverLoader,
+    offline: OfflineRepository? = null,
     onAlbum: (String) -> Unit,
 ) {
     items(albums, key = { "album:${it.id}" }) { album ->
-        AlbumCard(album, client, covers) { onAlbum(album.id) }
+        AlbumCard(album, client, covers, offline) { onAlbum(album.id) }
     }
 }
 
 @Composable
-private fun AlbumCard(album: Album, client: LibraryClient, covers: CoverLoader, onClick: () -> Unit) {
+private fun AlbumCard(
+    album: Album,
+    client: LibraryClient?,
+    covers: CoverLoader,
+    offline: OfflineRepository?,
+    onClick: () -> Unit,
+) {
     val colors = LocalIgloColors.current
     Surface(
         onClick = onClick,
@@ -90,7 +98,10 @@ private fun AlbumCard(album: Album, client: LibraryClient, covers: CoverLoader, 
             Modifier.padding(start = IgloSpacing.sm, end = IgloSpacing.sm, top = IgloSpacing.sm, bottom = IgloSpacing.md),
             verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
         ) {
-            AlbumCover(covers, client, album.id.takeIf { album.cover != null }, null, Modifier.fillMaxWidth())
+            AlbumCover(
+                covers, client, album.id.takeIf { album.cover != null || offline != null }, null,
+                Modifier.fillMaxWidth(), offline,
+            )
             Text(album.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (album.artist.isNotBlank()) {
                 Text(

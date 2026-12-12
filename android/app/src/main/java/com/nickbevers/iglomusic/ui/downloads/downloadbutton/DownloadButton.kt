@@ -31,10 +31,11 @@ import com.nickbevers.iglomusic.ui.theme.IgloRadii
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 @Composable
-internal fun DownloadButton(item: PinEntity, downloads: DownloadsViewModel) {
+internal fun DownloadButton(item: PinEntity, downloads: DownloadsViewModel, allowDownload: Boolean = true) {
     val progress = remember(downloads, item.kind, item.key) { downloads.repository.state(item.kind, item.key) }
     val state by progress.collectAsStateWithLifecycle(null)
     val current = state ?: return
+    if (!allowDownload && current == PinState.None) return
     val busy by downloads.busy.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
     val status = current.status()
@@ -62,7 +63,7 @@ internal fun DownloadButton(item: PinEntity, downloads: DownloadsViewModel) {
         if (current != PinState.None) {
             DownloadMenu(
                 item, downloads, expanded, { expanded = false },
-                refreshLabel = R.string.retry_action.takeIf { current is PinState.Failed },
+                refreshLabel = R.string.retry_action.takeIf { allowDownload && current is PinState.Failed },
             )
         }
     }

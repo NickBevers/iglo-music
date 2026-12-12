@@ -6,6 +6,12 @@ import androidx.room.Upsert
 
 @Dao
 interface TrackDao {
+    @Query("""
+        SELECT track.* FROM track JOIN download ON download.trackId = track.id
+        WHERE download.state = 'DONE'
+    """)
+    suspend fun downloaded(): List<TrackEntity>
+
     @Query("SELECT * FROM track WHERE id = :id")
     suspend fun find(id: String): TrackEntity?
 
@@ -17,6 +23,15 @@ interface TrackDao {
         WHERE id = :id AND (albumArtist IS NULL OR disc IS NULL)
     """)
     suspend fun fillMoveTags(id: String, albumArtist: String, disc: Int)
+
+    @Query("SELECT id FROM track WHERE genre IS NULL OR year IS NULL ORDER BY id")
+    suspend fun idsMissingBrowseTags(): List<String>
+
+    @Query("""
+        UPDATE track SET genre = :genre, year = :year
+        WHERE id = :id AND (genre IS NOT :genre OR year IS NOT :year)
+    """)
+    suspend fun saveBrowseTags(id: String, genre: String, year: Int)
 
     @Upsert
     suspend fun upsert(tracks: List<TrackEntity>)

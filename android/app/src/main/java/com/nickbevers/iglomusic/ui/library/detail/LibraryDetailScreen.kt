@@ -10,16 +10,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.model.AlbumView
@@ -29,6 +31,7 @@ import com.nickbevers.iglomusic.ui.library.detail.playactions.PlayActions
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
 import com.nickbevers.iglomusic.ui.library.queuemorebutton.QueueMoreButton
+import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
@@ -36,6 +39,7 @@ import com.nickbevers.iglomusic.ui.albumgrid.albums
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
+import com.nickbevers.iglomusic.ui.browsing.LibrarySyncRefresh
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
@@ -43,6 +47,7 @@ import com.nickbevers.iglomusic.ui.downloads.rememberPinnedTracks
 import com.nickbevers.iglomusic.ui.downloads.downloadbutton.DownloadButton
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
 import com.nickbevers.iglomusic.ui.library.emptyMessage
+import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineLibraryNotice
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
 import com.nickbevers.iglomusic.ui.loadpanel.LoadPanel
 import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
@@ -62,20 +67,23 @@ internal fun LibraryDetailScreen(
     onPlaylistAdd: (PlaybackTrack) -> Unit,
     savedPin: PinEntity? = null,
 ) {
-    val model = viewModel { LibraryDetailViewModel(kind) }
-    LaunchedEffect(model, source, id) {
-        model.detail.show(source, id)
-        if (kind == DetailKind.ARTIST) model.artistSongs.show(source, id)
+    val unknownGenre = stringResource(R.string.offline_library_unknown_genre)
+    val app = LocalContext.current.applicationContext as IgloMusicApplication
+    val model = viewModel { LibraryDetailViewModel(kind, downloads.repository.downloadedLibrary, app.defaultNetwork) }
+    LifecycleResumeEffect(model, source, id) {
+        model.show(source, id)
+        onPauseOrDispose { model.hide() }
     }
-    val artistSongs by model.artistSongs.state.collectAsStateWithLifecycle()
+    LibrarySyncRefresh(downloads, model.detail::refreshOffline)
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
     val state by model.detail.state.collectAsStateWithLifecycle()
-    val page = (state as? LibraryState.Loaded)?.data
-    val fallback = savedPin?.takeIf { page == null || (kind == DetailKind.ARTIST && artistSongs !is LibraryState.Loaded) }
+    val loaded = state as? LibraryState.Loaded
+    val fallback = savedPin?.takeIf { state == LibraryState.Loading || state == LibraryState.NeedsConnection }
     val localTracks = rememberPinnedTracks(fallback)
-    val tracks = when (page) {
+    val artistSongs by model.artistSongs.state.collectAsStateWithLifecycle()
+    val tracks = when (val page = loaded?.data) {
         is LibraryDetail.AlbumPage -> page.album.trackList
-        is LibraryDetail.Albums -> (artistSongs as? LibraryState.Loaded)?.data
+        is LibraryDetail.Albums -> page.localTracks ?: (artistSongs as? LibraryState.Loaded)?.data
         null -> null
     }
     val playback = rememberPlaybackList(
@@ -83,12 +91,12 @@ internal fun LibraryDetailScreen(
         onQueueAdd,
     )
 
-    if (savedPin != null && page == null) {
+    if (fallback != null) {
         AlbumGrid {
             fullWidth("saved-heading") {
-                DetailHeading(savedPin.title) {
-                    DownloadButton(savedPin, downloads)
-                    QueueMoreButton(savedPin.title, playback.tracks.isNotEmpty()) { playback.add(it) }
+                DetailHeading(fallback.title) {
+                    DownloadButton(fallback, downloads)
+                    QueueMoreButton(fallback.title, playback.tracks.isNotEmpty()) { playback.add(it) }
                 }
             }
             fullWidth("saved-play-actions") { PlayActions(playback) }
@@ -102,53 +110,74 @@ internal fun LibraryDetailScreen(
     }
 
     LoadPanel(state, onConnect, model.detail::retry) { loaded ->
+        val offline = downloads.repository.takeIf { loaded.offline }
+        val localCovers = covers.takeIf { loaded.offline }
         AlbumGrid {
+            loaded.notice?.let { message ->
+                fullWidth("offline-notice") { OfflineLibraryNotice(message, model.detail::retry) }
+            }
             when (val page = loaded.data) {
                 is LibraryDetail.Albums -> {
+                    val showTracks = page.localTracks != null || kind == DetailKind.ARTIST
+                    val title = page.title.ifBlank { unknownGenre }
                     fullWidth("detail-heading") {
-                        if (kind == DetailKind.ARTIST) {
-                            DetailHeading(page.title) {
-                                DownloadButton(PinEntity(PinKind.ARTIST, id, page.title, null, 0, null), downloads)
-                                QueueMoreButton(page.title, playback.tracks.isNotEmpty()) { playback.add(it) }
+                        DetailHeading(title) {
+                            if (kind == DetailKind.ARTIST) {
+                                DownloadButton(
+                                    PinEntity(PinKind.ARTIST, id, page.title, null, 0, null), downloads,
+                                    allowDownload = !loaded.offline,
+                                )
                             }
-                        } else {
-                            ScreenHeading(page.title, Modifier.padding(bottom = IgloSpacing.lg))
+                            if (showTracks) QueueMoreButton(title, playback.tracks.isNotEmpty()) { playback.add(it) }
                         }
                     }
-                    if (kind == DetailKind.ARTIST) {
-                        fullWidth("artist-play-actions") { PlayActions(playback) }
-                    }
+                    if (showTracks) fullWidth("group-play-actions") { PlayActions(playback) }
                     if (page.albums.isEmpty()) emptyMessage(R.string.library_no_albums)
-                    albums(page.albums, loaded.client, covers, onAlbum)
-                    if (kind == DetailKind.ARTIST) {
-                        fullWidth("artist-tracks") {
+                    albums(page.albums, loaded.client, covers, offline, onAlbum)
+                    if (showTracks) {
+                        fullWidth("group-tracks") {
                             ScreenHeading(
                                 stringResource(R.string.library_tracks),
                                 Modifier.padding(vertical = IgloSpacing.sm),
                                 section = true,
                             )
                         }
-                        when (val songs = artistSongs) {
-                            is LibraryState.Loaded ->
-                                trackList(playback, downloads, trackDownloads, onPlaylistAdd, numbered = false, showAlbum = true)
-                            else -> if (localTracks.isNotEmpty()) {
-                                trackList(playback, downloads, trackDownloads, onPlaylistAdd, numbered = false, showAlbum = true)
-                            } else {
-                                fullWidth("artist-tracks-status") { LoadStatus(songs, onConnect, model.artistSongs::retry) }
+                        if (tracks == null) {
+                            fullWidth("artist-songs-status") {
+                                LoadStatus(artistSongs, onConnect, model.artistSongs::retry)
                             }
+                        } else {
+                            trackList(
+                                playback, downloads, trackDownloads, onPlaylistAdd, numbered = false, showAlbum = true,
+                                allowDownload = !loaded.offline, localCovers = localCovers,
+                            )
                         }
                     }
                 }
                 is LibraryDetail.AlbumPage -> {
                     fullWidth("album-heading") {
-                        AlbumHeader(page.album, loaded.client, covers) {
+                        AlbumHeader(page.album, loaded.client, covers, offline) {
                             val album = page.album
-                            DownloadButton(PinEntity(PinKind.ALBUM, id, album.name, album.artist, 0, null), downloads)
+                            DownloadButton(
+                                PinEntity(PinKind.ALBUM, id, album.name, album.artist, 0, null), downloads,
+                                allowDownload = !loaded.offline,
+                            )
                             QueueMoreButton(album.name, playback.tracks.isNotEmpty()) { playback.add(it) }
                         }
                     }
                     fullWidth("album-play-actions") { PlayActions(playback) }
-                    trackList(playback, downloads, trackDownloads, onPlaylistAdd)
+                    trackList(
+                        playback, downloads, trackDownloads, onPlaylistAdd,
+                        allowDownload = !loaded.offline, localCovers = localCovers,
+                    )
+                }
+                null -> {
+                    savedPin?.let { pin ->
+                        fullWidth("saved-heading") {
+                            DetailHeading(pin.title) { DownloadButton(pin, downloads, allowDownload = !loaded.offline) }
+                        }
+                    }
+                    emptyMessage(R.string.library_no_tracks)
                 }
             }
         }
@@ -170,8 +199,9 @@ private fun DetailHeading(title: String, action: @Composable () -> Unit) {
 @Composable
 private fun AlbumHeader(
     album: AlbumView,
-    client: LibraryClient,
+    client: LibraryClient?,
     covers: CoverLoader,
+    offline: OfflineRepository?,
     action: @Composable () -> Unit,
 ) {
     Row(
@@ -182,9 +212,10 @@ private fun AlbumHeader(
         AlbumCover(
             covers,
             client,
-            album.id.takeIf { album.cover != null },
+            album.id.takeIf { album.cover != null || offline != null },
             stringResource(R.string.library_cover_description, album.name),
             Modifier.weight(0.42f, fill = false).widthIn(max = 180.dp).fillMaxWidth(),
+            offline,
         )
         Column(Modifier.weight(0.58f), verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
             ScreenHeading(album.name)

@@ -30,7 +30,7 @@ class OfflineDatabaseMigrationTest {
             db.execSQL("INSERT INTO cover VALUES ('album', 320, 'DONE')")
         }
 
-        helper.runMigrationsAndValidate(name, 4, true).use { db ->
+        helper.runMigrationsAndValidate(name, 5, true).use { db ->
             db.query("SELECT title, createdAt, lastResolvedAt, missingSince FROM pin WHERE kind = 'ALBUM'").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("Album", it.getString(0))
@@ -39,12 +39,14 @@ class OfflineDatabaseMigrationTest {
                 assertTrue(it.isNull(3))
                 assertFalse(it.moveToNext())
             }
-            db.query("SELECT id, albumArtist, disc FROM track ORDER BY id").use {
+            db.query("SELECT id, albumArtist, disc, genre, year FROM track ORDER BY id").use {
                 for (id in listOf("other", "song")) {
                     assertTrue(it.moveToNext())
                     assertEquals(id, it.getString(0))
                     assertTrue(it.isNull(1))
                     assertTrue(it.isNull(2))
+                    assertTrue(it.isNull(3))
+                    assertTrue(it.isNull(4))
                 }
                 assertFalse(it.moveToNext())
             }
@@ -93,4 +95,34 @@ class OfflineDatabaseMigrationTest {
             db.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
         }
     }
+
+    @Test
+    fun migrationFromVersionFourKeepsDownloadedRows() {
+        val name = "offline-migration-v4.db"
+        helper.createDatabase(name, 4).use { db ->
+            db.execSQL("""
+                INSERT INTO track (id, title, artist, album, albumId, number, durationSec, extension, size, albumArtist, disc)
+                VALUES ('song', 'Song', 'Artist', 'Album', 'album', 1, 12.5, 'flac', 4, 'Album Artist', 2)
+            """)
+            db.execSQL("INSERT INTO download VALUES ('song', 'DONE', 4, 4, NULL, NULL, 21)")
+        }
+
+        helper.runMigrationsAndValidate(name, 5, true).use { db ->
+            db.query("""
+                SELECT track.id, albumArtist, disc, genre, year, bytes
+                FROM track JOIN download ON download.trackId = track.id
+                WHERE download.state = 'DONE'
+            """).use {
+                assertTrue(it.moveToFirst())
+                assertEquals("song", it.getString(0))
+                assertEquals("Album Artist", it.getString(1))
+                assertEquals(2, it.getInt(2))
+                assertTrue(it.isNull(3))
+                assertTrue(it.isNull(4))
+                assertEquals(4L, it.getLong(5))
+                assertFalse(it.moveToNext())
+            }
+        }
+    }
+
 }

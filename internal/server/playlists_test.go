@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NickBevers/iglo-music/api"
 	"github.com/NickBevers/iglo-music/internal/library"
@@ -319,5 +320,87 @@ func TestPlaylistResolvesMovesUntilSaved(t *testing.T) {
 	decodePlaylist(t, playlistRequest(h, "PUT", mix, `{"tracks":["`+library.TrackID(from)+`"],"exact":true}`, p.Version, "1"), 200)
 	if data := string(playlistBytes(t, path)); !strings.HasSuffix(data, "../audio/newer.opus\n") {
 		t.Fatalf("saved file %s", data)
+	}
+}
+
+func TestPlaylistUsesRememberedMetadataForUnavailableTrack(t *testing.T) {
+	s := &Server{}
+	const artist = "Simon - Garfunkel"
+	const song = "song.mp3"
+	f := newFixture(t, map[string]library.Meta{
+		song: {Title: "The Song", Artist: artist, Duration: 61.25, Audio: true},
+	}, s)
+	data := t.TempDir()
+	cache := filepath.Join(data, "library.json")
+	scan := func() {
+		t.Helper()
+		if err := s.Library.Scan(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Library = library.New(f.root, cache, f.lib.Probe, nil, t.Logf)
+	scan()
+	h := s.Handler()
+	const list = "/api/playlists"
+	const mix = list + "/Mix"
+	decodePlaylist(t, playlistRequest(h, "POST", list, `{"name":"Mix"}`, "", "1"), 201)
+	body := `{"tracks":["` + library.TrackID(song) + `"]}`
+	decodePlaylist(t, playlistRequest(h, "PUT", mix, body, "", "1"), 200)
+
+	path := filepath.Join(f.root, song)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	scan()
+	s.Library = library.New(f.root, cache, f.lib.Probe, nil, t.Logf)
+	got := decodePlaylist(t, playlistRequest(h, "GET", mix, "", "", ""), 200)
+	want := []api.UnavailableTrack{{ID: library.TrackID(song), Title: "The Song", Artist: artist, Duration: 61.25}}
+	if !reflect.DeepEqual(got.Unavailable, want) {
+		t.Fatalf("unavailable %+v, want %+v", got.Unavailable, want)
+	}
+
+	state := filepath.Join(data, "missing-tracks.json")
+	stamp := time.Unix(100, 0)
+	if err := os.Chtimes(state, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	scan()
+	info, err := os.Stat(state)
+	if err != nil || !info.ModTime().Equal(stamp) {
+		t.Fatalf("unchanged state was written: %v, %v", info, err)
+	}
+
+	if err := os.WriteFile(path, []byte("audio"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scan()
+	s.Library = library.New(f.root, cache, f.lib.Probe, nil, t.Logf)
+	if _, ok := s.Library.Index().MissingTrackAt(song); ok {
+		t.Fatal("restored path is still in the missing track state")
+	}
+}
+
+func TestPlaylistUsesEXTINFForUnavailableUntaggedTrack(t *testing.T) {
+	s := &Server{}
+	const song = "untagged.mp3"
+	f := newFixture(t, map[string]library.Meta{song: {Duration: 199.5, Audio: true}}, s)
+	h := s.Handler()
+	const mix = "/api/playlists/Mix"
+	decodePlaylist(t, playlistRequest(h, "POST", "/api/playlists", `{"name":"Mix"}`, "", "1"), 201)
+	path := filepath.Join(s.Playlists.Dir, "Mix.m3u8")
+	data := "#EXTM3U\n#EXTINF:200,Real Artist - Real Title\n../audio/" + song + "\n"
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(f.root, song)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.lib.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := decodePlaylist(t, playlistRequest(h, "GET", mix, "", "", ""), 200)
+	want := []api.UnavailableTrack{{ID: library.TrackID(song), Title: "Real Title", Artist: "Real Artist", Duration: 200}}
+	if !reflect.DeepEqual(got.Unavailable, want) {
+		t.Fatalf("unavailable %+v, want %+v", got.Unavailable, want)
 	}
 }

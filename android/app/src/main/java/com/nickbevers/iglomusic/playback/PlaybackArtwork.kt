@@ -3,8 +3,11 @@ package com.nickbevers.iglomusic.playback
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.core.net.toUri
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CacheBitmapLoader
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.nickbevers.iglomusic.library.LibraryError
@@ -22,6 +25,15 @@ internal class PlaybackArtwork(
     private val offline: OfflineRepository,
     private val streaming: StreamingAccess,
 ) : BitmapLoader {
+    private val cache = CacheBitmapLoader(this)
+
+    override fun loadBitmapFromMetadata(metadata: MediaMetadata): ListenableFuture<Bitmap>? {
+        metadata.artworkData?.let { return cache.decodeBitmap(it) }
+        val albumId = metadata.extras?.getString(EXTRA_ALBUM_ID)?.takeIf { it.isNotEmpty() } ?: return null
+        // Keep the cache key inside the loader so the platform gets just the bitmap.
+        return cache.loadBitmap("iglo-cover://$albumId".toUri())
+    }
+
     override fun supportsMimeType(mimeType: String): Boolean = mimeType.startsWith("image/")
 
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> = load { data }

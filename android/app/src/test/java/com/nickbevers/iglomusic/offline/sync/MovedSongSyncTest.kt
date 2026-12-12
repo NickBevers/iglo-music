@@ -3,7 +3,14 @@ package com.nickbevers.iglomusic.offline.sync
 import com.nickbevers.iglomusic.offline.db.DownloadState
 import com.nickbevers.iglomusic.offline.db.PinKind.ALBUM
 import com.nickbevers.iglomusic.offline.db.PinKind.SONG
+import com.nickbevers.iglomusic.offline.sameSong
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,7 +112,7 @@ class MovedSongSyncTest {
     }
 
     @Test
-    fun anOldRowWithoutMoveTagsDoesNotMatch() = exercise {
+    fun anOldRowWithoutMoveTagsKeepsTheDownload() = exercise {
         album("a", "old")
         pin(ALBUM, "a")
         val old = download("old")
@@ -116,7 +123,59 @@ class MovedSongSyncTest {
         runSync()
 
         assertFalse(old.exists())
-        assertEquals(DownloadState.QUEUED, storage.downloadRows.getValue("new").state)
+        assertEquals(DownloadState.DONE, storage.downloadRows.getValue("new").state)
+        assertEquals(mapOf("old" to "new"), moved)
+    }
+
+    @Test
+    fun fileSizesDistinguishSongsWithTheSameTags() = exercise {
+        albumTracks("a", track("oldA", title = "same").put("size", 1), track("oldB", title = "same").put("size", 2))
+        pin(ALBUM, "a")
+        download("oldA")
+        download("oldB").writeBytes(byteArrayOf(2, 2))
+        albumTracks("a", track("newA", title = "same").put("size", 2), track("newB", title = "same").put("size", 1))
+
+        runSync()
+
+        assertEquals(mapOf("oldA" to "newB", "oldB" to "newA"), moved)
+        assertArrayEquals(byteArrayOf(2, 2), files.song("newA", "flac").readBytes())
+        assertArrayEquals(byteArrayOf(1), files.song("newB", "flac").readBytes())
+        assertEquals(2L, storage.trackRows.getValue("newA").size)
+    }
+
+    @Test
+    fun onlyUnknownTagsAreWildcardsOnTheStoredRow() = exercise {
+        album("a", "old")
+        pin(ALBUM, "a")
+        val stored = storage.trackRows.getValue("old")
+        val candidate = stored.copy(id = "new")
+
+        assertTrue(stored.copy(albumArtist = null).sameSong(candidate))
+        assertTrue(stored.copy(disc = null).sameSong(candidate))
+        assertFalse(stored.copy(albumArtist = null).sameSong(candidate.copy(disc = 1)))
+        assertFalse(stored.copy(disc = null).sameSong(candidate.copy(albumArtist = "Other")))
+        assertFalse(candidate.sameSong(stored.copy(albumArtist = null)))
+        assertFalse(candidate.sameSong(stored.copy(disc = null)))
+    }
+
+    @Test
+    fun legacyFirstDiscIntroDoesNotReplaceDifferentSizedSecondDiscIntro() = exercise {
+        albumTracks(
+            "a",
+            track("firstDisc", title = "Intro").put("number", 1).put("disc", 1),
+            track("secondDisc", title = "Intro").put("number", 1).put("disc", 2),
+        )
+        pin(ALBUM, "a")
+        val old = download("firstDisc")
+        val legacy = storage.trackRows.getValue("firstDisc")
+        storage.trackRows["firstDisc"] = legacy.copy(albumArtist = null, disc = null, size = null)
+        albumTracks("a", track("movedSecondDisc", title = "Intro").put("number", 1).put("disc", 2).put("size", 2))
+
+        runSync()
+
+        assertFalse(old.exists())
+        assertFalse(files.song("movedSecondDisc", "flac").exists())
+        assertEquals(DownloadState.QUEUED, storage.downloadRows.getValue("movedSecondDisc").state)
         assertTrue(moved.isEmpty())
     }
 
@@ -175,6 +234,59 @@ class MovedSongSyncTest {
         assertTrue(old.exists())
         assertEquals(setOf("old"), storage.downloadRows.keys)
         assertTrue(moved.isEmpty())
+    }
+
+    @Test
+    fun twoMissingSongPinsCannotClaimTheSameReplacement() = exercise {
+        respond("/api/tracks?ids=first", "[${track("first", title = "same")}]")
+        respond("/api/tracks?ids=second", "[${track("second", title = "same")}]")
+        pin(SONG, "first")
+        pin(SONG, "second")
+        val first = download("first")
+        val second = download("second")
+        respond("/api/tracks?ids=first,second", "[]")
+        search("same Artist", track("new", title = "same"))
+
+        runSync()
+
+        assertTrue(first.exists())
+        assertTrue(second.exists())
+        assertTrue(saved(SONG, "first")?.missingSince != null)
+        assertTrue(saved(SONG, "second")?.missingSince != null)
+        assertTrue(moved.isEmpty())
+    }
+
+    @Test
+    fun unpinDoesNotWaitForStalledCompetingSongLookup() = exercise {
+        respond("/api/tracks?ids=old", "[${track("old", title = "same")}]")
+        respond("/api/tracks?ids=other", "[${track("other", title = "same")}]")
+        pin(SONG, "old")
+        pin(SONG, "other")
+        val original = checkNotNull(saved(SONG, "old"))
+        respond("/api/tracks?ids=old", "[]")
+        search("same Artist", track("new", title = "same"))
+
+        val lookupStarted = CompletableDeferred<Unit>()
+        val releaseLookup = CountDownLatch(1)
+        beforeReply = { path ->
+            if (path == "/api/tracks?ids=other") {
+                lookupStarted.complete(Unit)
+                releaseLookup.await(10, TimeUnit.SECONDS)
+            }
+        }
+        coroutineScope {
+            val resolving = async { repository.resolve(original) }
+            try {
+                withTimeout(5_000) { lookupStarted.await() }
+                withTimeout(1_000) { repository.unpin(SONG, "old") }
+                assertNull(saved(SONG, "old"))
+                assertFalse(resolving.isCompleted)
+            } finally {
+                releaseLookup.countDown()
+            }
+            resolving.await()
+        }
+        assertNull(saved(SONG, "new"))
     }
 
     @Test

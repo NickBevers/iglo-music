@@ -21,6 +21,13 @@ internal fun JSONObject.integer(key: String): Int =
 internal fun JSONObject.optionalInt(key: String): Int? =
     if (isNull(key)) null else integer(key)
 
+internal fun JSONObject.optionalLong(key: String): Long? =
+    if (isNull(key)) null else when (val value = opt(key)) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> invalidField(key)
+    }
+
 internal fun JSONObject.decimal(key: String): Double =
     (opt(key) as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: invalidField(key)
 

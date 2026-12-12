@@ -18,6 +18,7 @@ data class Track(
     val duration: Double,
     val cover: Boolean,
     val bpm: Double,
+    val size: Long? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject): Track = Track(
@@ -36,6 +37,7 @@ data class Track(
             duration = json.decimal("duration"),
             cover = json.optionalFlag("cover") ?: false,
             bpm = json.optionalDecimal("bpm") ?: 0.0,
+            size = json.optionalLong("size")?.takeIf { it > 0 },
         )
     }
 }

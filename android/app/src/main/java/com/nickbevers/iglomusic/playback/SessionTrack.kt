@@ -1,7 +1,6 @@
 package com.nickbevers.iglomusic.playback
 
 import android.os.Bundle
-import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
@@ -10,7 +9,7 @@ import com.nickbevers.iglomusic.offline.requireSafeFileId
 internal const val EXTRA_SHUFFLE = "iglo.shuffle"
 internal const val EXTRA_STOPPED = "iglo.stopped"
 internal const val EXTRA_SKIPPED = "iglo.skipped"
-private const val EXTRA_ALBUM_ID = "iglo.albumId"
+internal const val EXTRA_ALBUM_ID = "iglo.albumId"
 private const val EXTRA_DURATION = "iglo.durationMs"
 private const val EXTRA_EXTENSION = "iglo.extension"
 private const val EXTRA_SLOT = "iglo.slot"
@@ -38,10 +37,7 @@ internal fun PlaybackTrack.validateSource() {
 
 @UnstableApi
 internal fun PlaybackTrack.mediaItem(slot: Int): MediaItem {
-    val cover = albumId.takeIf { it.isNotEmpty() }?.let {
-        requireSafeFileId(it)
-        "iglo-cover://$it".toUri()
-    }
+    validateSource()
     return MediaItem.Builder()
         .setMediaId(id)
         .setUri(source().uri().toString())
@@ -50,7 +46,6 @@ internal fun PlaybackTrack.mediaItem(slot: Int): MediaItem {
                 .setTitle(title)
                 .setArtist(artist)
                 .setAlbumTitle(album)
-                .setArtworkUri(cover)
                 .setExtras(Bundle().apply {
                     putString(EXTRA_ALBUM_ID, albumId)
                     putLong(EXTRA_DURATION, durationMs)

@@ -17,7 +17,6 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
-import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -161,7 +160,7 @@ class PlaybackService : MediaSessionService() {
         )
         val active = MediaSession.Builder(this, controls)
             .setSessionActivity(openApp)
-            .setBitmapLoader(CacheBitmapLoader(PlaybackArtwork(scope, app.offlineRepository, app.streamingAccess)))
+            .setBitmapLoader(PlaybackArtwork(scope, app.offlineRepository, app.streamingAccess))
             .setCallback(SessionCallback())
             .build()
         session = active

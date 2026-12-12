@@ -32,11 +32,11 @@ internal fun Playlist.entries(localId: String, remote: Boolean = false): List<Pl
     }
 }
 
-internal fun PlaylistEntryEntity.downloadTrack(): TrackEntity {
+internal fun PlaylistEntryEntity.downloadTrack(size: Long?): TrackEntity {
     requireSafeFileId(trackId)
     if (albumId.isNotEmpty()) requireSafeFileId(albumId)
     return TrackEntity(
-        trackId, title, artist, album, albumId, number, durationSec, extension, size = null, albumArtist, disc,
+        trackId, title, artist, album, albumId, number, durationSec, extension, size, albumArtist, disc,
     )
 }
 

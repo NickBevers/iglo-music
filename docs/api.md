@@ -64,6 +64,8 @@ expect the warning once and compare the fingerprint before trusting it.
 Tracks without tags still show: the title is the file name, the artist
 "Unknown artist" and the album "Singles".
 
+Track `size` is the file size in bytes and is omitted when unknown.
+
 ## Cover sizes
 
 `size` is the longest side in pixels that the client wants. The cover comes
@@ -130,7 +132,9 @@ playlist returns 404.
 The detail view includes `unavailable` when there are lines inside the
 library whose tracks are absent. An entry has a zero-based `position` in
 the order of lines inside the library, the track `id` for its path, and
-`title`, `artist` and `duration` in seconds from its `#EXTINF` when present.
+`title`, `artist` and `duration` in seconds. The library keeps these fields
+for up to 10,000 former paths with a title tag and an artist or album tag.
+Other paths use `#EXTINF` when present.
 The first ` - ` in `#EXTINF` text splits artist and title.
 The file name without its extension supplies the title when there is no
 `#EXTINF`. Lines outside the library are excluded from positions and still
@@ -145,7 +149,8 @@ already in the playlist. Each retained unavailable line keeps its
 library always stay at the end.
 
 A scan can recognize a moved song when its metadata, file extension and
-duration match uniquely. Both files need a title tag and either an artist
+duration match uniquely. File sizes must also match when both are known.
+Both files need a title tag and either an artist
 or album tag. A playlist with an old path then shows the song at its new
 path. If the destination disappears without another move, the old path
 becomes unavailable. The scan leaves the `.m3u8` file alone. Saving the

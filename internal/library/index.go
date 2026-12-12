@@ -19,6 +19,7 @@ type Index struct {
 	order   []string // track IDs by artist, album, disc, number, title
 	byPath  map[string]trackPath
 	moves   map[string]string
+	missing map[string]*missingTrack
 	albums  map[string]*group[api.Album]
 	artists map[string]*group[api.Artist]
 	genres  map[string]*group[api.Genre]

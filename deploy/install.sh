@@ -143,6 +143,7 @@ if [[ ! -e $config ]]; then
         write_setting LIBRARY_TOKEN_FILE "$library_token_file"
         write_setting DEVICE "$device"
         write_setting LISTEN ':8791'
+        write_setting LISTEN_TLS ':8793'
         write_setting STATE '/var/lib/iglo-music-player/state.json'
         write_setting TOKEN_FILE "$token_file"
     } > "$config_tmp"
@@ -190,3 +191,18 @@ if ! systemctl restart iglo-music-player.service || ! { sleep 3; systemctl is-ac
     fail 'The Iglo music player service did not stay active.'
 fi
 printf '%s\n' 'Iglo music player is running. Edit /etc/iglo-music-player/player.conf to change its settings.'
+read_setting LISTEN_TLS
+if [[ -z $setting_line || -n $setting_value ]]; then
+    read_setting STATE
+    # Give the service time to create its TLS key.
+    for attempt in 1 2 3 4 5; do
+        if fingerprint=$(runuser -u iglo-music-player -- /usr/local/bin/iglo-music-player \
+            -fingerprint -state "$setting_value" 2>&1); then
+            break
+        fi
+        [[ $attempt -lt 5 ]] || fail "$fingerprint"
+        sleep 1
+    done
+    printf 'Player fingerprint: %s\n' "$fingerprint"
+    printf '%s\n' 'Compare this fingerprint in the Android app when pairing.'
+fi

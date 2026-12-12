@@ -5,12 +5,14 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -18,16 +20,9 @@ import (
 func TestLoadOrCreate(t *testing.T) {
 	dir := t.TempDir()
 	before := time.Now().Truncate(time.Second)
-	pair, fingerprint, err := LoadOrCreate(dir)
+	pair, fingerprint, err := LoadOrCreate(dir, "iglo-music-library")
 	if err != nil {
 		t.Fatal(err)
-	}
-	_, reused, err := LoadOrCreate(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reused != fingerprint {
-		t.Fatalf("fingerprint changed from %s to %s", fingerprint, reused)
 	}
 	info, err := os.Stat(filepath.Join(dir, keyFile))
 	if err != nil {
@@ -35,6 +30,26 @@ func TestLoadOrCreate(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("key mode is %o, want 600", info.Mode().Perm())
+	}
+	certInfo, err := os.Stat(filepath.Join(dir, certFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	existing, reused, err := LoadOrCreate(dir, "iglo-music-player")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reused != fingerprint || !bytes.Equal(existing.Leaf.Raw, pair.Leaf.Raw) {
+		t.Fatal("the requested name changed the existing TLS pair")
+	}
+	for file, oldInfo := range map[string]os.FileInfo{certFile: certInfo, keyFile: info} {
+		newInfo, err := os.Stat(filepath.Join(dir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !os.SameFile(oldInfo, newInfo) || !newInfo.ModTime().Equal(oldInfo.ModTime()) {
+			t.Errorf("%s was rewritten", file)
+		}
 	}
 	if !regexp.MustCompile(`^[0-9A-F]{4}( [0-9A-F]{4}){15}$`).MatchString(fingerprint) {
 		t.Fatalf("bad fingerprint format %q", fingerprint)
@@ -77,7 +92,7 @@ func TestDamagedPairIsPreserved(t *testing.T) {
 	for _, file := range []string{certFile, keyFile} {
 		t.Run(file, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "tls")
-			if _, _, err := LoadOrCreate(dir); err != nil {
+			if _, _, err := LoadOrCreate(dir, "iglo-music-player"); err != nil {
 				t.Fatal(err)
 			}
 			path := filepath.Join(dir, file)
@@ -92,8 +107,9 @@ func TestDamagedPairIsPreserved(t *testing.T) {
 				}
 				saved[name] = content
 			}
-			if _, _, err := LoadOrCreate(dir); err == nil {
-				t.Error("loaded a corrupt pair")
+			if _, _, err := LoadOrCreate(dir, "iglo-music-player"); err == nil ||
+				!strings.Contains(err.Error(), "failed to find any PEM data") || strings.Contains(err.Error(), dir) {
+				t.Errorf("got %v, want a PEM error without a path", err)
 			}
 			for name, want := range saved {
 				got, err := os.ReadFile(filepath.Join(dir, name))
@@ -104,13 +120,28 @@ func TestDamagedPairIsPreserved(t *testing.T) {
 			if err := os.Remove(path); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := LoadOrCreate(dir); err == nil {
-				t.Error("loaded an incomplete pair")
+			if _, _, err := LoadOrCreate(dir, "iglo-music-player"); !errors.Is(err, os.ErrNotExist) ||
+				strings.Contains(err.Error(), dir) {
+				t.Errorf("got %v, want a missing file error without a path", err)
 			}
 			if _, err := os.Lstat(path); !os.IsNotExist(err) {
 				t.Errorf("missing file was recreated: %v", err)
 			}
 		})
+	}
+}
+
+func TestWithoutPathKeepsCause(t *testing.T) {
+	for _, tt := range []struct {
+		err   error
+		cause error
+	}{
+		{&os.PathError{Op: "open", Path: "/private/cert.pem", Err: syscall.EACCES}, syscall.EACCES},
+		{&os.LinkError{Op: "rename", Old: "/private/tmp", New: "/private/tls", Err: syscall.ENOSPC}, syscall.ENOSPC},
+	} {
+		if got := withoutPath(tt.err); !errors.Is(got, tt.cause) || got.Error() != tt.cause.Error() {
+			t.Errorf("got %v, want %v", got, tt.cause)
+		}
 	}
 }
 
@@ -124,7 +155,7 @@ func TestConcurrentCreation(t *testing.T) {
 	results := make(chan result, callers)
 	for range callers {
 		go func() {
-			_, fp, err := LoadOrCreate(dir)
+			_, fp, err := LoadOrCreate(dir, "iglo-music-library")
 			results <- result{fp, err}
 		}()
 	}

@@ -10,6 +10,7 @@ import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.playback.SkippedTrack
 import com.nickbevers.iglomusic.library.SongIndex
 import com.nickbevers.iglomusic.library.SongSort
+import com.nickbevers.iglomusic.ui.confirmationsheet.ConfirmationSheetState
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -79,6 +80,26 @@ class PlaybackViewModelTest {
         val stopped = model.ui.first()
         assertTrue(stopped.canToggle)
         assertFalse(stopped.canSeek)
+    }
+
+    @Test
+    fun clearingTheQueueRequiresConfirmation() {
+        controller.state.value = PlaybackState(queue = listOf(first, second), currentIndex = 0)
+        val sheet = ConfirmationSheetState()
+        sheet.open()
+        assertTrue(sheet.visible)
+        sheet.dismiss()
+        sheet.confirm(model.controller::clear)
+        assertFalse(sheet.visible)
+        assertTrue(model.snapshot().hasQueue)
+        assertEquals(0, controller.clears)
+
+        sheet.open()
+        sheet.confirm(model.controller::clear)
+        sheet.confirm(model.controller::clear)
+        assertFalse(sheet.visible)
+        assertFalse(model.snapshot().hasQueue)
+        assertEquals(1, controller.clears)
     }
 
     @Test
@@ -185,6 +206,8 @@ private class FakePlaybackController : PlaybackController {
     val adds = mutableListOf<Pair<Boolean, List<PlaybackTrack>>>()
     val starts = mutableListOf<Start>()
     val repeats = mutableListOf<PlaybackRepeat>()
+    var clears = 0
+        private set
 
     override fun playableTracks(tracks: List<PlaybackTrack>) = available.map { ids ->
         tracks.map { it.id }.filter { it in ids }.toSet()
@@ -201,7 +224,10 @@ private class FakePlaybackController : PlaybackController {
 
     override fun removeAt(index: Int) = Unit
     override fun move(from: Int, to: Int) = Unit
-    override fun clear() = Unit
+    override fun clear() {
+        clears++
+        state.value = PlaybackState()
+    }
     override fun jumpTo(index: Int) = Unit
     override fun playPause() = Unit
     override fun next() = Unit

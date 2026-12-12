@@ -1,4 +1,4 @@
-package com.nickbevers.iglomusic.ui.playlists.playlistchoicetile
+package com.nickbevers.iglomusic.ui.sheetactiontile
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,23 +33,26 @@ import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 @Composable
-internal fun PlaylistChoiceTile(
+internal fun SheetActionTile(
     @DrawableRes icon: Int,
     @StringRes label: Int,
-    @StringRes description: Int,
-    enabled: Boolean,
-    busy: Boolean,
+    description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    destructive: Boolean = false,
 ) {
-    val spoken = stringResource(description)
     val progress = stringResource(R.string.playlist_conflict_saving)
     val shape = MaterialTheme.shapes.large
+    val colors = MaterialTheme.colorScheme
+    val background = if (destructive) colors.errorContainer else colors.secondaryContainer
+    val tint = if (destructive) colors.onErrorContainer else colors.onSecondaryContainer
     Column(
-        modifier.clip(shape).heightIn(min = 48.dp)
+        modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).clip(shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {
-                contentDescription = spoken
+                contentDescription = description
                 if (busy) stateDescription = progress
             },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -56,10 +60,9 @@ internal fun PlaylistChoiceTile(
     ) {
         Box(
             Modifier.fillMaxWidth().heightIn(min = 76.dp).clip(shape)
-                .background(MaterialTheme.colorScheme.secondaryContainer),
+                .background(background),
             contentAlignment = Alignment.Center,
         ) {
-            val tint = MaterialTheme.colorScheme.onSecondaryContainer
             if (busy) {
                 CircularProgressIndicator(Modifier.size(24.dp).clearAndSetSemantics {}, color = tint, strokeWidth = 2.dp)
             } else {
@@ -69,6 +72,7 @@ internal fun PlaylistChoiceTile(
         Text(
             stringResource(label),
             Modifier.padding(bottom = IgloSpacing.xs).clearAndSetSemantics {},
+            color = if (destructive) colors.error else colors.onSurface,
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelLarge,
         )

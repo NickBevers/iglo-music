@@ -15,7 +15,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -24,7 +23,8 @@ import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
-import com.nickbevers.iglomusic.ui.dialog.IgloDialog
+import com.nickbevers.iglomusic.ui.confirmationsheet.ConfirmationSheet
+import com.nickbevers.iglomusic.ui.confirmationsheet.rememberConfirmationSheetState
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
 import com.nickbevers.iglomusic.ui.library.queueadditems.QueueAddItems
@@ -46,7 +46,7 @@ internal fun TrackDownloadMenu(
     extraItems: @Composable ColumnScope.() -> Unit = {},
 ) {
     var expanded by menuState
-    var confirming by rememberSaveable(id) { mutableStateOf(false) }
+    val removal = rememberConfirmationSheetState(id)
     val item = PinEntity(PinKind.SONG, id, title, artist, 0, null)
     val action = if (showDownloadActions) state?.actionFor(id) else null
     Box {
@@ -128,7 +128,7 @@ internal fun TrackDownloadMenu(
                     },
                     onClick = {
                         expanded = false
-                        if (action.owner == null) confirming = true else downloads.removeSong(item, allowFileRemoval = false)
+                        if (action.owner == null) removal.open() else downloads.removeSong(item, allowFileRemoval = false)
                     },
                 )
                 null -> Unit
@@ -136,22 +136,16 @@ internal fun TrackDownloadMenu(
             extraItems()
         }
     }
-    if (confirming && action is SongDownloadAction.Remove) {
-        IgloDialog(
+    if (removal.visible && action is SongDownloadAction.Remove) {
+        val message = if (action.owner == null) stringResource(R.string.download_song_remove_file, title)
+        else stringResource(R.string.download_song_stays_with, action.owner)
+        ConfirmationSheet(
             title = R.string.download_remove,
-            onDismiss = { confirming = false },
-            confirmLabel = R.string.download_remove,
-            confirmDescription = stringResource(R.string.download_remove_description, title),
-            onConfirm = {
-                confirming = false
-                downloads.removeSong(item, allowFileRemoval = action.owner == null)
-            },
-            dismissLabel = R.string.cancel_action,
-        ) {
-            Text(
-                if (action.owner == null) stringResource(R.string.download_song_remove_file, title)
-                else stringResource(R.string.download_song_stays_with, action.owner),
-            )
-        }
+            message = message,
+            label = R.string.download_remove,
+            description = stringResource(R.string.download_remove_description, title),
+            onDismiss = removal::dismiss,
+            onConfirm = { removal.confirm { downloads.removeSong(item, allowFileRemoval = action.owner == null) } },
+        )
     }
 }

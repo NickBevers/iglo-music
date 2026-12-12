@@ -15,6 +15,7 @@ import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.download.NoOpDownloadScheduler
 import com.nickbevers.iglomusic.secure.FakeTokenStore
+import com.nickbevers.iglomusic.ui.confirmationsheet.ConfirmationSheetState
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -108,6 +110,48 @@ class DownloadsViewModelTest {
 
             assertEquals(DownloadsViewModel.Event.Message(R.string.download_sync_empty), model.events.first())
             assertEquals(saved, repo.pins.first().single())
+        }
+    }
+
+    @Test
+    fun removingAnAlbumDownloadRequiresConfirmation() = runTest {
+        val album = item.copy(kind = PinKind.ALBUM)
+        checkRemovalSheet(album) { model -> model.remove(album) }
+    }
+
+    @Test
+    fun removingAnUnsharedTrackDownloadRequiresConfirmation() = runTest {
+        val song = item.copy(kind = PinKind.SONG, key = "song")
+        checkRemovalSheet(song) { model -> model.removeSong(song, allowFileRemoval = true) }
+    }
+
+    private suspend fun TestScope.checkRemovalSheet(
+        pin: PinEntity,
+        remove: (DownloadsViewModel) -> Unit,
+    ) {
+        val storage = FakeOfflineStorage()
+        storage.transaction { storage.pins().upsert(pin) }
+        val repo = OfflineRepository(
+            storage, OfflineFileStore(folder.root), { error("Library should not be used") }, NoOpDownloadScheduler,
+        )
+        val model = DownloadsViewModel(repo, { false }, {})
+        val sheet = ConfirmationSheetState()
+        try {
+            sheet.open()
+            assertTrue(sheet.visible)
+            sheet.dismiss()
+            sheet.confirm { remove(model) }
+            runCurrent()
+            assertFalse(sheet.visible)
+            assertEquals(listOf(pin), repo.pins.first())
+
+            sheet.open()
+            sheet.confirm { remove(model) }
+            model.busy.first { it.isEmpty() }
+            assertFalse(sheet.visible)
+            assertTrue(repo.pins.first().isEmpty())
+        } finally {
+            model.viewModelScope.cancel()
         }
     }
 

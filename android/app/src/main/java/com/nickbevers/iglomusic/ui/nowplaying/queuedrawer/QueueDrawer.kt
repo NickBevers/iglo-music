@@ -57,7 +57,8 @@ import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
-import com.nickbevers.iglomusic.ui.dialog.IgloDialog
+import com.nickbevers.iglomusic.ui.confirmationsheet.ConfirmationSheet
+import com.nickbevers.iglomusic.ui.confirmationsheet.rememberConfirmationSheetState
 import com.nickbevers.iglomusic.ui.nowplaying.queuedrawer.queuerow.QueueRow
 import com.nickbevers.iglomusic.ui.theme.IgloRadii
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -83,7 +84,7 @@ internal fun QueueDrawer(
     val unavailable by controller.unavailableQueueIds.collectAsStateWithLifecycle(emptySet())
     val list = rememberLazyListState(initial.currentIndex.coerceAtLeast(0))
     var menu by remember { mutableStateOf<Int?>(null) }
-    var confirming by rememberSaveable { mutableStateOf(false) }
+    val clear = rememberConfirmationSheetState()
     var expanded by rememberSaveable { mutableStateOf(false) }
 
     Dialog(
@@ -159,7 +160,7 @@ internal fun QueueDrawer(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = { confirming = true }, enabled = queue.tracks.isNotEmpty()) {
+                        TextButton(onClick = clear::open, enabled = queue.tracks.isNotEmpty()) {
                             Text(stringResource(R.string.local_queue_clear))
                         }
                         TextButton(onClick = onDismiss) { Text(stringResource(R.string.local_queue_close)) }
@@ -202,19 +203,15 @@ internal fun QueueDrawer(
             }
             SnackbarHost(snackbar)
         }
-        if (confirming) {
-            IgloDialog(
+        if (clear.visible) {
+            ConfirmationSheet(
                 title = R.string.local_queue_clear_title,
-                onDismiss = { confirming = false },
-                confirmLabel = R.string.local_queue_clear,
-                dismissLabel = R.string.cancel_action,
-                onConfirm = {
-                    confirming = false
-                    controller.clear()
-                },
-            ) {
-                Text(stringResource(R.string.local_queue_clear_body))
-            }
+                message = stringResource(R.string.local_queue_clear_body),
+                label = R.string.local_queue_clear,
+                description = stringResource(R.string.sheet_queue_clear_description),
+                onDismiss = clear::dismiss,
+                onConfirm = { clear.confirm(controller::clear) },
+            )
         }
     }
 }

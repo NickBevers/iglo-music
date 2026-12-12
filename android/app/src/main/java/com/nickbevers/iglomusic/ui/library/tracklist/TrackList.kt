@@ -45,7 +45,9 @@ internal fun LazyGridScope.trackList(
             first = index == 0,
             last = index == tracks.lastIndex,
         ) {
-            TrackDownloadMenu(track.id, track.title, track.artist, downloads, trackDownloads)
+            TrackDownloadMenu(track.id, track.title, track.artist, downloads, trackDownloads, onQueueAdd = { next ->
+                playback.add(next, index)
+            })
         }
     }
 }

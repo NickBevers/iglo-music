@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -64,6 +65,7 @@ import com.nickbevers.iglomusic.ui.library.detail.LibraryDetailScreen
 import com.nickbevers.iglomusic.ui.miniplayer.MiniPlayer
 import com.nickbevers.iglomusic.ui.nowplaying.NowPlaying
 import com.nickbevers.iglomusic.ui.playback.PlaybackViewModel
+import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.settings.SettingsDialog
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -102,6 +104,13 @@ fun IgloFrame(
     val playbackState = playback.ui.collectAsStateWithLifecycle(remember(playback) { playback.snapshot() })
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val onQueueAdd = remember(scope, snackbar, resources) {
+        { result: QueueAddResult ->
+            scope.launch { snackbar.showSnackbar(result.message(resources)) }
+            Unit
+        }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(downloads, lifecycle, context, resources) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -123,6 +132,11 @@ fun IgloFrame(
     }
     LaunchedEffect(playback, lifecycle, resources) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch {
+                playback.controller.queueErrors.collect { message ->
+                    launch { snackbar.showSnackbar(message) }
+                }
+            }
             playback.controller.state.collect { state ->
                 val message = playback.takeNotice(state) ?: return@collect
                 launch {
@@ -145,6 +159,11 @@ fun IgloFrame(
         }
     }
     var nowPlaying by rememberSaveable { mutableStateOf(false) }
+    val hasQueue by remember(playbackState) { derivedStateOf { playbackState.value.hasQueue } }
+    LaunchedEffect(hasQueue) {
+        if (!hasQueue) nowPlaying = false
+    }
+    val showNowPlaying = nowPlaying && hasQueue
     val navController = rememberNavController()
     val scrollToTop = remember {
         Tab.entries.associateWith { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
@@ -209,7 +228,7 @@ fun IgloFrame(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { if (!nowPlaying) SnackbarHost(snackbar) },
+        snackbarHost = { if (!showNowPlaying) SnackbarHost(snackbar) },
         topBar = {
             FrameTopBar(
                 showBack = showBack,
@@ -266,6 +285,7 @@ fun IgloFrame(
                             onAlbum = { openDetail(DetailKind.ALBUM, it, tab) },
                             downloads = downloads,
                             playbackController = playback.controller,
+                            onQueueAdd = onQueueAdd,
                             savedPin = savedPin,
                         )
                     }
@@ -291,7 +311,7 @@ fun IgloFrame(
                     val source by model.source.collectAsStateWithLifecycle()
                     LibraryScreen(
                         source, model.covers, connectFromContent, scrollToTop.getValue(Tab.LIBRARY), downloads,
-                        playback.controller,
+                        playback.controller, onQueueAdd,
                     ) { kind, id -> openDetail(kind, id) }
                 }
                 detailPages(Tab.LIBRARY)
@@ -305,6 +325,7 @@ fun IgloFrame(
                         scrollToTop.getValue(Tab.DOWNLOADS),
                         libraryReachable = libraryReachable,
                         playbackController = playback.controller,
+                        onQueueAdd = onQueueAdd,
                         onOpenSongAlbum = { openDetail(DetailKind.ALBUM, it, Tab.DOWNLOADS) },
                     ) { item ->
                         val kind = DetailKind.entries.first { it.pinKind == item.kind }
@@ -341,7 +362,7 @@ fun IgloFrame(
     // The host handles Back inside a tab. At the root, restore the previous tab.
     BackHandler(enabled = canReturnToTab, onBack = ::goBack)
 
-    if (nowPlaying) {
+    if (showNowPlaying) {
         NowPlaying(
             playbackState.value,
             playback,

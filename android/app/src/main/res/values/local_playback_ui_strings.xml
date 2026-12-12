@@ -21,7 +21,6 @@
     <string name="local_time_elapsed">%1$s elapsed</string>
     <string name="local_time_remaining">%1$s remaining</string>
     <string name="local_time_remaining_display">−%1$s</string>
-    <string name="local_up_next">Up next: %1$s</string>
     <string name="local_track_unavailable">Playback details are unavailable.</string>
     <string name="local_track_format">This audio format is unavailable.</string>
     <string name="local_track_stream_unavailable">Not downloaded. Connect to your library on Wi-Fi to stream.</string>

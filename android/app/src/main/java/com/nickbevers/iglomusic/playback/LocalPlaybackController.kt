@@ -3,9 +3,11 @@ package com.nickbevers.iglomusic.playback
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
+import androidx.media3.session.SessionResult
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -17,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -29,6 +32,7 @@ internal class LocalPlaybackController(
     private val scope: CoroutineScope,
     private val downloadedIds: Flow<Set<String>>,
     private val streamingReady: Flow<Boolean>,
+    libraryTrackIds: suspend (Set<String>) -> Set<String>?,
 ) : PlaybackController {
     private val mutableState = MutableStateFlow(PlaybackState())
     override val state = mutableState.asStateFlow()
@@ -38,6 +42,7 @@ internal class LocalPlaybackController(
     private var client: MediaController? = null
     private var positionSampler: Job? = null
     private var queue: List<PlaybackTrack> = emptyList()
+    private var queueSlots: List<Int> = emptyList()
     private var tracksBySlot: Map<Int, PlaybackTrack> = emptyMap()
     private var skippedSlots: IntArray? = null
     private var skipped: List<SkippedTrack> = emptyList()
@@ -47,7 +52,7 @@ internal class LocalPlaybackController(
             if (client !== controller) return
             disconnect()
             mutableState.value = PlaybackState()
-            if (pending.isNotEmpty()) connect()
+            if (pending.isNotEmpty() || mutableState.subscriptionCount.value > 0) connect()
         }
 
         override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
@@ -75,25 +80,82 @@ internal class LocalPlaybackController(
     override fun playableTracks(tracks: List<PlaybackTrack>): Flow<Set<String>> =
         playableTracks(tracks, downloadedIds, streamingReady)
 
+    override val unavailableQueueIds = QueueAvailability(libraryTrackIds, SystemClock::elapsedRealtime).observe(
+        state.map { it.queue }.distinctUntilChanged().map { tracks ->
+            tracks.filter { supportsPlaybackFormat(it.extension) }.mapTo(mutableSetOf()) { it.id }
+        }.distinctUntilChanged(),
+        downloadedIds,
+        streamingReady,
+    )
+
+    private val editErrors = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    override val queueErrors: Flow<String> = editErrors
+
     override fun play(tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean) {
-        val queue = tracks.toList()
-        command { controller ->
-            val items = try {
-                queue.mapIndexed { slot, track -> track.mediaItem(slot, shuffle.takeIf { slot == 0 }) }
-            } catch (_: IllegalArgumentException) {
-                mutableState.value = state.value.copy(error = context.getString(R.string.playback_invalid_track))
-                return@command
-            }
-            if (items.isEmpty()) {
-                controller.stop()
-                controller.setMediaItems(emptyList())
-            } else {
-                controller.setMediaItems(items, startIndex.coerceIn(items.indices), 0)
-                controller.prepare()
-                controller.play()
-            }
+        if (tracks.isEmpty()) clear() else editTracks(QueueEdit.PLAY, tracks) {
+            putInt(EXTRA_INDEX, startIndex)
+            putBoolean(EXTRA_SHUFFLE, shuffle)
         }
     }
+
+    override fun addToQueue(tracks: List<PlaybackTrack>, next: Boolean, onAdded: () -> Unit) {
+        if (tracks.isNotEmpty()) editTracks(QueueEdit.ADD, tracks, onAdded) { putBoolean(EXTRA_NEXT, next) }
+    }
+
+    override fun removeAt(index: Int) = editQueue(QueueEdit.REMOVE) { putInt(EXTRA_INDEX, index) }
+    override fun move(from: Int, to: Int) = editQueue(QueueEdit.MOVE) {
+        putInt(EXTRA_INDEX, from)
+        putInt(EXTRA_TO, to)
+    }
+
+    override fun clear() = editQueue(QueueEdit.CLEAR)
+    override fun jumpTo(index: Int) = editQueue(QueueEdit.JUMP) { putInt(EXTRA_INDEX, index) }
+
+    private fun editTracks(
+        edit: QueueEdit,
+        tracks: List<PlaybackTrack>,
+        onSuccess: () -> Unit = {},
+        arguments: Bundle.() -> Unit,
+    ) {
+        if (tracks.size > MAX_QUEUE_TRACKS) {
+            editErrors.tryEmit(context.getString(R.string.local_queue_limit))
+            return
+        }
+        try {
+            tracks.forEach(PlaybackTrack::validateSource)
+        } catch (_: IllegalArgumentException) {
+            editErrors.tryEmit(context.getString(R.string.playback_invalid_track))
+            return
+        }
+        editQueue(edit, onSuccess) {
+            putBinder(EXTRA_TRACKS, QueueTracks(tracks.toList()))
+            arguments()
+        }
+    }
+
+    private fun editQueue(edit: QueueEdit, onSuccess: () -> Unit = {}, arguments: Bundle.() -> Unit = {}) =
+        command { controller ->
+            val args = Bundle().apply {
+                putString(EXTRA_EDIT, edit.name)
+                arguments()
+            }
+            val result = controller.sendCustomCommand(queueCommand, args)
+            result.addListener({
+                if (!result.isCancelled && client === controller) {
+                    val response = try {
+                        Futures.getDone(result)
+                    } catch (_: ExecutionException) {
+                        null
+                    }
+                    when {
+                        response?.resultCode == SessionResult.RESULT_SUCCESS -> onSuccess()
+                        response?.extras?.getBoolean(EXTRA_QUEUE_LIMIT) == true ->
+                            editErrors.tryEmit(context.getString(R.string.local_queue_limit))
+                        else -> editErrors.tryEmit(context.getString(R.string.local_queue_edit_failed))
+                    }
+                }
+            }, ContextCompat.getMainExecutor(context))
+        }
 
     override fun playPause() = command { controller ->
         if (controller.mediaItemCount == 0) return@command
@@ -124,18 +186,11 @@ internal class LocalPlaybackController(
 
     override fun seekTo(positionMs: Long) = command { it.seekTo(positionMs.coerceAtLeast(0)) }
 
-    override fun setShuffle(enabled: Boolean) = command { controller ->
-        val args = Bundle().apply { putBoolean(EXTRA_SHUFFLE, enabled) }
-        controller.sendCustomCommand(shuffleCommand, args)
+    override fun setShuffle(enabled: Boolean) = editQueue(QueueEdit.SHUFFLE) {
+        putBoolean(EXTRA_SHUFFLE, enabled)
     }
 
-    override fun setRepeat(repeat: PlaybackRepeat) = command {
-        it.repeatMode = when (repeat) {
-            PlaybackRepeat.OFF -> Player.REPEAT_MODE_OFF
-            PlaybackRepeat.ONE -> Player.REPEAT_MODE_ONE
-            PlaybackRepeat.ALL -> Player.REPEAT_MODE_ALL
-        }
-    }
+    override fun setRepeat(repeat: PlaybackRepeat) = command { it.repeatMode = repeat.mediaRepeat() }
 
     private fun command(action: (MediaController) -> Unit) {
         scope.launch {
@@ -191,6 +246,7 @@ internal class LocalPlaybackController(
         positionSampler?.cancel()
         positionSampler = null
         queue = emptyList()
+        queueSlots = emptyList()
         tracksBySlot = emptyMap()
         skippedSlots = null
         skipped = emptyList()
@@ -203,6 +259,7 @@ internal class LocalPlaybackController(
             val item = controller.getMediaItemAt(index)
             item.playbackTrack().also { bySlot[item.queueSlot()] = it }
         }
+        queueSlots = bySlot.keys.toList()
         tracksBySlot = bySlot
     }
 
@@ -216,12 +273,12 @@ internal class LocalPlaybackController(
             skippedSlots = slots
             skipped = buildList {
                 slots?.forEach { slot ->
-                    tracksBySlot[slot]?.let { add(SkippedTrack(it.id, it.title)) }
+                    tracksBySlot[slot]?.let { add(SkippedTrack(it.id, it.title, slot)) }
                 }
             }
         }
         val status = when {
-            queue.isEmpty() || controller.playbackState == Player.STATE_IDLE ||
+            queue.isEmpty() || extras.getBoolean(EXTRA_STOPPED) ||
                 controller.playbackState == Player.STATE_ENDED -> PlaybackStatus.STOPPED
             controller.isPlaying -> PlaybackStatus.PLAYING
             controller.playWhenReady && controller.playbackState == Player.STATE_BUFFERING -> PlaybackStatus.BUFFERING
@@ -231,13 +288,10 @@ internal class LocalPlaybackController(
             status = status,
             positionMs = if (status == PlaybackStatus.STOPPED) 0 else controller.currentPosition,
             queue = queue,
+            queueSlots = queueSlots,
             currentIndex = if (queue.isEmpty()) -1 else controller.currentMediaItemIndex,
             shuffle = extras.getBoolean(EXTRA_SHUFFLE),
-            repeat = when (controller.repeatMode) {
-                Player.REPEAT_MODE_ONE -> PlaybackRepeat.ONE
-                Player.REPEAT_MODE_ALL -> PlaybackRepeat.ALL
-                else -> PlaybackRepeat.OFF
-            },
+            repeat = controller.playbackRepeat(),
             skipped = skipped,
             error = if (status == PlaybackStatus.STOPPED && skipped.isNotEmpty()) {
                 context.getString(skippedMessage(skipped.size, queue.size))

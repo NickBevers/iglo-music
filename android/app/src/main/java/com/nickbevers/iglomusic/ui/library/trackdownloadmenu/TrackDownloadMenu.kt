@@ -25,6 +25,7 @@ import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.ui.dialog.IgloDialog
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
+import com.nickbevers.iglomusic.ui.library.queueadditems.QueueAddItems
 
 @Composable
 internal fun TrackDownloadMenu(
@@ -33,6 +34,7 @@ internal fun TrackDownloadMenu(
     artist: String?,
     downloads: DownloadsViewModel,
     state: TrackDownloads?,
+    onQueueAdd: (Boolean) -> Unit,
     showRefresh: Boolean = false,
     onOpenAlbum: (() -> Unit)? = null,
 ) {
@@ -43,7 +45,6 @@ internal fun TrackDownloadMenu(
     Box {
         IconButton(
             onClick = { expanded = true },
-            enabled = state != null && (PinKind.SONG to id) !in state.busy,
             modifier = Modifier.size(48.dp),
         ) {
             Icon(
@@ -61,9 +62,15 @@ internal fun TrackDownloadMenu(
                     },
                 )
             }
+            QueueAddItems { next ->
+                expanded = false
+                onQueueAdd(next)
+            }
+            val downloadActionsEnabled = state != null && (PinKind.SONG to id) !in state.busy
             if (showRefresh) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.download_refresh)) },
+                    enabled = downloadActionsEnabled,
                     onClick = {
                         expanded = false
                         downloads.refresh(item)
@@ -73,6 +80,7 @@ internal fun TrackDownloadMenu(
             when (action) {
                 SongDownloadAction.Download -> DropdownMenuItem(
                     text = { Text(stringResource(R.string.download_action)) },
+                    enabled = downloadActionsEnabled,
                     onClick = {
                         expanded = false
                         downloads.pin(item)
@@ -89,6 +97,7 @@ internal fun TrackDownloadMenu(
                     onClick = {},
                 )
                 is SongDownloadAction.Remove -> DropdownMenuItem(
+                    enabled = downloadActionsEnabled,
                     text = {
                         Column {
                             Text(stringResource(R.string.download_remove))

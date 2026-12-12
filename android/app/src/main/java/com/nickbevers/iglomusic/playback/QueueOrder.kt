@@ -23,25 +23,70 @@ internal fun nextPlayableIndex(index: Int, count: Int, repeatAll: Boolean, faile
     return null
 }
 
-/** Each item has a unique slot even when several items have the same track ID. */
+internal data class QueueSelection(val index: Int, val play: Boolean)
+
+internal fun selectionAfterRemoval(index: Int, current: Int, size: Int, repeatAll: Boolean): QueueSelection =
+    when {
+        size == 1 -> QueueSelection(-1, false)
+        index < current -> QueueSelection(current - 1, false)
+        index != current -> QueueSelection(current, false)
+        index < size - 1 -> QueueSelection(index, true)
+        repeatAll -> QueueSelection(0, true)
+        else -> QueueSelection(size - 2, false)
+    }
+
+internal fun queueInsertIndex(size: Int, current: Int, next: Boolean): Int =
+    if (next && current in 0 until size) current + 1 else size
+
+/** Slots distinguish separate copies of the same track. */
 internal class QueueOrder(private val random: Random = Random.Default) {
     var shuffled = false
         private set
+    var original: List<Int> = emptyList()
+        private set
+    private var nextSlot = 0
 
-    fun newOrder(count: Int, start: Int, shuffle: Boolean = shuffled): List<Int> {
-        val slots = (0 until count).toList()
-        if (!shuffle || slots.isEmpty()) return slots
-        return listOf(start) + slots.filter { it != start }.shuffled(random)
+    fun restore(shuffle: Boolean, original: List<Int>, slots: List<Int>) {
+        shuffled = shuffle
+        this.original = original.toList()
+        nextSlot = (slots.maxOrNull() ?: -1) + 1
     }
 
-    fun startQueue(shuffle: Boolean) {
+    fun newOrder(count: Int, start: Int, shuffle: Boolean = shuffled): List<Int> {
+        val slots = List(count) { nextSlot++ }
         shuffled = shuffle
+        original = slots.takeIf { shuffle }.orEmpty()
+        if (!shuffle || slots.isEmpty()) return slots
+        val selected = slots[start]
+        return listOf(selected) + slots.filter { it != selected }.shuffled(random)
+    }
+
+    fun add(count: Int, afterSlot: Int?): List<Int> {
+        val added = List(count) { nextSlot++ }
+        if (shuffled) {
+            val at = if (afterSlot == null) original.size else original.indexOf(afterSlot) + 1
+            original = buildList(original.size + added.size) {
+                addAll(original.subList(0, at))
+                addAll(added)
+                addAll(original.subList(at, original.size))
+            }
+        }
+        return added
+    }
+
+    fun remove(slot: Int) {
+        if (shuffled) original = original.filterNot { it == slot }
+    }
+
+    fun clear() {
+        original = emptyList()
     }
 
     fun setShuffle(current: List<Int>, index: Int, enabled: Boolean): List<Int> {
         if (shuffled == enabled) return current
         shuffled = enabled
-        if (!enabled) return current.sorted()
+        if (!enabled) return original.also { original = emptyList() }
+        original = current.toList()
         val prefix = (index + 1).coerceIn(0, current.size)
         return current.take(prefix) + current.drop(prefix).shuffled(random)
     }

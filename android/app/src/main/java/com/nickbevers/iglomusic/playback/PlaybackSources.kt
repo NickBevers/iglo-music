@@ -10,6 +10,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceException
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.LibraryConnection
+import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.offline.requireSafeFileId
 import com.nickbevers.iglomusic.settings.StreamingSettings
 import java.io.File
@@ -79,6 +80,12 @@ internal class StreamingAccess(
     }
 
     suspend fun reachableEndpoint(): StreamingEndpoint? = endpoints.get()
+
+    suspend fun libraryTrackIds(ids: Set<String>): Set<String>? = try {
+        reachableEndpoint()?.client?.tracks(ids)?.mapTo(mutableSetOf()) { it.id }
+    } catch (_: LibraryError) {
+        null
+    }
 
     @Media3OptIn(UnstableApi::class)
     suspend fun streamEndpoint(): StreamingEndpoint? {

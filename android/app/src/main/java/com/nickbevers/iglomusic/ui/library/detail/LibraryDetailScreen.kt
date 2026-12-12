@@ -29,7 +29,9 @@ import com.nickbevers.iglomusic.offline.db.OfflineDatabase
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.library.detail.playactions.PlayActions
+import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
+import com.nickbevers.iglomusic.ui.library.queuemorebutton.QueueMoreButton
 import kotlinx.coroutines.flow.map
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
@@ -59,6 +61,7 @@ internal fun LibraryDetailScreen(
     onAlbum: (String) -> Unit,
     downloads: DownloadsViewModel,
     playbackController: PlaybackController,
+    onQueueAdd: (QueueAddResult) -> Unit,
     savedPin: PinEntity? = null,
 ) {
     val model = viewModel { LibraryDetailViewModel(kind) }
@@ -90,12 +93,16 @@ internal fun LibraryDetailScreen(
     }
     val playback = rememberPlaybackList(
         playbackController, if (tracks == null) localTracks else remember(tracks) { tracks.map(PlaybackTrack::from) },
+        onQueueAdd,
     )
 
     if (savedPin != null && page == null) {
         AlbumGrid {
             fullWidth("saved-heading") {
-                DetailHeading(savedPin.title) { DownloadButton(savedPin, downloads) }
+                DetailHeading(savedPin.title) {
+                    DownloadButton(savedPin, downloads)
+                    QueueMoreButton(savedPin.title, playback.tracks.isNotEmpty()) { playback.add(it) }
+                }
             }
             fullWidth("saved-play-actions") { PlayActions(playback) }
             if (localTracks.isNotEmpty()) {
@@ -115,6 +122,7 @@ internal fun LibraryDetailScreen(
                         if (kind == DetailKind.ARTIST) {
                             DetailHeading(page.title) {
                                 DownloadButton(PinEntity(PinKind.ARTIST, id, page.title, null, 0, null), downloads)
+                                QueueMoreButton(page.title, playback.tracks.isNotEmpty()) { playback.add(it) }
                             }
                         } else {
                             ScreenHeading(page.title, Modifier.padding(bottom = IgloSpacing.lg))
@@ -149,6 +157,7 @@ internal fun LibraryDetailScreen(
                         AlbumHeader(page.album, loaded.client, covers) {
                             val album = page.album
                             DownloadButton(PinEntity(PinKind.ALBUM, id, album.name, album.artist, 0, null), downloads)
+                            QueueMoreButton(album.name, playback.tracks.isNotEmpty()) { playback.add(it) }
                         }
                     }
                     fullWidth("album-play-actions") { PlayActions(playback) }
@@ -159,6 +168,9 @@ internal fun LibraryDetailScreen(
                     fullWidth("playlist-heading") {
                         DetailHeading(playlist.name) {
                             DownloadButton(PinEntity(PinKind.PLAYLIST, id, playlist.name, null, 0, null), downloads)
+                            QueueMoreButton(playlist.name, playback.tracks.isNotEmpty() || playlist.missing > 0) {
+                                playback.add(it, missing = playlist.missing)
+                            }
                         }
                     }
                     fullWidth("playlist-play-actions") { PlayActions(playback) }

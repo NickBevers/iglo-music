@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.playback
 
+import android.content.res.Resources
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,11 +19,24 @@ internal data class TrackPlayback(
     val play: (() -> Unit)?,
 )
 
+internal data class QueueAddResult(val next: Boolean, val added: Int, val skipped: Int) {
+    fun message(resources: Resources): String {
+        val confirmation = resources.getString(if (next) R.string.local_plays_next else R.string.local_added_to_queue)
+        val skipText = resources.getQuantityString(R.plurals.local_queue_skipped, skipped, skipped)
+        return when {
+            added == 0 -> skipText
+            skipped == 0 -> confirmation
+            else -> resources.getString(R.string.local_queue_add_with_skips, confirmation, skipText)
+        }
+    }
+}
+
 internal class PlaybackList(
     private val controller: PlaybackController,
     val tracks: List<PlaybackTrack?>,
     private val playableIds: Set<String>,
     private val currentId: String?,
+    private val onQueueAdd: (QueueAddResult) -> Unit = {},
 ) {
     private fun canPlay(track: PlaybackTrack?) = track != null && track.id in playableIds
 
@@ -49,6 +63,17 @@ internal class PlaybackList(
         if (index != null) playFrom(index, shuffle)
     }
 
+    fun add(next: Boolean, index: Int? = null, missing: Int = 0) {
+        val selection = if (index == null) tracks else listOf(tracks[index])
+        val playable = selection.filter(::canPlay).filterNotNull()
+        val result = QueueAddResult(next, playable.size, selection.size - playable.size + missing)
+        if (playable.isNotEmpty()) {
+            controller.addToQueue(playable, next) { onQueueAdd(result) }
+        } else if (result.skipped > 0) {
+            onQueueAdd(result)
+        }
+    }
+
     private fun playFrom(index: Int, shuffle: Boolean = false) {
         if (!canPlay(tracks[index])) return
         val queue = tracks.filterNotNull()
@@ -61,6 +86,7 @@ internal class PlaybackList(
 internal fun rememberPlaybackList(
     controller: PlaybackController,
     tracks: List<PlaybackTrack?>,
+    onQueueAdd: (QueueAddResult) -> Unit,
 ): PlaybackList {
     val availability = remember(controller, tracks) { controller.playableTracks(tracks.filterNotNull()) }
     val playable by availability.collectAsStateWithLifecycle(emptySet())
@@ -68,7 +94,7 @@ internal fun rememberPlaybackList(
         controller.state.map { it.currentTrack?.id }.distinctUntilChanged()
     }
     val currentId by current.collectAsStateWithLifecycle(null)
-    return remember(controller, tracks, playable, currentId) {
-        PlaybackList(controller, tracks, playable, currentId)
+    return remember(controller, tracks, playable, currentId, onQueueAdd) {
+        PlaybackList(controller, tracks, playable, currentId, onQueueAdd)
     }
 }

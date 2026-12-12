@@ -142,7 +142,7 @@ func run(ctx context.Context, root, playlists, data, listen, listenTLS, tokenFil
 
 	srv := &server.Server{
 		Library:   lib,
-		Playlists: &playlist.Store{Dir: playlists, Library: root},
+		Playlists: &playlist.Store{Dir: playlists, Library: root, StateFile: filepath.Join(data, "playlists.json"), Logf: log.Printf},
 		Covers:    &media.Covers{Dir: filepath.Join(data, "covers")},
 		Token:     token,
 		Scan:      scan,

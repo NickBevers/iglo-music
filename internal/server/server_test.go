@@ -61,6 +61,9 @@ func (f *fixture) call(t *testing.T, method, path string, body any, out any) int
 		reader = bytes.NewReader(data)
 	}
 	req, _ := http.NewRequest(method, f.srv.URL+path, reader)
+	if method != http.MethodGet {
+		req.Header.Set("X-Iglo-Request", "1")
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

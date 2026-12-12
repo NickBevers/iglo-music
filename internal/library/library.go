@@ -39,12 +39,14 @@ type Library struct {
 	Analyze Analyzer
 	Logf    func(format string, args ...any)
 
-	index    atomic.Pointer[Index]
-	scan     sync.Mutex // one scan at a time
-	scanning atomic.Bool
-	mu       sync.Mutex
-	scanned  time.Time
-	lastErr  string
+	index      atomic.Pointer[Index]
+	scan       sync.Mutex // one scan at a time
+	scanning   atomic.Bool
+	moves      []trackMove
+	movesDirty bool
+	mu         sync.Mutex
+	scanned    time.Time
+	lastErr    string
 }
 
 // cacheEntry is one file of the cache.
@@ -65,14 +67,10 @@ const cacheVersion = 1
 // after a restart. Scan brings it up to date.
 func New(root, cacheFile string, probe Prober, analyze Analyzer, logf func(string, ...any)) *Library {
 	l := &Library{Root: root, CacheFile: cacheFile, Probe: probe, Analyze: analyze, Logf: logf}
-	cache := l.readCache()
-	tracks := make([]api.Track, 0, len(cache.Files))
-	for path, entry := range cache.Files {
-		if entry.Meta.Audio {
-			tracks = append(tracks, TrackFor(path, entry.Meta))
-		}
-	}
-	l.index.Store(Build(tracks))
+	x := l.readCache().index()
+	l.moves = l.readMoves()
+	x.setMoves(l.moves)
+	l.index.Store(x)
 	return l
 }
 
@@ -176,17 +174,36 @@ func (l *Library) doScan(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	tracks := make([]api.Track, 0, len(next.Files))
-	for path, entry := range next.Files {
+	x := next.index()
+	previous := l.Index()
+	moves := updateMoves(l.moves, previous, x)
+	if slices.Equal(l.moves, moves) {
+		x.moves = previous.moves
+	} else {
+		l.moves = moves
+		l.movesDirty = true
+		x.setMoves(moves)
+	}
+	l.index.Store(x)
+	var moveErr, cacheErr error
+	if l.movesDirty {
+		moveErr = l.writeMoves()
+		l.movesDirty = moveErr != nil
+	}
+	if len(todo) > 0 || len(next.Files) != len(old.Files) {
+		cacheErr = l.writeCache(next)
+	}
+	return errors.Join(moveErr, cacheErr)
+}
+
+func (c cacheFile) index() *Index {
+	tracks := make([]api.Track, 0, len(c.Files))
+	for path, entry := range c.Files {
 		if entry.Meta.Audio {
 			tracks = append(tracks, TrackFor(path, entry.Meta))
 		}
 	}
-	l.index.Store(Build(tracks))
-	if len(todo) > 0 || len(next.Files) != len(old.Files) {
-		return l.writeCache(next)
-	}
-	return nil
+	return build(tracks, c.Files)
 }
 
 // job is a file to read: its tags and its tempo, or only its tempo.

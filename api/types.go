@@ -61,7 +61,19 @@ type Playlist struct {
 	Tracks []Track `json:"tracks,omitempty"`
 	Count  int     `json:"count"`
 	// Missing counts the lines that point at no track of the library.
-	Missing int `json:"missing,omitempty"`
+	Missing     int                `json:"missing,omitempty"`
+	ID          string             `json:"id"`
+	Version     string             `json:"version"`
+	Unavailable []UnavailableTrack `json:"unavailable,omitempty"`
+}
+
+// UnavailableTrack is a playlist line for a song absent from the index.
+type UnavailableTrack struct {
+	Position int     `json:"position"`
+	ID       string  `json:"id"`
+	Title    string  `json:"title"`
+	Artist   string  `json:"artist"`
+	Duration float64 `json:"duration"`
 }
 
 // Status is the state of the library.

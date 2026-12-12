@@ -166,7 +166,6 @@ internal fun NowPlaying(
                                         )
                                     }
                                 }
-                                PlaybackSeekBar(state, controller::seekTo)
                             }
                         }
                     }
@@ -176,6 +175,11 @@ internal fun NowPlaying(
                         Modifier.fillMaxWidth().padding(horizontal = IgloSpacing.pageMargin),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        // The seek bar stays outside the scrolling area, so the
+                        // times show even when the cover fills the screen.
+                        Box(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
+                            PlaybackSeekBar(state, controller::seekTo)
+                        }
                         Row(
                             Modifier.widthIn(max = 480.dp).fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,

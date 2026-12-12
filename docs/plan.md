@@ -338,7 +338,11 @@ Later: BPM lists on the phone, a library visualiser, gapless playback, replay
 gain from tags, and genres for songs without a genre tag (a MusicBrainz
 lookup, or set by hand).
 
-Out: suggested or automatic tracks, streaming services, scrobbling.
+Out: suggested or automatic tracks, streaming services, scrobbling, and
+importing downloads from streaming apps. YouTube Music, Spotify and the like
+keep their downloads encrypted in private app storage. Getting them out
+means breaking copy protection. Files bought as files (Bandcamp, Qobuz,
+7digital) or ripped from CDs work through milestones 12 and 13.
 
 ## What is done
 
@@ -396,9 +400,22 @@ the phone early and keeps the risky parts small.
    client with the event stream and the slow poll, the player token in the
    Keystore. The WebView shell goes. The Pi's phone page stays for browsers.
 10. **Home.** The art led Home from what the phone knows: recently played,
-   downloads, playlists.
+    downloads, playlists. Denser than today: smaller cards, more rows on a
+    screen, shelves and a grid of quick picks, with YouTube Music's density
+    as the model and Iglo's own look.
 11. **A release.** The release build for the private F-Droid repository, the
     memory numbers, and the README for testing on the phone.
+12. **Local files.** Play music files that are already on the phone, from
+    Android's shared audio or a folder the user picks, next to the library
+    downloads. Browse, search, the queue and playlists treat them like any
+    other song. The app also works with no library at all, which makes a
+    public release as a player for local files possible.
+13. **Upload to the library.** Send local files from the phone to the share
+    of the Music container, so the library, the Pi and every phone see them.
+    A new upload call in the library service, in Go and in
+    [api.md](api.md), with `X-Iglo-Request: 1`. It keeps files inside the
+    library folder, refuses names it would overwrite, and checks the format
+    with `ffprobe` before the scan picks the file up.
 
 ## Choices
 
@@ -431,6 +448,13 @@ Decided on 2026-12-11:
 - **Playlist renames:** the library gives playlists a stable `id`.
 - **Songs that left the library:** their lines stay, greyed out on the phone.
 - **The Pi's phone page:** it stays for browsers.
+
+Decided on 2026-12-12:
+
+- **Local files and upload** join the plan as milestones 12 and 13, after
+  the milestones before them.
+- **Home** takes its density from YouTube Music. Designs from Stitch may
+  come later.
 
 ## Open questions
 

@@ -50,6 +50,40 @@ class PlaylistSyncTest {
     }
 
     @Test
+    fun pinnedPlaylistSyncStoresSizesAndReusesBothMovedFiles() = fixture {
+        fun sized(version: String, first: String, second: String) = playlist(version, first, second).apply {
+            getJSONArray("tracks").getJSONObject(0).put("title", "Song").put("size", 1)
+            getJSONArray("tracks").getJSONObject(1).put("title", "Song").put("size", 2)
+        }
+
+        val id = seeded(sized("v1", "oldA", "oldB"))
+        repository.pin(id)
+        val sameTracks = sized("v2", "oldA", "oldB")
+        inventory(sameTracks)
+        detail(sameTracks)
+        sync.run()
+        assertEquals(1L, storage.trackRows.getValue("oldA").size)
+        assertEquals(2L, storage.trackRows.getValue("oldB").size)
+        for ((trackId, bytes) in listOf("oldA" to byteArrayOf(1), "oldB" to byteArrayOf(2, 2))) {
+            files.song(trackId, "flac").apply {
+                parentFile?.mkdirs()
+                writeBytes(bytes)
+            }
+            storage.downloadRows[trackId] = storage.downloadRows.getValue(trackId).copy(state = DownloadState.DONE)
+        }
+
+        val moved = sized("v3", "newB", "newA")
+        inventory(moved)
+        detail(moved)
+        sync.run()
+
+        assertEquals(DownloadState.DONE, storage.downloadRows.getValue("newA").state)
+        assertEquals(DownloadState.DONE, storage.downloadRows.getValue("newB").state)
+        assertArrayEquals(byteArrayOf(1), files.song("newB", "flac").readBytes())
+        assertArrayEquals(byteArrayOf(2, 2), files.song("newA", "flac").readBytes())
+    }
+
+    @Test
     fun offlineEditQueuesPinnedSongAndSyncRenamesThenPutsExactPositions() = fixture {
         val start = playlist("v1", "first", "last", unavailableAt = 1)
         val id = seeded(start)

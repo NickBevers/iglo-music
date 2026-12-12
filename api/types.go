@@ -22,7 +22,8 @@ type Track struct {
 	Cover bool `json:"cover,omitempty"`
 	// BPM is the tempo, from the tags or measured; 0 when unknown. It can
 	// be half or double what a listener counts.
-	BPM float64 `json:"bpm,omitempty"`
+	BPM  float64 `json:"bpm,omitempty"`
+	Size int64   `json:"size,omitempty"`
 }
 
 // Album is a group of tracks with the same album and album artist.

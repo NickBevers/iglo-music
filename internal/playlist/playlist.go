@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -38,10 +39,13 @@ type Store struct {
 	StateFile string
 	Logf      func(string, ...any)
 
-	mu         sync.Mutex
-	ids        map[string]identity
-	dirty      bool
-	saveFailed bool
+	mu              sync.RWMutex
+	snapshotNumber  atomic.Uint64
+	idsMu           sync.Mutex
+	appliedSnapshot uint64
+	ids             map[string]identity
+	dirty           bool
+	saveFailed      bool
 }
 
 // File is a snapshot of a playlist.
@@ -100,45 +104,78 @@ func ValidName(name string) error {
 
 // List reads the playlists and checks for renames made on the share.
 func (s *Store) List() ([]File, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	files, err := s.list()
 	if files != nil {
+		s.idsMu.Lock()
+		defer s.idsMu.Unlock()
 		s.saveIDs()
 	}
 	return files, err
 }
 
+type folderSnapshot struct {
+	number  uint64
+	files   []File
+	present map[string]bool
+}
+
 func (s *Store) list() ([]File, error) {
+	for {
+		snapshot, err := s.readAll()
+		if err != nil || snapshot.files == nil {
+			return nil, err
+		}
+		if s.applySnapshot(snapshot) {
+			return snapshot.files, nil
+		}
+	}
+}
+
+func (s *Store) readAll() (folderSnapshot, error) {
+	snapshot := folderSnapshot{number: s.snapshotNumber.Add(1)}
 	entries, err := os.ReadDir(s.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return snapshot, nil
 	}
 	if err != nil {
-		return nil, err
+		return snapshot, err
 	}
-	files := make([]File, 0, len(entries))
-	present := make(map[string]bool, len(entries))
+	snapshot.files = make([]File, 0, len(entries))
+	snapshot.present = make(map[string]bool, len(entries))
 	for _, e := range entries {
 		name, ok := strings.CutSuffix(e.Name(), ext)
 		if !ok || !e.Type().IsRegular() || ValidName(name) != nil {
 			continue
 		}
-		present[name] = true
+		snapshot.present[name] = true
 		if file, err := s.read(name); err == nil {
-			files = append(files, file)
+			snapshot.files = append(snapshot.files, file)
 		}
 	}
-	s.reconcile(files, present)
-	return files, nil
+	return snapshot, nil
+}
+
+func (s *Store) applySnapshot(snapshot folderSnapshot) bool {
+	s.idsMu.Lock()
+	defer s.idsMu.Unlock()
+	if snapshot.number <= s.appliedSnapshot {
+		return false
+	}
+	s.reconcile(snapshot.files, snapshot.present)
+	s.appliedSnapshot = snapshot.number
+	return true
 }
 
 // Read reads one playlist.
 func (s *Store) Read(name string) (File, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	file, err := s.readIdentified(name)
 	if err == nil {
+		s.idsMu.Lock()
+		defer s.idsMu.Unlock()
 		s.saveIDs()
 	}
 	return file, err
@@ -149,17 +186,24 @@ func (s *Store) readIdentified(name string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
+	s.idsMu.Lock()
 	s.loadIDs()
-	if _, ok := s.ids[name]; !ok && len(s.ids) != 0 {
-		// Check for a hand rename when the new name is opened directly.
-		if files, err := s.list(); err == nil {
-			for _, current := range files {
-				if current.Name == name {
-					return current, nil
-				}
+	if _, ok := s.ids[name]; ok || len(s.ids) == 0 {
+		defer s.idsMu.Unlock()
+		return s.identify(file), nil
+	}
+	s.idsMu.Unlock()
+
+	// Check for a hand rename when the new name is opened directly.
+	if files, err := s.list(); err == nil {
+		for _, current := range files {
+			if current.Name == name {
+				return current, nil
 			}
 		}
 	}
+	s.idsMu.Lock()
+	defer s.idsMu.Unlock()
 	return s.identify(file), nil
 }
 
@@ -270,6 +314,8 @@ func (s *Store) Create(name string) (File, error) {
 	if err := library.WriteFileAtomic(path, data, 0o664); err != nil {
 		return File{}, err
 	}
+	s.idsMu.Lock()
+	defer s.idsMu.Unlock()
 	file := s.identify(s.parse(name, data))
 	s.saveIDs()
 	return file, nil
@@ -302,6 +348,8 @@ func (s *Store) Update(name, match string, edit func([]Entry) ([]Entry, error)) 
 			return File{}, err
 		}
 	}
+	s.idsMu.Lock()
+	defer s.idsMu.Unlock()
 	next = s.identify(next)
 	s.saveIDs()
 	return next, nil
@@ -318,6 +366,8 @@ func (s *Store) Rename(from, to, match string) (File, error) {
 	if err := ValidName(to); err != nil {
 		return File{}, err
 	}
+	s.idsMu.Lock()
+	defer s.idsMu.Unlock()
 	if from != to {
 		src, dst := filepath.Join(s.Dir, from+ext), filepath.Join(s.Dir, to+ext)
 		if target, err := os.Lstat(dst); err == nil {
@@ -354,6 +404,8 @@ func (s *Store) Delete(name, match string) (File, error) {
 	if err := os.Remove(filepath.Join(s.Dir, name+ext)); err != nil {
 		return File{}, err
 	}
+	s.idsMu.Lock()
+	defer s.idsMu.Unlock()
 	s.markAbsent(name, time.Now().UnixNano())
 	s.pruneAbsent()
 	s.saveIDs()

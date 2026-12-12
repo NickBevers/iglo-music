@@ -30,6 +30,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal data class SyncedPlaylists(
+    val idsByName: Map<String, String>,
+    val sizesByTrack: Map<String, Long>,
+)
+
 internal class PlaylistRepository(
     private val storage: OfflineStorage,
     private val dao: PlaylistDao,
@@ -232,7 +237,11 @@ internal class PlaylistRepository(
         client: LibraryClient,
         scanChanged: Boolean,
         attempt: suspend (suspend () -> Unit) -> Unit,
-    ): Map<String, String> = networkWrites.withLock {
+    ): SyncedPlaylists = networkWrites.withLock {
+        val sizes = mutableMapOf<String, Long>()
+        val rememberSizes: (Playlist) -> Unit = { playlist ->
+            for (track in playlist.tracks) track.size?.let { sizes[track.id] = it }
+        }
         val inventory = client.playlists()
         val server = inventory.mapNotNull { summary -> summary.id?.let { it to summary } }.toMap()
         val incomplete = server.size != inventory.size
@@ -266,6 +275,7 @@ internal class PlaylistRepository(
                         replace(local, detail)
                     }
                 }
+                rememberSizes(detail)
             }
         }
         for (id in (locals.map { it.localId } + adopted.keys).distinct()) {
@@ -273,11 +283,11 @@ internal class PlaylistRepository(
                 val local = dao.find(id)
                 if (local != null && local.playlist.conflict == null) {
                     val summary = adopted[id] ?: server[local.playlist.serverId]
-                    reconcile(client, local, summary, guardMissing, scanChanged)
+                    reconcile(client, local, summary, guardMissing, scanChanged, onDetails = rememberSizes)
                 }
             }
         }
-        server.values.associate { it.name to it.requiredId() }
+        SyncedPlaylists(server.values.associate { it.name to it.requiredId() }, sizes)
     }
 
     private suspend fun reconcile(
@@ -287,16 +297,17 @@ internal class PlaylistRepository(
         guardMissing: Boolean,
         scanChanged: Boolean = false,
         desired: PlaylistEntity = local.playlist,
+        onDetails: (Playlist) -> Unit = {},
     ) {
         val playlist = desired
         when {
             playlist.serverId == null -> {
-                if (!playlist.deleted) createOnShare(client, local, playlist)
+                if (!playlist.deleted) createOnShare(client, local, playlist, onDetails)
                 else if (!guardMissing) ifCurrent(local) { dao.delete(playlist.localId) }
             }
             server == null -> if (!guardMissing) ifCurrent(local) { missing(playlist) }
             server.requiredVersion() != playlist.baseVersion -> {
-                val detail = fetch(client, server)
+                val detail = fetch(client, server).also(onDetails)
                 ifCurrent(local) {
                     val entries = detail.entries(playlist.localId)
                     when {
@@ -308,9 +319,9 @@ internal class PlaylistRepository(
                 }
             }
             playlist.deleted -> deleteOnShare(client, local, server.name, server.requiredVersion())
-            playlist.dirty || playlist.nameDirty -> send(client, local, server.name, server.requiredVersion(), playlist)
+            playlist.dirty || playlist.nameDirty -> send(client, local, server.name, server.requiredVersion(), playlist, onDetails)
             scanChanged -> {
-                val detail = fetch(client, server)
+                val detail = fetch(client, server).also(onDetails)
                 ifCurrent(local) { replace(playlist, detail, local.entries) }
             }
             playlist.name != server.name -> ifCurrent(local) { save(playlist.clean(server.name, server.requiredVersion())) }
@@ -339,6 +350,7 @@ internal class PlaylistRepository(
         serverName: String,
         version: String,
         desired: PlaylistEntity = local.playlist,
+        onDetails: (Playlist) -> Unit = {},
     ) {
         var snapshot = local
         var playlist = desired
@@ -373,6 +385,7 @@ internal class PlaylistRepository(
         }
         val saved = matchingCopy ?: accept(snapshot, playlist, result) ?: return
         saved.requireIdentity(playlist.serverId)
+        onDetails(saved)
         changes.withLock {
             val current = dao.find(playlist.localId) ?: return@withLock
             if (current.playlist == snapshot.playlist) replace(playlist, saved, snapshot.entries)
@@ -384,7 +397,12 @@ internal class PlaylistRepository(
         }
     }
 
-    private suspend fun createOnShare(client: LibraryClient, local: StoredPlaylist, desired: PlaylistEntity = local.playlist) {
+    private suspend fun createOnShare(
+        client: LibraryClient,
+        local: StoredPlaylist,
+        desired: PlaylistEntity = local.playlist,
+        onDetails: (Playlist) -> Unit = {},
+    ) {
         val created = when (val result = client.createPlaylist(desired.name)) {
             is PlaylistWriteResult.Saved -> result.value
             PlaylistWriteResult.NameTaken -> {
@@ -395,7 +413,7 @@ internal class PlaylistRepository(
             is PlaylistWriteResult.Changed -> throw LibraryError.NotALibrary()
         }
         val attached = checkpoint(local, desired, created) ?: return
-        send(client, attached, created.name, created.requiredVersion())
+        send(client, attached, created.name, created.requiredVersion(), onDetails = onDetails)
     }
 
     // Keep the accepted server version even if another local edit arrived during the request.

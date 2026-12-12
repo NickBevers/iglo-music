@@ -39,14 +39,16 @@ type Library struct {
 	Analyze Analyzer
 	Logf    func(format string, args ...any)
 
-	index      atomic.Pointer[Index]
-	scan       sync.Mutex // one scan at a time
-	scanning   atomic.Bool
-	moves      []trackMove
-	movesDirty bool
-	mu         sync.Mutex
-	scanned    time.Time
-	lastErr    string
+	index        atomic.Pointer[Index]
+	scan         sync.Mutex // one scan at a time
+	scanning     atomic.Bool
+	moves        []trackMove
+	movesDirty   bool
+	missing      []missingTrack
+	missingDirty bool
+	mu           sync.Mutex
+	scanned      time.Time
+	lastErr      string
 }
 
 // cacheEntry is one file of the cache.
@@ -70,6 +72,8 @@ func New(root, cacheFile string, probe Prober, analyze Analyzer, logf func(strin
 	x := l.readCache().index()
 	l.moves = l.readMoves()
 	x.setMoves(l.moves)
+	l.missing = l.readMissing()
+	x.setMissing(l.missing)
 	l.index.Store(x)
 	return l
 }
@@ -184,23 +188,37 @@ func (l *Library) doScan(ctx context.Context) error {
 		l.movesDirty = true
 		x.setMoves(moves)
 	}
+	missing := updateMissing(l.missing, previous, x)
+	if slices.Equal(l.missing, missing) {
+		x.missing = previous.missing
+	} else {
+		l.missing = missing
+		l.missingDirty = true
+		x.setMissing(missing)
+	}
 	l.index.Store(x)
-	var moveErr, cacheErr error
+	var moveErr, missingErr, cacheErr error
 	if l.movesDirty {
 		moveErr = l.writeMoves()
 		l.movesDirty = moveErr != nil
 	}
+	if l.missingDirty {
+		missingErr = l.writeMissing()
+		l.missingDirty = missingErr != nil
+	}
 	if len(todo) > 0 || len(next.Files) != len(old.Files) {
 		cacheErr = l.writeCache(next)
 	}
-	return errors.Join(moveErr, cacheErr)
+	return errors.Join(moveErr, missingErr, cacheErr)
 }
 
 func (c cacheFile) index() *Index {
 	tracks := make([]api.Track, 0, len(c.Files))
 	for path, entry := range c.Files {
 		if entry.Meta.Audio {
-			tracks = append(tracks, TrackFor(path, entry.Meta))
+			track := TrackFor(path, entry.Meta)
+			track.Size = entry.Size
+			tracks = append(tracks, track)
 		}
 	}
 	return build(tracks, c.Files)

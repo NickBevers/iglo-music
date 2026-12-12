@@ -261,3 +261,31 @@ func TestPlaylistIDSaveLogsOncePerFailureStreak(t *testing.T) {
 		t.Fatalf("second streak: %v", messages)
 	}
 }
+
+func TestOlderFolderSnapshotCannotUndoReconciliation(t *testing.T) {
+	s := store(t)
+	s.StateFile = filepath.Join(filepath.Dir(s.Dir), "ids.json")
+	if _, err := s.Create("First"); err != nil {
+		t.Fatal(err)
+	}
+	first := writeNonemptyPlaylist(t, s, "First")
+	older, err := s.readAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(s.Dir, "First.m3u8"), filepath.Join(s.Dir, "Second.m3u8")); err != nil {
+		t.Fatal(err)
+	}
+	newer, err := s.List()
+	if err != nil || len(newer) != 1 || newer[0].ID != first.ID || newer[0].Name != "Second" {
+		t.Fatalf("newer snapshot did not follow rename: %+v, %v", newer, err)
+	}
+
+	if s.applySnapshot(older) {
+		t.Fatal("older snapshot was applied")
+	}
+	entry := s.ids["Second"]
+	if len(s.ids) != 1 || entry.ID != first.ID || entry.AbsentSince != 0 || s.dirty {
+		t.Fatalf("older snapshot changed the saved identity: %+v", s.ids)
+	}
+}

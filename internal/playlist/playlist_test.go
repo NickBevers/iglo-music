@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NickBevers/iglo-music/api"
 )
@@ -122,6 +123,44 @@ func TestNamesAndTracksThatCouldEscape(t *testing.T) {
 	for _, path := range []string{"../outside.m4a", "inside.m4a\n../../outside.m4a"} {
 		if _, err := s.TrackEntry(api.Track{Path: path}); err == nil {
 			t.Fatalf("track path %q was allowed", path)
+		}
+	}
+}
+
+func TestReadsShareTheLock(t *testing.T) {
+	s := store(t)
+	created, err := s.Create("Mix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	done := make(chan error, 2)
+	go func() {
+		file, err := s.Read("Mix")
+		if err == nil && file.ID != created.ID {
+			err = errors.New("read returned a different ID")
+		}
+		done <- err
+	}()
+	go func() {
+		files, err := s.List()
+		if err == nil && (len(files) != 1 || files[0].ID != created.ID) {
+			err = errors.New("list returned a different playlist")
+		}
+		done <- err
+	}()
+
+	timeout := time.After(5 * time.Second)
+	for range 2 {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-timeout:
+			t.Fatal("a read waited for the other read lock to be released")
 		}
 	}
 }

@@ -55,15 +55,22 @@ func changedTracks(x, other *Index) map[moveKey][]api.Track {
 	return groups
 }
 
-func soleMatch(tracks []api.Track, duration float64) (api.Track, bool) {
+func soleMatch(tracks []api.Track, track api.Track) (api.Track, bool) {
 	// Allow for rounding at the ends of the duration range.
 	const tolerance = 0.05 + 1e-9
-	i := sort.Search(len(tracks), func(i int) bool { return tracks[i].Duration >= duration-tolerance })
-	if i == len(tracks) || tracks[i].Duration > duration+tolerance ||
-		(i+1 < len(tracks) && tracks[i+1].Duration <= duration+tolerance) {
-		return api.Track{}, false
+	i := sort.Search(len(tracks), func(i int) bool { return tracks[i].Duration >= track.Duration-tolerance })
+	var match api.Track
+	for ; i < len(tracks) && tracks[i].Duration <= track.Duration+tolerance; i++ {
+		candidate := tracks[i]
+		if track.Size > 0 && candidate.Size > 0 && track.Size != candidate.Size {
+			continue
+		}
+		if match.Path != "" {
+			return api.Track{}, false
+		}
+		match = candidate
 	}
-	return tracks[i], true
+	return match, match.Path != ""
 }
 
 func updateMoves(history []trackMove, old, next *Index) []trackMove {
@@ -72,8 +79,8 @@ func updateMoves(history []trackMove, old, next *Index) []trackMove {
 	for key, before := range gone {
 		after := added[key]
 		for _, t := range before {
-			if target, ok := soleMatch(after, t.Duration); ok {
-				if source, ok := soleMatch(before, target.Duration); ok && source.Path == t.Path {
+			if target, ok := soleMatch(after, t); ok {
+				if source, ok := soleMatch(before, target); ok && source.Path == t.Path {
 					found[t.Path] = target.Path
 				}
 			}

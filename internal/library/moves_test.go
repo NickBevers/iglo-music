@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -43,6 +44,23 @@ func TestMoveMatching(t *testing.T) {
 		check(old, []api.Track{changed}, 0)
 	}
 
+}
+func TestMoveMatchingUsesKnownSizes(t *testing.T) {
+	meta := Meta{Title: "Song", Artist: "Artist", Duration: 60}
+	first, second := TrackFor("a.mp3", meta), TrackFor("b.mp3", meta)
+	first.Size, second.Size = 100, 200
+	newFirst, newSecond := TrackFor("c.mp3", meta), TrackFor("d.mp3", meta)
+	newFirst.Size, newSecond.Size = 200, 100
+	old := taggedIndex(first, second)
+	next := taggedIndex(newFirst, newSecond)
+	want := []trackMove{{"a.mp3", "d.mp3"}, {"b.mp3", "c.mp3"}}
+	if got := updateMoves(nil, old, next); !slices.Equal(got, want) {
+		t.Fatalf("moves %+v, want %+v", got, want)
+	}
+	newFirst.Size = 0
+	if got := updateMoves(nil, old, taggedIndex(newFirst, newSecond)); len(got) != 0 {
+		t.Fatalf("unknown size should leave the moves ambiguous: %+v", got)
+	}
 }
 
 func taggedIndex(tracks ...api.Track) *Index {
@@ -84,7 +102,7 @@ func TestMoveStatePersistsAndDropsRestoredPaths(t *testing.T) {
 	}
 	l = New(root, cache, probe, nil, t.Logf)
 	for _, old := range []string{"a.opus", "b.opus"} {
-		if got, ok := l.Index().PlaylistTrackAt(old); !ok || got.Path != "c.opus" || l.Index().moves[old] != "c.opus" {
+		if got, ok := l.Index().PlaylistTrackAt(old); !ok || got.Path != "c.opus" || got.Size != 5 || l.Index().moves[old] != "c.opus" {
 			t.Fatalf("after restart %+v, %v", got, ok)
 		}
 	}

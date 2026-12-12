@@ -7,6 +7,7 @@ import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.playlists.PlaylistRepository
+import com.nickbevers.iglomusic.offline.playlists.SyncedPlaylists
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,16 +36,16 @@ internal class PinSync(
             val (client, library) = connect()
             library.requireSyncAvailable()
             val scanChanged = previous.lastGoodAt == null || previous.scanIncomplete || previous.scanned != library.scanned
-            val legacyIds = if (playlists == null) null else progress.fetchPlaylist {
+            val syncedPlaylists = if (playlists == null) null else progress.fetchPlaylist {
                 playlists.sync(client, scanChanged) { action ->
                     progress.fetchPlaylist {
                         action()
                         progress.markSynced()
                     }
                 }
-            }.orEmpty()
+            } ?: SyncedPlaylists(emptyMap(), emptyMap())
             val pins = repository.pinSnapshot()
-            repository.withDownloadClaimsLock { syncPins(pins, client, scanChanged, progress, legacyIds) }
+            repository.withDownloadClaimsLock { syncPins(pins, client, scanChanged, progress, syncedPlaylists) }
 
             val finished = now()
             if (progress.failed && !progress.synced) {
@@ -78,14 +79,15 @@ internal class PinSync(
         client: LibraryClient,
         scanChanged: Boolean,
         progress: SyncProgress,
-        legacyPlaylistIds: Map<String, String>?,
+        syncedPlaylists: SyncedPlaylists?,
     ) {
         backfillMoveTags(client, progress)
         for (pin in pins) {
-            if (pin.kind == PinKind.PLAYLIST && legacyPlaylistIds != null) {
-                if (progress.fetchPlaylist { repository.resolvePlaylistPin(pin, legacyPlaylistIds) } == true) {
-                    progress.markSynced()
+            if (pin.kind == PinKind.PLAYLIST && syncedPlaylists != null) {
+                val resolved = progress.fetchPlaylist {
+                    repository.resolvePlaylistPin(pin, syncedPlaylists.idsByName, syncedPlaylists.sizesByTrack)
                 }
+                if (resolved == true) progress.markSynced()
             } else if (pin.kind != PinKind.SONG && (scanChanged || pin.kind == PinKind.PLAYLIST)) {
                 progress.resolve { repository.resolve(pin, client) }
             }
@@ -93,8 +95,11 @@ internal class PinSync(
         if (scanChanged) {
             val songs = pins.filter { it.kind == PinKind.SONG }
             for (batch in songs.chunked(LibraryClient.TRACK_BATCH_SIZE)) {
-                val tracks = progress.fetch { client.tracks(batch.map { it.key }) }?.associateBy { it.id } ?: continue
-                for (pin in batch) progress.resolve { repository.resolveSong(pin, tracks[pin.key], client) }
+                val ids = batch.mapTo(linkedSetOf()) { it.key }
+                val tracks = progress.fetch { client.tracks(ids) }?.associateBy { it.id } ?: continue
+                for (pin in batch) {
+                    progress.resolve { repository.resolveSong(pin, tracks[pin.key], client, ids, tracks.keys) }
+                }
             }
         }
     }

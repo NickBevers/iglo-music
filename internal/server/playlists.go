@@ -53,7 +53,13 @@ func playlistView(x *library.Index, file playlist.File, detail bool) api.Playlis
 		} else {
 			p.Missing++
 			if detail {
-				p.Unavailable = append(p.Unavailable, e.Unavailable(position))
+				missing, ok := x.MissingTrackAt(e.Path)
+				if ok {
+					missing.Position = position
+				} else {
+					missing = e.Unavailable(position)
+				}
+				p.Unavailable = append(p.Unavailable, missing)
 			}
 		}
 		position++

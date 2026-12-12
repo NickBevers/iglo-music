@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nickbevers.iglomusic.R
@@ -28,12 +29,14 @@ import com.nickbevers.iglomusic.ui.albumgrid.fullWidthItems
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
+import com.nickbevers.iglomusic.ui.browsing.LibrarySyncRefresh
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
 import com.nickbevers.iglomusic.ui.library.browsechips.BrowseChips
 import com.nickbevers.iglomusic.ui.library.browserow.BrowseRow
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
+import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineLibraryNotice
 import com.nickbevers.iglomusic.ui.library.searchfield.LibrarySearchField
 import com.nickbevers.iglomusic.ui.library.songcontrols.SongControls
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
@@ -56,7 +59,11 @@ internal fun LibraryScreen(
     model: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory),
     onDetail: (DetailKind, String) -> Unit,
 ) {
-    LaunchedEffect(model, source) { model.show(source) }
+    LifecycleResumeEffect(model, source) {
+        model.show(source)
+        onPauseOrDispose { model.hide() }
+    }
+    LibrarySyncRefresh(downloads, model::refreshOffline)
     val category by model.category.collectAsStateWithLifecycle()
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
     LaunchedEffect(category, playlists) {
@@ -92,11 +99,14 @@ internal fun LibraryScreen(
             }
             if (albums.isNotEmpty()) {
                 sectionHeading("search-albums", R.string.library_albums)
-                albums(albums, loaded.client, covers, openAlbum)
+                albums(albums, loaded.client, covers, downloads.repository.takeIf { loaded.offline }, openAlbum)
             }
             if (tracks.isNotEmpty()) {
                 sectionHeading("search-tracks", R.string.library_tracks)
-                trackList(playback, downloads, trackDownloads, playlists::add, numbered = false, showAlbum = true)
+                trackList(
+                    playback, downloads, trackDownloads, playlists::add, numbered = false, showAlbum = true,
+                    allowDownload = !loaded.offline, localCovers = covers.takeIf { loaded.offline },
+                )
             }
         }
     } else {
@@ -122,6 +132,7 @@ internal fun LibraryScreen(
                         trackList(
                             playback, downloads, trackDownloads, playlists::add,
                             numbered = false, showAlbum = true, uniqueIds = true,
+                            allowDownload = !loaded.offline, localCovers = covers.takeIf { loaded.offline },
                         )
                     }
                 }
@@ -130,37 +141,37 @@ internal fun LibraryScreen(
                 if (it.data.isEmpty()) emptyMessage(R.string.library_no_artists)
                 artistRows(it.data, onDetail)
             }
-            LibraryCategory.ALBUMS -> model.albums.gridContent(onConnect) {
-                if (it.data.isEmpty()) emptyMessage(R.string.library_no_albums)
-                albums(it.data, it.client, covers, openAlbum)
+            LibraryCategory.ALBUMS -> model.albums.gridContent(onConnect) { loaded ->
+                if (loaded.data.isEmpty()) emptyMessage(R.string.library_no_albums)
+                albums(loaded.data, loaded.client, covers, downloads.repository.takeIf { loaded.offline }, openAlbum)
             }
             LibraryCategory.GENRES -> model.genres.gridContent(onConnect) {
                 if (it.data.isEmpty()) emptyMessage(R.string.library_no_genres)
                 fullWidthItems(it.data, key = { genre -> "genre:${genre.id}" }) { genre ->
-                    BrowseRow(genre.name, genre.tracks, genre.albums) {
+                    val name = genre.name.ifBlank { stringResource(R.string.offline_library_unknown_genre) }
+                    BrowseRow(name, genre.tracks, genre.albums) {
                         onDetail(DetailKind.GENRE, genre.id)
                     }
                 }
             }
             LibraryCategory.PLAYLISTS -> {
                 val summaries by playlists.summaries.collectAsStateWithLifecycle(emptyList())
-                LibraryGridContent(loaded = true) {
+                LibraryGridContent {
                     playlistBrowse(summaries, playlists) { onDetail(DetailKind.PLAYLIST, it) }
                 }
             }
         }
     }
 
-    val scroll = if (searchingLibrary || results.loaded) resultsScroll else rememberLazyGridState()
-    LaunchedEffect(scrollToTop, scroll, resultsScroll) {
-        scrollToTop.collect {
-            scroll.requestScrollToItem(0)
-            if (scroll != resultsScroll) resultsScroll.requestScrollToItem(0)
-        }
+    LaunchedEffect(scrollToTop, resultsScroll) {
+        scrollToTop.collect { resultsScroll.requestScrollToItem(0) }
     }
-    AlbumGrid(Modifier.imePadding(), state = scroll) {
+    AlbumGrid(Modifier.imePadding(), state = resultsScroll) {
         fullWidth("library-heading") {
             ScreenHeading(stringResource(R.string.library_tab))
+        }
+        results.notice?.let { notice ->
+            fullWidth("offline-notice") { OfflineLibraryNotice(notice.message, notice.retry) }
         }
         if (source != null && category != LibraryCategory.PLAYLISTS) {
             fullWidth("library-search") {
@@ -173,9 +184,11 @@ internal fun LibraryScreen(
 }
 
 private class LibraryGridContent(
-    val loaded: Boolean,
+    val notice: OfflineNotice? = null,
     val items: LazyGridScope.() -> Unit,
 )
+
+private class OfflineNotice(val message: Int, val retry: () -> Unit)
 
 @Composable
 private fun <T> LibraryLoad<T>.gridContent(
@@ -191,8 +204,10 @@ private fun <T> LibraryState<T>.gridContent(
     onRetry: () -> Unit,
     content: LazyGridScope.(LibraryState.Loaded<T>) -> Unit,
 ): LibraryGridContent = when (this) {
-    is LibraryState.Loaded -> LibraryGridContent(loaded = true) { content(this@gridContent) }
-    else -> LibraryGridContent(loaded = false) {
+    is LibraryState.Loaded -> LibraryGridContent(notice = notice?.let { OfflineNotice(it, onRetry) }) {
+        content(this@gridContent)
+    }
+    else -> LibraryGridContent {
         fullWidth("library-status") { LoadStatus(this@gridContent, onConnect, onRetry) }
     }
 }

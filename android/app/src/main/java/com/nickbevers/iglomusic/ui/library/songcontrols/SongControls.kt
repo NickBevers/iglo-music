@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import com.nickbevers.iglomusic.R
-import com.nickbevers.iglomusic.ui.library.SongSort
+import com.nickbevers.iglomusic.library.SongSort
 
 @Composable
 internal fun SongControls(

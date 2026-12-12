@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
 
 internal data class SyncedPlaylists(
     val idsByName: Map<String, String>,
-    val sizesByTrack: Map<String, Long>,
+    val tagsByTrack: Map<String, PlaylistTrackTags>,
 )
 
 internal class PlaylistRepository(
@@ -238,9 +238,12 @@ internal class PlaylistRepository(
         scanChanged: Boolean,
         attempt: suspend (suspend () -> Unit) -> Unit,
     ): SyncedPlaylists = networkWrites.withLock {
-        val sizes = mutableMapOf<String, Long>()
-        val rememberSizes: (Playlist) -> Unit = { playlist ->
-            for (track in playlist.tracks) track.size?.let { sizes[track.id] = it }
+        val tags = mutableMapOf<String, PlaylistTrackTags>()
+        val rememberTags: (Playlist) -> Unit = { playlist ->
+            for (track in playlist.tracks) {
+                val previous = tags[track.id]
+                tags[track.id] = PlaylistTrackTags(track, previous?.size)
+            }
         }
         val inventory = client.playlists()
         val server = inventory.mapNotNull { summary -> summary.id?.let { it to summary } }.toMap()
@@ -275,7 +278,7 @@ internal class PlaylistRepository(
                         replace(local, detail)
                     }
                 }
-                rememberSizes(detail)
+                rememberTags(detail)
             }
         }
         for (id in (locals.map { it.localId } + adopted.keys).distinct()) {
@@ -283,11 +286,11 @@ internal class PlaylistRepository(
                 val local = dao.find(id)
                 if (local != null && local.playlist.conflict == null) {
                     val summary = adopted[id] ?: server[local.playlist.serverId]
-                    reconcile(client, local, summary, guardMissing, scanChanged, onDetails = rememberSizes)
+                    reconcile(client, local, summary, guardMissing, scanChanged, onDetails = rememberTags)
                 }
             }
         }
-        SyncedPlaylists(server.values.associate { it.name to it.requiredId() }, sizes)
+        SyncedPlaylists(server.values.associate { it.name to it.requiredId() }, tags)
     }
 
     private suspend fun reconcile(

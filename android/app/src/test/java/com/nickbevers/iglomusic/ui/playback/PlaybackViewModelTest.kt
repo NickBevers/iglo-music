@@ -8,9 +8,9 @@ import com.nickbevers.iglomusic.playback.PlaybackState
 import com.nickbevers.iglomusic.playback.PlaybackStatus
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.playback.SkippedTrack
+import com.nickbevers.iglomusic.library.SongIndex
+import com.nickbevers.iglomusic.library.SongSort
 import com.nickbevers.iglomusic.ui.confirmationsheet.ConfirmationSheetState
-import com.nickbevers.iglomusic.ui.library.SongIndex
-import com.nickbevers.iglomusic.ui.library.SongSort
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first

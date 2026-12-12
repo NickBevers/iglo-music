@@ -16,6 +16,9 @@ import com.nickbevers.iglomusic.offline.db.TrackDao
 import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.db.TrackPinOwner
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
@@ -26,6 +29,21 @@ internal class FakeOfflineStorage : OfflineStorage {
     val downloadRows = mutableMapOf<String, DownloadEntity>()
     val coverRows = mutableMapOf<Pair<String, Int>, CoverEntity>()
     private val revision = MutableStateFlow(0)
+    var downloadedQueries = 0
+        private set
+    var trackObservers = 0
+        private set
+    var browseTagWrites = 0
+        private set
+
+    override fun trackChanges() = flow {
+        trackObservers++
+        try {
+            emitAll(revision.map { trackRows.toMap() }.distinctUntilChanged().map { setOf("track") })
+        } finally {
+            trackObservers--
+        }
+    }
 
     override fun changes() = revision.map { emptySet<String>() }
 
@@ -102,6 +120,10 @@ internal class FakeOfflineStorage : OfflineStorage {
     }
 
     override fun tracks(): TrackDao = object : TrackDao {
+        override suspend fun downloaded(): List<TrackEntity> {
+            downloadedQueries++
+            return trackRows.values.filter { downloadRows[it.id]?.state == DownloadState.DONE }
+        }
         override suspend fun find(id: String) = trackRows[id]
 
         override suspend fun idsMissingMoveTags() =
@@ -111,6 +133,17 @@ internal class FakeOfflineStorage : OfflineStorage {
             val row = trackRows[id] ?: return
             if (row.albumArtist == null || row.disc == null) {
                 trackRows[id] = row.copy(albumArtist = albumArtist, disc = disc)
+            }
+        }
+
+        override suspend fun idsMissingBrowseTags() =
+            trackRows.values.filter { it.genre == null || it.year == null }.map { it.id }.sorted()
+
+        override suspend fun saveBrowseTags(id: String, genre: String, year: Int) {
+            val row = trackRows[id] ?: return
+            if (row.genre != genre || row.year != year) {
+                trackRows[id] = row.copy(genre = genre, year = year)
+                browseTagWrites++
             }
         }
 

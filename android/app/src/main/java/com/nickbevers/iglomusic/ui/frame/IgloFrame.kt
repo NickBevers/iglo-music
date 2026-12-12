@@ -1,6 +1,6 @@
 package com.nickbevers.iglomusic.ui.frame
 
-import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,7 +54,6 @@ import com.nickbevers.iglomusic.ui.connect.ConnectViewModel
 import com.nickbevers.iglomusic.ui.dialog.IgloDialog
 import com.nickbevers.iglomusic.ui.downloads.DownloadsScreen
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
-import com.nickbevers.iglomusic.ui.downloads.defaultNetwork
 import com.nickbevers.iglomusic.ui.frame.bottomnavigation.BottomNavigation
 import com.nickbevers.iglomusic.ui.frame.topbar.FrameTopBar
 import com.nickbevers.iglomusic.ui.help.HelpDialog
@@ -72,6 +71,7 @@ import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
 import com.nickbevers.iglomusic.ui.playlists.playlistdetail.PlaylistDetailScreen
 import com.nickbevers.iglomusic.ui.playlists.playlistdialoghost.PlaylistDialogHost
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
@@ -348,7 +348,7 @@ fun IgloFrame(
             navigation(startDestination = Routes.DOWNLOADS, route = Tab.DOWNLOADS.graph) {
                 composable(Routes.DOWNLOADS) {
                     val source by model.source.collectAsStateWithLifecycle()
-                    val libraryReachable = rememberLibraryReachable(source)
+                    val libraryReachable = rememberLibraryReachable(source, app.defaultNetwork)
                     DownloadsScreen(
                         downloads,
                         scrollToTop.getValue(Tab.DOWNLOADS),
@@ -438,11 +438,10 @@ fun IgloFrame(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
-private fun rememberLibraryReachable(source: LibrarySource?): Boolean {
+private fun rememberLibraryReachable(source: LibrarySource?, networks: Flow<Network?>): Boolean {
     if (source == null) return false
-    val context = LocalContext.current
-    val reachability = remember(context, source) {
-        context.getSystemService(ConnectivityManager::class.java).defaultNetwork().transformLatest { network ->
+    val reachability = remember(source, networks) {
+        networks.transformLatest { network ->
             emit(false)
             if (network != null) {
                 val reachable = try {

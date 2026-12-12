@@ -34,6 +34,8 @@ data class TrackEntity(
     val size: Long?,
     val albumArtist: String? = null,
     val disc: Int? = null,
+    val genre: String? = null,
+    val year: Int? = null,
 )
 
 @Entity(

@@ -82,6 +82,55 @@ class PinSyncTest {
     }
 
     @Test
+    fun nextSyncFillsBrowseTagsOnAnAlreadyDownloadedSong() = exercise {
+        songs("saved")
+        pin(SONG, "saved")
+        val song = storage.trackRows.getValue("saved")
+        assertEquals("Rock", song.genre)
+        assertEquals(2005, song.year)
+        val file = download("saved")
+        sync.run()
+        val download = storage.downloadRows.getValue("saved")
+        storage.trackRows["saved"] = song.copy(genre = null, year = null)
+        requests.clear()
+
+        newSync().run()
+
+        assertEquals(listOf("/api/status", "/api/tracks?ids=saved"), requests)
+        assertEquals(song, storage.trackRows["saved"])
+        assertEquals(download, storage.downloadRows["saved"])
+        assertTrue(file.exists())
+    }
+
+    @Test
+    fun missingBrowseTagsAreWrittenOnceAndStayCheckedAfterRestart() = exercise {
+        val untagged = track("saved").apply {
+            remove("genres")
+            remove("year")
+        }
+        respond("/api/tracks?ids=saved", "[$untagged]")
+        pin(SONG, "saved")
+        sync.run()
+        assertEquals("", storage.trackRows.getValue("saved").genre)
+        assertEquals(0, storage.trackRows.getValue("saved").year)
+        storage.trackRows["saved"] = storage.trackRows.getValue("saved").copy(genre = null, year = null)
+        requests.clear()
+
+        newSync().run()
+
+        assertEquals(listOf("/api/status", "/api/tracks?ids=saved"), requests)
+        assertEquals(1, storage.browseTagWrites)
+        assertEquals("", storage.trackRows.getValue("saved").genre)
+        assertEquals(0, storage.trackRows.getValue("saved").year)
+        requests.clear()
+
+        newSync().run()
+
+        assertEquals(listOf("/api/status"), requests)
+        assertEquals(1, storage.browseTagWrites)
+    }
+
+    @Test
     fun albumChangesQueueNewSongsAndRemoveOnlyUnsharedFiles() = exercise {
         album("a", "removed", "songPin", "albumPin")
         album("b", "albumPin")
@@ -169,7 +218,7 @@ class PinSyncTest {
     }
 
     @Test
-    fun unreachableHalfwayKeepsCompletedPinsAndRetriesTheUnfinishedScanNextPass() = exercise {
+    fun serverErrorHalfwayKeepsCompletedPinsAndRetriesTheUnfinishedScanNextPass() = exercise {
         for (id in listOf("a", "b", "c")) {
             album(id, "${id}Old")
             pin(ALBUM, id)
@@ -189,7 +238,7 @@ class PinSyncTest {
         assertEquals(listOf("aNew"), tracks(ALBUM, "a"))
         assertEquals(listOf("bOld"), tracks(ALBUM, "b"))
         assertEquals(listOf("cOld"), tracks(ALBUM, "c"))
-        assertEquals(good.copy(lastFinishedAt = time, result = SyncResult.UNREACHABLE), store.record)
+        assertEquals(good.copy(lastFinishedAt = time, result = SyncResult.ERROR), store.record)
 
         album("b", "bNew")
         sync.run()

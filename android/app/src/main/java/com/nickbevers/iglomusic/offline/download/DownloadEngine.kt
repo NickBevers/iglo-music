@@ -66,7 +66,9 @@ internal class DownloadEngine(
                         report(DownloadProgress(done, done + pending))
                         if (downloadSong(library(), song)) done++
                     } catch (error: LibraryError.Server) {
-                        finishSong(song, DownloadState.FAILED, error.message)
+                        if (error.retryable) {
+                            if (repo.withStorageLock { runningSong(song) != null }) throw error
+                        } else finishSong(song, DownloadState.FAILED, error.message)
                     } catch (error: DownloadFileError) {
                         finishSong(song, DownloadState.FAILED, error.message)
                     } catch (error: LibraryError) {
@@ -82,7 +84,8 @@ internal class DownloadEngine(
                     report(DownloadProgress(done, done))
                     val image = library().cover(cover.albumId, cover.size)
                     publishCover(cover, image)
-                } catch (_: LibraryError.Server) {
+                } catch (error: LibraryError.Server) {
+                    if (error.retryable) throw error
                     finishCover(cover, DownloadState.FAILED)
                 } catch (_: DownloadFileError) {
                     finishCover(cover, DownloadState.FAILED)
@@ -94,9 +97,10 @@ internal class DownloadEngine(
         } catch (cancellation: CancellationException) {
             withContext(NonCancellable) { repo.withStorageLock { resetRunning() } }
             throw cancellation
-        } catch (_: LibraryError.Unreachable) {
-            Outcome.RETRY
         } catch (error: LibraryError) {
+            if (error is LibraryError.Unreachable || error is LibraryError.ResponseRead ||
+                (error is LibraryError.Server && error.retryable)
+            ) return@withLock Outcome.RETRY
             repo.withStorageLock {
                 storage.transaction {
                     downloads.failPending(error.message.orEmpty(), now())

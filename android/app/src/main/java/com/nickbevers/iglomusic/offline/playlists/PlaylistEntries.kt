@@ -5,6 +5,8 @@ import com.nickbevers.iglomusic.library.model.Playlist
 import com.nickbevers.iglomusic.library.model.Track
 import com.nickbevers.iglomusic.offline.db.PlaylistEntryEntity
 import com.nickbevers.iglomusic.offline.db.TrackEntity
+import com.nickbevers.iglomusic.offline.primaryGenre
+import com.nickbevers.iglomusic.offline.releaseYear
 import com.nickbevers.iglomusic.offline.requireSafeFileId
 import com.nickbevers.iglomusic.offline.songExtension
 import com.nickbevers.iglomusic.playback.PlaybackTrack
@@ -32,11 +34,15 @@ internal fun Playlist.entries(localId: String, remote: Boolean = false): List<Pl
     }
 }
 
-internal fun PlaylistEntryEntity.downloadTrack(size: Long?): TrackEntity {
+internal data class PlaylistTrackTags(val size: Long?, val genre: String?, val year: Int?) {
+    constructor(track: Track, previousSize: Long?) : this(track.size ?: previousSize, track.primaryGenre, track.releaseYear)
+}
+
+internal fun PlaylistEntryEntity.downloadTrack(): TrackEntity {
     requireSafeFileId(trackId)
     if (albumId.isNotEmpty()) requireSafeFileId(albumId)
     return TrackEntity(
-        trackId, title, artist, album, albumId, number, durationSec, extension, size, albumArtist, disc,
+        trackId, title, artist, album, albumId, number, durationSec, extension, size = null, albumArtist, disc,
     )
 }
 

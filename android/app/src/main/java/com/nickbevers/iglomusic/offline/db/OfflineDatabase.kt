@@ -14,6 +14,7 @@ interface OfflineStorage {
     fun downloads(): DownloadDao
     fun covers(): CoverDao
     fun changes(): Flow<Set<String>>
+    fun trackChanges(): Flow<Set<String>>
     suspend fun <T> transaction(block: suspend () -> T): T
 }
 
@@ -22,8 +23,13 @@ interface OfflineStorage {
         PinEntity::class, TrackEntity::class, PinTrackEntity::class, DownloadEntity::class, CoverEntity::class,
         PlaylistEntity::class, PlaylistEntryEntity::class, PlaylistRemoteEntity::class,
     ],
-    version = 4,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    version = 5,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5),
+    ],
     exportSchema = true,
 )
 abstract class OfflineDatabase : RoomDatabase(), OfflineStorage {
@@ -35,6 +41,8 @@ abstract class OfflineDatabase : RoomDatabase(), OfflineStorage {
 
     override fun changes(): Flow<Set<String>> =
         invalidationTracker.createFlow("pin_track", "track", "download", "cover")
+
+    override fun trackChanges(): Flow<Set<String>> = invalidationTracker.createFlow("track")
 
     override suspend fun <T> transaction(block: suspend () -> T): T = withTransaction(block)
 

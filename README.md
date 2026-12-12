@@ -1,16 +1,18 @@
 # iglo-music
 
+<img src="docs/logo/iglo-music-icon.svg" alt="The Iglo Music logo" width="96">
+
 Plays the music library of [Iglo-OS](https://github.com/NickBevers/iglo-os)
 without Jellyfin or Kodi. At home a Raspberry Pi plays it to the TV or a
-soundbar. The Android app is becoming an offline player. It will play songs
-it downloaded from the library, and it can control the Pi too. See
+soundbar. The Android app is an offline player. It plays songs it
+downloaded from the library, and it will control the Pi too. See
 [docs/plan.md](docs/plan.md).
 
 | Part | Where | State |
 | --- | --- | --- |
 | The library service | `cmd/iglo-music-library` | done |
 | The Pi player and its phone page | `cmd/iglo-music-player`, [deploy/](deploy/README.md) | done |
-| Iglo Music for Android | [android/](android/README.md) | a WebView remote today; the offline player is next |
+| Iglo Music for Android | [android/](android/README.md) | an offline player with downloads, sync and playlists; remote mode is next |
 
 ## The library service
 
@@ -62,3 +64,9 @@ gofmt -l . && go vet ./... && go test -race ./...
 ```
 
 The tests that need FFmpeg skip without it.
+
+## Logo
+
+The logo is in [docs/logo](docs/logo): `iglo-music-icon.svg` is the app icon on
+its dark square, `iglo-music-mark.svg` is the mark alone, in the current text
+colour.

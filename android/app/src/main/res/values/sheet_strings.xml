@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sheet_playlist_create_description">Create a playlist</string>
+    <string name="sheet_playlist_rename_description">Rename the playlist</string>
+    <string name="sheet_playlist_delete_description">Delete the playlist</string>
+    <string name="sheet_playlist_pick_description">Add to %1$s</string>
+    <string name="sheet_queue_clear_description">Clear the queue</string>
+</resources>

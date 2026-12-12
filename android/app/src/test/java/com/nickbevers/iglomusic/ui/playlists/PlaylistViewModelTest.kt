@@ -80,6 +80,51 @@ class PlaylistViewModelTest {
     }
 
     @Test
+    fun dismissingCreateAndRenameDiscardsTheDraft() = fixture { model, scheduler ->
+        val id = seeded()
+        online = false
+
+        model.newPlaylist()
+        model.updateName("New mix")
+        model.dismiss()
+        model.submitName()
+
+        model.rename(row(id).playlist)
+        model.updateName("Renamed mix")
+        model.dismiss()
+        model.submitName()
+        scheduler.runCurrent()
+
+        assertNull(model.dialog.value)
+        assertEquals(listOf("mix"), dao.all().map { it.name })
+        assertEquals(0, syncRequests)
+    }
+
+    @Test
+    fun dismissingThePickerOrItsNewPlaylistSheetDoesNotAddTheSong() = fixture { model, scheduler ->
+        val id = seeded()
+        val before = dao.entries(id)
+        val track = PlaybackTrack.from(track("picked"))
+        online = false
+
+        model.add(track)
+        model.dismiss()
+        model.choose(row(id).playlist)
+
+        model.add(track)
+        model.newPlaylist(track)
+        model.updateName("New mix")
+        model.dismiss()
+        model.submitName()
+        scheduler.runCurrent()
+
+        assertNull(model.dialog.value)
+        assertEquals(before, dao.entries(id))
+        assertEquals(listOf(id), dao.all().map { it.localId })
+        assertEquals(0, syncRequests)
+    }
+
+    @Test
     fun addPickerExcludesConflictsAndAppendsToExistingPlaylistOffline() = fixture { model, _ ->
         val conflicted = bothChanged()
         val editable = repository.create("Road trip")
@@ -116,13 +161,19 @@ class PlaylistViewModelTest {
     }
 
     @Test
-    fun bothConflictButtonsUseTheRightCopyAndOfflineFailureKeepsTheDialog() = fixture { model, _ ->
+    fun bothConflictTilesUseTheRightCopyAndOfflineFailureKeepsTheSheet() = fixture { model, _ ->
         val id = bothChanged()
         val conflict = row(id)
         online = false
         model.conflict(conflict.playlist)
         assertEquals(PlaylistPrompt.Conflict(id), model.dialog.value?.prompt)
+        model.dismiss()
+        model.resolve(keepPhone = true)
+        assertNull(model.dialog.value)
+        assertEquals(conflict, row(id))
+        assertTrue(writes.isEmpty())
 
+        model.conflict(conflict.playlist)
         for (keepPhone in listOf(true, false)) {
             model.resolve(keepPhone)
             assertEquals(R.string.library_unreachable, model.finishedDialog()?.error)
@@ -205,6 +256,7 @@ class PlaylistViewModelTest {
         assertEquals(R.string.playlist_delete_body, model.deleteBody(row(id).playlist).first())
         assertFalse(row(id).playlist.deleted)
         model.dismiss()
+        model.confirmDelete()
         assertNull(model.dialog.value)
         assertFalse(row(id).playlist.deleted)
 

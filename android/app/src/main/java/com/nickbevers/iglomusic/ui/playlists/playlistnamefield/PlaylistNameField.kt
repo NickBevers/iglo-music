@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -16,7 +18,13 @@ import com.nickbevers.iglomusic.ui.playlists.PlaylistDialog
 import com.nickbevers.iglomusic.ui.playlists.playlistdialogerror.PlaylistDialogError
 
 @Composable
-internal fun PlaylistNameField(state: PlaylistDialog, onName: (String) -> Unit, onSave: () -> Unit, showRequestError: Boolean = true) {
+internal fun PlaylistNameField(
+    state: PlaylistDialog,
+    onName: (String) -> Unit,
+    onSave: () -> Unit,
+    showRequestError: Boolean = true,
+    colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
+) {
     val error = state.nameError?.text() ?: state.error.takeIf { showRequestError }
     OutlinedTextField(
         value = state.name,
@@ -29,6 +37,7 @@ internal fun PlaylistNameField(state: PlaylistDialog, onName: (String) -> Unit, 
         supportingText = error?.let { message -> { PlaylistDialogError(message) } },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onSave() }),
+        colors = colors,
     )
 }
 

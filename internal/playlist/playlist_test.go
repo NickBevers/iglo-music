@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/NickBevers/iglo-music/api"
 )
 
 func store(t *testing.T) *Store {
@@ -15,14 +17,25 @@ func store(t *testing.T) *Store {
 
 func TestWriteAndReadRelativeToTheShare(t *testing.T) {
 	s := store(t)
-	if err := s.Create("Road trip"); err != nil {
+	if _, err := s.Create("Road trip"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Create("Road trip"); !errors.Is(err, ErrExists) {
+	if _, err := s.Create("Road trip"); !errors.Is(err, ErrExists) {
 		t.Fatalf("second create: %v", err)
 	}
-	songs := []Song{{Path: "b/one.m4a", Artist: "Band", Title: "One", Duration: 61.6}, {Path: "two.opus", Artist: "Solo", Title: "Two\nlines"}}
-	if err := s.Write("Road trip", songs, []string{"http://radio.example/stream"}); err != nil {
+	tracks := []api.Track{{Path: "b/one.m4a", Artist: "Band", Title: "One", Duration: 61.6}, {Path: "two.opus", Artist: "Solo", Title: "Two\nlines"}}
+	_, err := s.Update("Road trip", "", func([]Entry) ([]Entry, error) {
+		var entries []Entry
+		for _, track := range tracks {
+			entry, err := s.TrackEntry(track)
+			if err != nil {
+				return nil, err
+			}
+			entries = append(entries, entry)
+		}
+		return append(entries, Entry{line: "http://radio.example/stream"}), nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(s.Dir, "Road trip.m3u8"))
@@ -30,10 +43,11 @@ func TestWriteAndReadRelativeToTheShare(t *testing.T) {
 	if string(data) != want {
 		t.Fatalf("file:\n%s", data)
 	}
-	entries, err := s.Read("Road trip")
+	file, err := s.Read("Road trip")
 	if err != nil {
 		t.Fatal(err)
 	}
+	entries := file.Entries
 	if len(entries) != 3 || entries[0].Path != "b/one.m4a" || entries[1].Path != "two.opus" || entries[2].Path != "" {
 		t.Fatalf("entries %+v", entries)
 	}
@@ -42,16 +56,15 @@ func TestWriteAndReadRelativeToTheShare(t *testing.T) {
 func TestReadKeepsOnlyLinesInsideTheLibrary(t *testing.T) {
 	s := store(t)
 	os.MkdirAll(s.Dir, 0o755)
-	// A playlist from another player: a BOM, CRLF, an absolute path inside
-	// the library, and lines that point outside it.
+	// A playlist from another player has a BOM, CRLF and absolute paths.
 	content := "\ufeff#EXTM3U\r\n" + filepath.Join(s.Library, "abs.m4a") + "\r\n../audio/../secret.txt\r\n/etc/passwd\r\n../audio/ok.mp3\r\n"
 	os.WriteFile(filepath.Join(s.Dir, "Mixed.m3u8"), []byte(content), 0o644)
-	entries, err := s.Read("Mixed")
+	file, err := s.Read("Mixed")
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := []string{}
-	for _, e := range entries {
+	for _, e := range file.Entries {
 		got = append(got, e.Path)
 	}
 	if strings.Join(got, "|") != "abs.m4a|||ok.mp3" {
@@ -61,38 +74,42 @@ func TestReadKeepsOnlyLinesInsideTheLibrary(t *testing.T) {
 
 func TestNamesRenameAndDelete(t *testing.T) {
 	s := store(t)
-	if names, err := s.Names(); err != nil || len(names) != 0 {
-		t.Fatalf("no folder yet: %v %v", names, err)
+	if files, err := s.List(); err != nil || len(files) != 0 {
+		t.Fatalf("no folder yet: %v %v", files, err)
 	}
 	for _, name := range []string{"b", "A", "c"} {
-		if err := s.Create(name); err != nil {
+		if _, err := s.Create(name); err != nil {
 			t.Fatal(err)
 		}
 	}
 	os.WriteFile(filepath.Join(s.Dir, ".hidden.m3u8"), nil, 0o644)
 	os.WriteFile(filepath.Join(s.Dir, "notes.txt"), nil, 0o644)
-	names, _ := s.Names()
+	files, _ := s.List()
+	var names []string
+	for _, file := range files {
+		names = append(names, file.Name)
+	}
 	if strings.Join(names, ",") != "A,b,c" {
 		t.Fatalf("names %v", names)
 	}
-	if err := s.Rename("b", "c"); !errors.Is(err, ErrExists) {
+	if _, err := s.Rename("b", "c", ""); !errors.Is(err, ErrExists) {
 		t.Fatalf("rename onto another: %v", err)
 	}
-	if err := s.Rename("b", "B"); err != nil {
+	if _, err := s.Rename("b", "B", ""); err != nil {
 		t.Fatalf("rename case: %v", err)
 	}
-	if err := s.Delete("B"); err != nil {
+	if _, err := s.Delete("B", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete("B"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Delete("B", ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice: %v", err)
 	}
-	if err := s.Write("missing", nil, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Update("missing", "", nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("write missing: %v", err)
 	}
 }
 
-func TestNamesThatCouldEscape(t *testing.T) {
+func TestNamesAndTracksThatCouldEscape(t *testing.T) {
 	for _, name := range []string{"", " x", "../x", "a/b", `a\b`, ".x", "a\nb", strings.Repeat("x", 101)} {
 		if ValidName(name) == nil {
 			t.Errorf("%q was allowed", name)
@@ -102,12 +119,9 @@ func TestNamesThatCouldEscape(t *testing.T) {
 		t.Fatal("a normal name was refused")
 	}
 	s := store(t)
-	if err := s.Write("x", []Song{{Path: "../outside.m4a"}}, nil); err == nil {
-		// Write needs the playlist first; make it and try again.
-		t.Fatal("expected not found first")
-	}
-	s.Create("x")
-	if err := s.Write("x", []Song{{Path: "../outside.m4a"}}, nil); err == nil {
-		t.Fatal("a song outside the library was written")
+	for _, path := range []string{"../outside.m4a", "inside.m4a\n../../outside.m4a"} {
+		if _, err := s.TrackEntry(api.Track{Path: path}); err == nil {
+			t.Fatalf("track path %q was allowed", path)
+		}
 	}
 }

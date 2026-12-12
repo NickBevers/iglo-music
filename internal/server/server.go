@@ -47,7 +47,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) { send(w, s.Library.Status()) })
-	mux.HandleFunc("POST /api/scan", s.scan)
+	mux.HandleFunc("POST /api/scan", changing(s.scan))
 	mux.HandleFunc("GET /api/artists", func(w http.ResponseWriter, r *http.Request) { send(w, s.Library.Index().Artists()) })
 	mux.HandleFunc("GET /api/artists/{id}", s.artist)
 	mux.HandleFunc("GET /api/artists/{id}/tracks", func(w http.ResponseWriter, r *http.Request) {
@@ -67,11 +67,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tracks/{id}/file", s.file)
 	mux.HandleFunc("GET /api/search", s.search)
 	mux.HandleFunc("GET /api/playlists", s.playlists)
-	mux.HandleFunc("POST /api/playlists", s.createPlaylist)
+	mux.HandleFunc("POST /api/playlists", changing(s.createPlaylist))
 	mux.HandleFunc("GET /api/playlists/{name}", s.playlist)
-	mux.HandleFunc("PUT /api/playlists/{name}", s.writePlaylist)
-	mux.HandleFunc("POST /api/playlists/{name}/rename", s.renamePlaylist)
-	mux.HandleFunc("DELETE /api/playlists/{name}", s.deletePlaylist)
+	mux.HandleFunc("PUT /api/playlists/{name}", changing(s.writePlaylist))
+	mux.HandleFunc("POST /api/playlists/{name}/rename", changing(s.renamePlaylist))
+	mux.HandleFunc("DELETE /api/playlists/{name}", changing(s.deletePlaylist))
 	return s.auth(mux)
 }
 
@@ -268,133 +268,6 @@ func (s *Server) cover(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	send(w, s.Library.Index().Search(r.URL.Query().Get("q"), 50))
-}
-
-func (s *Server) playlists(w http.ResponseWriter, r *http.Request) {
-	names, err := s.Playlists.Names()
-	if err != nil {
-		fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	out := make([]api.Playlist, 0, len(names))
-	for _, name := range names {
-		p, err := s.readPlaylist(name)
-		if err != nil {
-			continue
-		}
-		p.Tracks = nil
-		out = append(out, p)
-	}
-	send(w, out)
-}
-
-// readPlaylist reads a playlist with its tracks from the index.
-func (s *Server) readPlaylist(name string) (api.Playlist, error) {
-	entries, err := s.Playlists.Read(name)
-	if err != nil {
-		return api.Playlist{}, err
-	}
-	x := s.Library.Index()
-	p := api.Playlist{Name: name, Tracks: []api.Track{}}
-	for _, e := range entries {
-		if t, ok := x.TrackAt(e.Path); ok && e.Path != "" {
-			p.Tracks = append(p.Tracks, t)
-		} else {
-			p.Missing++
-		}
-	}
-	p.Count = len(p.Tracks)
-	return p, nil
-}
-
-func (s *Server) playlist(w http.ResponseWriter, r *http.Request) {
-	p, err := s.readPlaylist(r.PathValue("name"))
-	if err != nil {
-		playlistError(w, err)
-		return
-	}
-	send(w, p)
-}
-
-func (s *Server) createPlaylist(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Name string `json:"name"`
-	}
-	if !receive(w, r, &body) {
-		return
-	}
-	if err := s.Playlists.Create(body.Name); err != nil {
-		playlistError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusCreated)
-	send(w, api.Playlist{Name: body.Name})
-}
-
-// writePlaylist replaces the tracks of a playlist with ?tracks, by ID, in
-// order. Adding, removing and moving are all this one call. Lines that point
-// outside the library stay at the end, and lines of songs that are gone for
-// now stay too, so they play again when the song comes back.
-func (s *Server) writePlaylist(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	var body struct {
-		Tracks []string `json:"tracks"`
-	}
-	if !receive(w, r, &body) {
-		return
-	}
-	if len(body.Tracks) > 10000 {
-		fail(w, http.StatusBadRequest, "a playlist has at most 10000 tracks")
-		return
-	}
-	entries, err := s.Playlists.Read(name)
-	if err != nil {
-		playlistError(w, err)
-		return
-	}
-	x := s.Library.Index()
-	songs := make([]playlist.Song, 0, len(body.Tracks))
-	for _, id := range body.Tracks {
-		t, ok := x.Track(id)
-		if !ok {
-			fail(w, http.StatusBadRequest, "no track with ID "+id)
-			return
-		}
-		songs = append(songs, playlist.Song{Path: t.Path, Artist: t.Artist, Title: t.Title, Duration: t.Duration})
-	}
-	var kept []string
-	for _, e := range entries {
-		if _, ok := x.TrackAt(e.Path); !ok || e.Path == "" {
-			kept = append(kept, e.Line)
-		}
-	}
-	if err := s.Playlists.Write(name, songs, kept); err != nil {
-		playlistError(w, err)
-		return
-	}
-	s.playlist(w, r)
-}
-
-func (s *Server) renamePlaylist(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Name string `json:"name"`
-	}
-	if !receive(w, r, &body) {
-		return
-	}
-	if err := s.Playlists.Rename(r.PathValue("name"), body.Name); err != nil {
-		playlistError(w, err)
-		return
-	}
-	send(w, api.Playlist{Name: body.Name})
-}
-
-func (s *Server) deletePlaylist(w http.ResponseWriter, r *http.Request) {
-	if err := s.Playlists.Delete(r.PathValue("name")); err != nil {
-		playlistError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func playlistError(w http.ResponseWriter, err error) {

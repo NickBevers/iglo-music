@@ -17,10 +17,16 @@ import (
 type Index struct {
 	tracks  map[string]api.Track
 	order   []string // track IDs by artist, album, disc, number, title
-	byPath  map[string]string
+	byPath  map[string]trackPath
+	moves   map[string]string
 	albums  map[string]*group[api.Album]
 	artists map[string]*group[api.Artist]
 	genres  map[string]*group[api.Genre]
+}
+
+type trackPath struct {
+	id     string
+	tagged bool
 }
 
 // group is an album, artist or genre with its tracks and albums, in order.
@@ -41,11 +47,14 @@ func id(kind, name string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// TrackID gives the ID of a path relative to the library.
+func TrackID(path string) string { return id("track", path) }
+
 // TrackFor makes the track of a file at path, relative to the library, from
 // its tags. A song without tags still gets a title, an artist and an album.
 func TrackFor(path string, m Meta) api.Track {
 	t := api.Track{
-		ID: id("track", path), Path: path,
+		ID: TrackID(path), Path: path,
 		Title: m.Title, Artist: m.Artist, AlbumArtist: m.AlbumArtist, Album: m.Album,
 		Genres: m.Genres, Number: m.Number, Disc: m.Disc, Year: m.Year,
 		Duration: m.Duration, Cover: m.Cover, BPM: m.BPM,
@@ -67,9 +76,13 @@ func TrackFor(path string, m Meta) api.Track {
 
 // Build makes the index of tracks.
 func Build(tracks []api.Track) *Index {
+	return build(tracks, nil)
+}
+
+func build(tracks []api.Track, files map[string]*cacheEntry) *Index {
 	x := &Index{
 		tracks:  make(map[string]api.Track, len(tracks)),
-		byPath:  make(map[string]string, len(tracks)),
+		byPath:  make(map[string]trackPath, len(tracks)),
 		albums:  map[string]*group[api.Album]{},
 		artists: map[string]*group[api.Artist]{},
 		genres:  map[string]*group[api.Genre]{},
@@ -78,7 +91,13 @@ func Build(tracks []api.Track) *Index {
 	slices.SortFunc(sorted, compareTracks)
 	for _, t := range sorted {
 		x.tracks[t.ID] = t
-		x.byPath[t.Path] = t.ID
+		path := trackPath{id: t.ID}
+		if entry := files[t.Path]; entry != nil {
+			m := entry.Meta
+			path.tagged = strings.TrimSpace(m.Title) != "" &&
+				(strings.TrimSpace(m.Artist) != "" || strings.TrimSpace(m.Album) != "")
+		}
+		x.byPath[t.Path] = path
 		x.order = append(x.order, t.ID)
 
 		owner := cmp.Or(t.AlbumArtist, t.Artist)
@@ -171,11 +190,19 @@ func (x *Index) Track(id string) (api.Track, bool) {
 
 // TrackAt is the track of a file, relative to the library.
 func (x *Index) TrackAt(path string) (api.Track, bool) {
-	id, ok := x.byPath[path]
+	entry, ok := x.byPath[path]
 	if !ok {
 		return api.Track{}, false
 	}
-	return x.tracks[id], true
+	return x.tracks[entry.id], true
+}
+
+// PlaylistTrackAt finds a track at its current or former path.
+func (x *Index) PlaylistTrackAt(path string) (api.Track, bool) {
+	if track, ok := x.TrackAt(path); ok {
+		return track, true
+	}
+	return x.TrackAt(x.moves[path])
 }
 
 // Tracks are all tracks, in library order.

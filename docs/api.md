@@ -2,7 +2,8 @@
 
 JSON over HTTP and HTTPS. With `-token-file`, every request
 needs `Authorization: Bearer TOKEN`. Errors are `{"error": "..."}` with a
-fitting status. The types are in [api](../api/types.go).
+fitting status, except for a playlist version conflict. Requests that change
+state need the `X-Iglo-Request: 1` header. The types are in [api](../api/types.go).
 
 IDs are stable: a track's ID comes from its path, an album's from its album
 artist and name, an artist's and a genre's from their name. They survive a
@@ -102,13 +103,50 @@ point at the songs relative to the file, so other players read them too.
 
 | Call | Answer |
 | --- | --- |
-| `GET /api/playlists` | all playlists, with their counts |
-| `POST /api/playlists` `{"name"}` | 201, an empty playlist; 409 when the name is taken |
-| `GET /api/playlists/{name}` | a playlist with its tracks |
-| `PUT /api/playlists/{name}` `{"tracks": [ids]}` | replaces the tracks, in order |
-| `POST /api/playlists/{name}/rename` `{"name"}` | renames it |
-| `DELETE /api/playlists/{name}` | 204; the songs stay |
+| `GET /api/playlists` | all playlists, with their counts, IDs and versions |
+| `POST /api/playlists` `{"name"}` | 201, an empty playlist with its ID and version. 409 when the name is taken |
+| `GET /api/playlists/{name}` | a playlist with its tracks and unavailable lines |
+| `PUT /api/playlists/{name}` `{"tracks": [ids], "exact": true}` | replaces the tracks, in order, and returns the saved playlist |
+| `POST /api/playlists/{name}/rename` `{"name"}` | renames it and returns its list summary |
+| `DELETE /api/playlists/{name}` | 204. The songs stay |
 
-`PUT` is the one call to add, remove and move tracks. A line that points at a
-song that is gone stays in the file and counts as `missing`, so the song plays
-again when it comes back.
+A playlist's `id` stays the same across edits and API renames. A rename on
+the share keeps the ID when exactly one absent name and one new name share
+the same version and the playlist has entries. The service remembers up to
+1,000 absent names so a name that returns can recover its ID. IDs are stored
+under `-data`. Calls still use the current name, which clients can look up by
+ID in the list.
+
+The `version` is the first 16 hex characters of the SHA-256 hash of the
+file's bytes. The single playlist GET, create, PUT, rename and 412 replies
+send it as a quoted `ETag`. PUT, rename and DELETE accept an optional
+`If-Match` with one version or a comma-separated list. Versions may be
+quoted or bare, and hex digits can use either case. Any matching strong
+tag satisfies the condition. A weak tag with a `W/` prefix never matches.
+Use `*` to require that the playlist exists. A mismatch returns 412 with
+the same playlist JSON and `ETag` as GET and writes nothing. A missing
+playlist returns 404.
+
+The detail view includes `unavailable` when there are lines inside the
+library whose tracks are absent. An entry has a zero-based `position` in
+the order of lines inside the library, the track `id` for its path, and
+`title`, `artist` and `duration` in seconds from its `#EXTINF` when present.
+The first ` - ` in `#EXTINF` text splits artist and title.
+The file name without its extension supplies the title when there is no
+`#EXTINF`. Lines outside the library are excluded from positions and still
+count toward `missing`.
+`tracks` and `count` include the available tracks.
+
+Old calls keep working. Without `exact`, PUT accepts only IDs in the
+current index and keeps unavailable lines at the end. With `"exact": true`,
+send every ID to keep in playlist order, including any unavailable IDs
+already in the playlist. Each retained unavailable line keeps its
+`#EXTINF`. Omitting an unavailable ID removes its line. Lines outside the
+library always stay at the end.
+
+A scan can recognize a moved song when its metadata, file extension and
+duration match uniquely. Both files need a title tag and either an artist
+or album tag. A playlist with an old path then shows the song at its new
+path. If the destination disappears without another move, the old path
+becomes unavailable. The scan leaves the `.m3u8` file alone. Saving the
+playlist with that track writes the new path for other players.

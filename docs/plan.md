@@ -229,41 +229,24 @@ next time the phone reaches the library, it sends its changes:
 A playlist made on the phone with a name that is taken on the share is a
 conflict too. The app asks for another name.
 
-#### What the playlist API lacks for this
+#### What the playlist API provides for offline edits
 
-Today a playlist is known by its name only (see [api.md](api.md)). The phone
-can't tell whether the share changed since it last read the playlist, and a
-`PUT` replaces the file whatever happened in between. A write from the phone
-can then silently undo an edit made on the share. Proposed change to the
-library service, which keeps every old call working:
+The library service keeps old calls working. See [api.md](api.md) for the
+playlist contract.
 
-- `GET /api/playlists` and `GET /api/playlists/{name}` add a `version` to
-  each playlist: a hash of the file's bytes. A hash is safer than a modified
-  time, because a share over SMB may round times, and a file can be edited by
-  another player or by hand. The single playlist also sends it as an `ETag`.
-- `PUT`, `rename` and `DELETE` accept an optional `If-Match` with that
-  version. When the file changed since, the answer is 412 with the playlist
-  as it is now, and nothing is written. Without `If-Match` they work as
-  today.
-- `PUT` and `rename` answer with the new version, so the phone needs no
-  second read.
-- Optional: a `modified` time beside the version, only to show "changed 2
-  hours ago" in the conflict dialog.
-
-Two more gaps, with the chosen answer:
-
-- **Renames.** A rename on the share looks to the phone like one playlist
-  gone and another one new. The library gives each playlist a stable `id`
-  that survives a rename, kept beside the `.m3u8` in the library's data
-  folder, not in the file, so other players still read it. The phone keys its
-  copy on that `id` and follows a rename with its offline edits intact. The
-  name stays usable in every call, so old clients keep working.
-- **Songs that left the library.** When a phone edit holds a song whose file
-  was deleted or moved, the line stays in the `.m3u8`, as the library already
-  keeps unavailable lines today. The phone shows it greyed out, and it plays
-  again if the file comes back. Nothing is dropped silently. `PUT` must
-  therefore accept an ID that is no longer in the index when that line was
-  already in the playlist.
+- **Versions.** List and detail calls return a hash of the playlist file's
+  bytes as its version. The detail call also sends it as an `ETag`. The app
+  sends the version in `If-Match` on PUT, rename or DELETE. A change on the
+  share gives a 412 with the current playlist, and nothing is written. PUT
+  and rename return the saved version.
+- **Renames.** The library keeps a stable playlist ID in its data folder. It
+  survives an API rename and an unambiguous rename on the share. The phone
+  keys its copy on that ID, then uses the current name for API calls.
+- **Songs that left the library.** A scan can recognize a move and resolve
+  the old line to the new track. The next save writes the new path. If a
+  song is still unavailable, the phone can show its title greyed out in
+  place. An exact PUT keeps the unavailable lines the phone sends, in that
+  order, and removes any it leaves out.
 
 ### The token
 

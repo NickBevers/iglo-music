@@ -18,9 +18,12 @@ interface OfflineStorage {
 }
 
 @Database(
-    entities = [PinEntity::class, TrackEntity::class, PinTrackEntity::class, DownloadEntity::class, CoverEntity::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    entities = [
+        PinEntity::class, TrackEntity::class, PinTrackEntity::class, DownloadEntity::class, CoverEntity::class,
+        PlaylistEntity::class, PlaylistEntryEntity::class, PlaylistRemoteEntity::class,
+    ],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
     exportSchema = true,
 )
 abstract class OfflineDatabase : RoomDatabase(), OfflineStorage {
@@ -28,6 +31,7 @@ abstract class OfflineDatabase : RoomDatabase(), OfflineStorage {
     abstract override fun tracks(): TrackDao
     abstract override fun downloads(): DownloadDao
     abstract override fun covers(): CoverDao
+    abstract fun playlists(): PlaylistDao
 
     override fun changes(): Flow<Set<String>> =
         invalidationTracker.createFlow("pin_track", "track", "download", "cover")

@@ -22,6 +22,7 @@ class OfflineDatabaseMigrationTest {
         val name = "offline-migration-test.db"
         helper.createDatabase(name, 1).use { db ->
             db.execSQL("INSERT INTO pin VALUES ('ALBUM', 'album', 'Album', 'Artist', 10, 20)")
+            db.execSQL("INSERT INTO pin VALUES ('PLAYLIST', 'Mix', 'Mix', NULL, 11, NULL)")
             db.execSQL("INSERT INTO track VALUES ('song', 'Song', 'Artist', 'Album', 'album', 1, 12.5, 'flac', 4)")
             db.execSQL("INSERT INTO track VALUES ('other', 'Other', 'Artist', 'Album', 'album', 2, 15.0, 'flac', 5)")
             db.execSQL("INSERT INTO pin_track VALUES ('ALBUM', 'album', 'song', 0), ('ALBUM', 'album', 'other', 1)")
@@ -29,8 +30,8 @@ class OfflineDatabaseMigrationTest {
             db.execSQL("INSERT INTO cover VALUES ('album', 320, 'DONE')")
         }
 
-        helper.runMigrationsAndValidate(name, 3, true).use { db ->
-            db.query("SELECT title, createdAt, lastResolvedAt, missingSince FROM pin").use {
+        helper.runMigrationsAndValidate(name, 4, true).use { db ->
+            db.query("SELECT title, createdAt, lastResolvedAt, missingSince FROM pin WHERE kind = 'ALBUM'").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("Album", it.getString(0))
                 assertEquals(10L, it.getLong(1))
@@ -62,7 +63,27 @@ class OfflineDatabaseMigrationTest {
                 assertTrue(it.moveToFirst())
                 assertEquals(320, it.getInt(0))
             }
+            db.query("SELECT `key`, createdAt, localPlaylistId FROM pin WHERE kind = 'PLAYLIST'").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("Mix", it.getString(0))
+                assertEquals(11L, it.getLong(1))
+                assertTrue(it.isNull(2))
+            }
             db.setForeignKeyConstraintsEnabled(true)
+            db.execSQL("""
+                INSERT INTO playlist (localId, serverId, name, baseVersion, dirty, nameDirty, deleted, conflict, updatedAt)
+                VALUES ('local', 'share', 'Mix', 'v1', 1, 0, 0, 'BOTH_CHANGED', 22)
+            """)
+            db.execSQL("""
+                INSERT INTO playlist_entry
+                    (localId, position, trackId, title, artist, album, albumId, durationSec, extension, unavailable, number, remote, entryId)
+                VALUES ('local', 0, 'song', 'Song', 'Artist', 'Album', 'album', 12.5, 'flac', 0, 1, 0, 'local-entry'),
+                       ('local', 0, 'missing', 'Missing', '', '', '', 0, '', 1, 0, 1, 'share-entry')
+            """)
+            db.execSQL("INSERT INTO playlist_remote (localId, name, version) VALUES ('local', 'Mix', 'v2')")
+            db.execSQL("DELETE FROM playlist WHERE localId = 'local'")
+            db.query("SELECT * FROM playlist_entry").use { assertFalse(it.moveToFirst()) }
+            db.query("SELECT * FROM playlist_remote").use { assertFalse(it.moveToFirst()) }
             db.execSQL("DELETE FROM pin WHERE kind = 'ALBUM' AND `key` = 'album'")
             db.query("SELECT * FROM pin_track").use { assertFalse(it.moveToFirst()) }
             db.query("SELECT COUNT(*) FROM track").use {

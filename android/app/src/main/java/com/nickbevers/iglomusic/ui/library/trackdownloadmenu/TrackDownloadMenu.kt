@@ -2,6 +2,7 @@ package com.nickbevers.iglomusic.ui.library.trackdownloadmenu
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -10,6 +11,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,14 +36,18 @@ internal fun TrackDownloadMenu(
     artist: String?,
     downloads: DownloadsViewModel,
     state: TrackDownloads?,
-    onQueueAdd: (Boolean) -> Unit,
+    onQueueAdd: ((Boolean) -> Unit)?,
+    onPlaylistAdd: (() -> Unit)?,
     showRefresh: Boolean = false,
     onOpenAlbum: (() -> Unit)? = null,
+    showDownloadActions: Boolean = true,
+    menuState: MutableState<Boolean> = remember(id) { mutableStateOf(false) },
+    extraItems: @Composable ColumnScope.() -> Unit = {},
 ) {
-    var expanded by remember(id) { mutableStateOf(false) }
+    var expanded by menuState
     var confirming by rememberSaveable(id) { mutableStateOf(false) }
     val item = PinEntity(PinKind.SONG, id, title, artist, 0, null)
-    val action = state?.actionFor(id)
+    val action = if (showDownloadActions) state?.actionFor(id) else null
     Box {
         IconButton(
             onClick = { expanded = true },
@@ -62,10 +68,20 @@ internal fun TrackDownloadMenu(
                     },
                 )
             }
-            QueueAddItems { next ->
-                expanded = false
-                onQueueAdd(next)
+            if (onQueueAdd != null) {
+                QueueAddItems { next ->
+                    expanded = false
+                    onQueueAdd(next)
+                }
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.playlist_add_to)) },
+                enabled = onPlaylistAdd != null,
+                onClick = {
+                    expanded = false
+                    onPlaylistAdd?.invoke()
+                },
+            )
             val downloadActionsEnabled = state != null && (PinKind.SONG to id) !in state.busy
             if (showRefresh) {
                 DropdownMenuItem(
@@ -116,6 +132,7 @@ internal fun TrackDownloadMenu(
                 )
                 null -> Unit
             }
+            extraItems()
         }
     }
     if (confirming && action is SongDownloadAction.Remove) {

@@ -18,6 +18,7 @@ data class PinEntity(
     val createdAt: Long,
     val lastResolvedAt: Long?,
     val missingSince: Long? = null,
+    val localPlaylistId: String? = null,
 )
 
 @Entity(tableName = "track", indices = [Index("albumId")])

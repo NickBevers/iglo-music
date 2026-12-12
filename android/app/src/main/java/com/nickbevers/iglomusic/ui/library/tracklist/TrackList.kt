@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.stringResource
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
@@ -18,6 +19,7 @@ internal fun LazyGridScope.trackList(
     playback: PlaybackList,
     downloads: DownloadsViewModel,
     trackDownloads: TrackDownloads?,
+    onPlaylistAdd: (PlaybackTrack) -> Unit,
     numbered: Boolean = true,
     showAlbum: Boolean = false,
     uniqueIds: Boolean = false,
@@ -45,9 +47,11 @@ internal fun LazyGridScope.trackList(
             first = index == 0,
             last = index == tracks.lastIndex,
         ) {
-            TrackDownloadMenu(track.id, track.title, track.artist, downloads, trackDownloads, onQueueAdd = { next ->
-                playback.add(next, index)
-            })
+            TrackDownloadMenu(
+                track.id, track.title, track.artist, downloads, trackDownloads,
+                onQueueAdd = { next -> playback.add(next, index) },
+                onPlaylistAdd = { onPlaylistAdd(track) },
+            )
         }
     }
 }

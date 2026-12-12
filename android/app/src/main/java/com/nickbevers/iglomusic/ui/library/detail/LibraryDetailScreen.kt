@@ -13,10 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,14 +23,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.model.AlbumView
-import com.nickbevers.iglomusic.offline.db.OfflineDatabase
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.library.detail.playactions.PlayActions
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
 import com.nickbevers.iglomusic.ui.library.queuemorebutton.QueueMoreButton
-import kotlinx.coroutines.flow.map
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
@@ -43,6 +39,7 @@ import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
+import com.nickbevers.iglomusic.ui.downloads.rememberPinnedTracks
 import com.nickbevers.iglomusic.ui.downloads.downloadbutton.DownloadButton
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
 import com.nickbevers.iglomusic.ui.library.emptyMessage
@@ -62,6 +59,7 @@ internal fun LibraryDetailScreen(
     downloads: DownloadsViewModel,
     playbackController: PlaybackController,
     onQueueAdd: (QueueAddResult) -> Unit,
+    onPlaylistAdd: (PlaybackTrack) -> Unit,
     savedPin: PinEntity? = null,
 ) {
     val model = viewModel { LibraryDetailViewModel(kind) }
@@ -74,20 +72,9 @@ internal fun LibraryDetailScreen(
     val state by model.detail.state.collectAsStateWithLifecycle()
     val page = (state as? LibraryState.Loaded)?.data
     val fallback = savedPin?.takeIf { page == null || (kind == DetailKind.ARTIST && artistSongs !is LibraryState.Loaded) }
-    val localTracks = if (fallback == null) emptyList() else {
-        val context = LocalContext.current
-        val pinnedTracks = remember(context, fallback.kind, fallback.key) {
-            val database = OfflineDatabase.open(context)
-            database.invalidationTracker.createFlow("pin_track", "track").map {
-                database.pins().tracks(fallback.kind, fallback.key).map(PlaybackTrack::from)
-            }
-        }
-        val tracks by pinnedTracks.collectAsStateWithLifecycle(emptyList())
-        tracks
-    }
+    val localTracks = rememberPinnedTracks(fallback)
     val tracks = when (page) {
         is LibraryDetail.AlbumPage -> page.album.trackList
-        is LibraryDetail.PlaylistPage -> page.playlist.tracks
         is LibraryDetail.Albums -> (artistSongs as? LibraryState.Loaded)?.data
         null -> null
     }
@@ -106,7 +93,7 @@ internal fun LibraryDetailScreen(
             }
             fullWidth("saved-play-actions") { PlayActions(playback) }
             if (localTracks.isNotEmpty()) {
-                trackList(playback, downloads, trackDownloads, numbered = kind != DetailKind.ARTIST, showAlbum = true)
+                trackList(playback, downloads, trackDownloads, onPlaylistAdd, numbered = kind != DetailKind.ARTIST, showAlbum = true)
             } else {
                 fullWidth("detail-status") { LoadStatus(state, onConnect, model.detail::retry) }
             }
@@ -143,9 +130,9 @@ internal fun LibraryDetailScreen(
                         }
                         when (val songs = artistSongs) {
                             is LibraryState.Loaded ->
-                                trackList(playback, downloads, trackDownloads, numbered = false, showAlbum = true)
+                                trackList(playback, downloads, trackDownloads, onPlaylistAdd, numbered = false, showAlbum = true)
                             else -> if (localTracks.isNotEmpty()) {
-                                trackList(playback, downloads, trackDownloads, numbered = false, showAlbum = true)
+                                trackList(playback, downloads, trackDownloads, onPlaylistAdd, numbered = false, showAlbum = true)
                             } else {
                                 fullWidth("artist-tracks-status") { LoadStatus(songs, onConnect, model.artistSongs::retry) }
                             }
@@ -161,29 +148,7 @@ internal fun LibraryDetailScreen(
                         }
                     }
                     fullWidth("album-play-actions") { PlayActions(playback) }
-                    trackList(playback, downloads, trackDownloads)
-                }
-                is LibraryDetail.PlaylistPage -> {
-                    val playlist = page.playlist
-                    fullWidth("playlist-heading") {
-                        DetailHeading(playlist.name) {
-                            DownloadButton(PinEntity(PinKind.PLAYLIST, id, playlist.name, null, 0, null), downloads)
-                            QueueMoreButton(playlist.name, playback.tracks.isNotEmpty() || playlist.missing > 0) {
-                                playback.add(it, missing = playlist.missing)
-                            }
-                        }
-                    }
-                    fullWidth("playlist-play-actions") { PlayActions(playback) }
-                    if (playlist.missing > 0) {
-                        fullWidth("playlist-missing") {
-                            Text(
-                                pluralStringResource(R.plurals.library_missing_tracks, playlist.missing, playlist.missing),
-                                Modifier.padding(bottom = IgloSpacing.md),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    trackList(playback, downloads, trackDownloads, showAlbum = true)
+                    trackList(playback, downloads, trackDownloads, onPlaylistAdd)
                 }
             }
         }

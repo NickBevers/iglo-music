@@ -55,6 +55,7 @@ import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.playback.PlaybackController
+import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.dialog.IgloDialog
 import com.nickbevers.iglomusic.ui.nowplaying.queuedrawer.queuerow.QueueRow
@@ -73,6 +74,7 @@ internal fun QueueDrawer(
     client: LibraryClient?,
     offline: OfflineRepository,
     snackbar: SnackbarHostState,
+    onPlaylistAdd: (PlaybackTrack) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val queueFlow = remember(controller) { controller.state.map(QueueDrawerState::from).distinctUntilChanged() }
@@ -173,7 +175,7 @@ internal fun QueueDrawer(
                                 bottom = IgloSpacing.md,
                             ),
                         ) {
-                            itemsIndexed(queue.tracks, key = { index, _ -> queue.slots[index] }) { index, _ ->
+                            itemsIndexed(queue.tracks, key = { index, _ -> queue.slots[index] }) { index, track ->
                                 val slot = queue.slots[index]
                                 QueueRow(
                                     index, queue.row(index, unavailable), covers, client, offline,
@@ -187,6 +189,10 @@ internal fun QueueDrawer(
                                     onRemove = {
                                         menu = null
                                         controller.removeAt(index)
+                                    },
+                                    onPlaylistAdd = {
+                                        menu = null
+                                        onPlaylistAdd(track)
                                     },
                                 )
                             }

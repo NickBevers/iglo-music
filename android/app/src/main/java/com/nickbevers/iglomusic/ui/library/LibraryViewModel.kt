@@ -16,7 +16,6 @@ import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.model.Album
 import com.nickbevers.iglomusic.library.model.Artist
 import com.nickbevers.iglomusic.library.model.Genre
-import com.nickbevers.iglomusic.library.model.Playlist
 import com.nickbevers.iglomusic.library.model.SearchResult
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
@@ -59,7 +58,6 @@ internal class LibraryViewModel(private val preferences: SharedPreferences) : Vi
     val artists = LibraryLoad<List<Artist>>(viewModelScope) { artists() }
     val albums = LibraryLoad<List<Album>>(viewModelScope) { albums() }
     val genres = LibraryLoad<List<Genre>>(viewModelScope) { genres() }
-    val playlists = LibraryLoad<List<Playlist>>(viewModelScope) { playlists() }
     val search = LibraryLoad<SearchResult>(viewModelScope) { search(it) }
 
     private val currentCategory = MutableStateFlow(
@@ -79,7 +77,6 @@ internal class LibraryViewModel(private val preferences: SharedPreferences) : Vi
             artists.reset()
             albums.reset()
             genres.reset()
-            playlists.reset()
             search.reset()
         }
         loadSelection()
@@ -121,7 +118,7 @@ internal class LibraryViewModel(private val preferences: SharedPreferences) : Vi
             LibraryCategory.ARTISTS -> artists.show(source)
             LibraryCategory.ALBUMS -> albums.show(source)
             LibraryCategory.GENRES -> genres.show(source)
-            LibraryCategory.PLAYLISTS -> playlists.show(source)
+            LibraryCategory.PLAYLISTS -> Unit
         }
     }
 
@@ -138,4 +135,4 @@ internal class LibraryViewModel(private val preferences: SharedPreferences) : Vi
 }
 
 internal fun LibraryCategory.usesLibrarySearch(query: String): Boolean =
-    this != LibraryCategory.SONGS && query.isNotBlank()
+    this != LibraryCategory.SONGS && this != LibraryCategory.PLAYLISTS && query.isNotBlank()

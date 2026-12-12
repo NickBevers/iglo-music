@@ -24,11 +24,18 @@ import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 
 @Composable
-internal fun BrowseRow(title: String, tracks: Int, albums: Int? = null, onClick: () -> Unit) {
+internal fun BrowseRow(
+    title: String,
+    tracks: Int,
+    albums: Int? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     val colors = LocalIgloColors.current
     val scheme = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier.fillMaxWidth().padding(bottom = IgloSpacing.sm),
         shape = MaterialTheme.shapes.medium,
         color = colors.card,

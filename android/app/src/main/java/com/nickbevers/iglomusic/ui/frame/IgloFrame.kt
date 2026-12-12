@@ -67,6 +67,10 @@ import com.nickbevers.iglomusic.ui.nowplaying.NowPlaying
 import com.nickbevers.iglomusic.ui.playback.PlaybackViewModel
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.settings.SettingsDialog
+import com.nickbevers.iglomusic.ui.playlists.PlaylistEvent
+import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
+import com.nickbevers.iglomusic.ui.playlists.playlistdetail.PlaylistDetailScreen
+import com.nickbevers.iglomusic.ui.playlists.playlistdialoghost.PlaylistDialogHost
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.transformLatest
@@ -102,6 +106,7 @@ fun IgloFrame(
     val downloads = viewModel {
         DownloadsViewModel(app.offlineRepository, app.downloadSettings, app.pinSync, app.syncScheduler)
     }
+    val playlists = viewModel { PlaylistViewModel(app.playlistRepository, app.syncScheduler::syncNow) }
     val playback = viewModel { PlaybackViewModel(app.playbackController) }
     val playbackState = playback.ui.collectAsStateWithLifecycle(remember(playback) { playback.snapshot() })
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -228,6 +233,25 @@ fun IgloFrame(
         }
     }
 
+    LaunchedEffect(playlists, resources, navController) {
+        playlists.events.collect { event ->
+            when (event) {
+                is PlaylistEvent.Message -> launch {
+                    val text = event.name?.let { resources.getString(event.text, it) } ?: resources.getString(event.text)
+                    snackbar.showSnackbar(text)
+                }
+                is PlaylistEvent.Deleted -> {
+                    val current = navController.currentBackStackEntry
+                    if (current?.destination?.route?.endsWith("/playlist/{id}") == true &&
+                        current.arguments?.getString("id") == event.id
+                    ) {
+                        navController.popBackStack()
+                    }
+                }
+            }
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { if (!showNowPlaying) SnackbarHost(snackbar) },
@@ -276,9 +300,11 @@ fun IgloFrame(
                         val source by model.source.collectAsStateWithLifecycle()
                         val savedPin = if (tab == Tab.DOWNLOADS) {
                             val pins by downloads.repository.pins.collectAsStateWithLifecycle(emptyList())
-                            pins.firstOrNull { it.kind == kind.pinKind && it.key == id }
+                            pins.firstOrNull { it.kind == kind.pinKind && (it.key == id || it.localPlaylistId == id) }
                         } else null
-                        LibraryDetailScreen(
+                        if (kind == DetailKind.PLAYLIST) {
+                            PlaylistDetailScreen(id, playlists, downloads, savedPin, playback.controller, onQueueAdd)
+                        } else LibraryDetailScreen(
                             kind = kind,
                             id = id,
                             source = source,
@@ -288,6 +314,7 @@ fun IgloFrame(
                             downloads = downloads,
                             playbackController = playback.controller,
                             onQueueAdd = onQueueAdd,
+                            onPlaylistAdd = playlists::add,
                             savedPin = savedPin,
                         )
                     }
@@ -313,7 +340,7 @@ fun IgloFrame(
                     val source by model.source.collectAsStateWithLifecycle()
                     LibraryScreen(
                         source, model.covers, connectFromContent, scrollToTop.getValue(Tab.LIBRARY), downloads,
-                        playback.controller, onQueueAdd,
+                        playback.controller, onQueueAdd, playlists,
                     ) { kind, id -> openDetail(kind, id) }
                 }
                 detailPages(Tab.LIBRARY)
@@ -329,9 +356,10 @@ fun IgloFrame(
                         playbackController = playback.controller,
                         onQueueAdd = onQueueAdd,
                         onOpenSongAlbum = { openDetail(DetailKind.ALBUM, it, Tab.DOWNLOADS) },
+                        onPlaylistAdd = playlists::add,
                     ) { item ->
                         val kind = DetailKind.entries.first { it.pinKind == item.kind }
-                        openDetail(kind, item.key, Tab.DOWNLOADS)
+                        openDetail(kind, item.localPlaylistId ?: item.key, Tab.DOWNLOADS)
                     }
                 }
                 detailPages(Tab.DOWNLOADS)
@@ -372,6 +400,7 @@ fun IgloFrame(
             coverClient,
             app.offlineRepository,
             snackbar,
+            onPlaylistAdd = playlists::add,
             onCollapse = { nowPlaying = false },
             onOpenAlbum = { id ->
                 nowPlaying = false
@@ -397,6 +426,8 @@ fun IgloFrame(
             }
         }
     }
+
+    PlaylistDialogHost(playlists)
 
     when (dialog) {
         FrameDialog.SETTINGS -> SettingsDialog(appearance, onAppearanceChange, downloads) { dialog = null }

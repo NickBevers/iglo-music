@@ -38,6 +38,8 @@ import com.nickbevers.iglomusic.ui.library.searchfield.LibrarySearchField
 import com.nickbevers.iglomusic.ui.library.songcontrols.SongControls
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
 import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
+import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
+import com.nickbevers.iglomusic.ui.playlists.playlistbrowse.playlistBrowse
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import kotlinx.coroutines.flow.Flow
 
@@ -50,12 +52,16 @@ internal fun LibraryScreen(
     downloads: DownloadsViewModel,
     playbackController: PlaybackController,
     onQueueAdd: (QueueAddResult) -> Unit,
+    playlists: PlaylistViewModel,
     model: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory),
     onDetail: (DetailKind, String) -> Unit,
 ) {
     LaunchedEffect(model, source) { model.show(source) }
     val category by model.category.collectAsStateWithLifecycle()
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
+    LaunchedEffect(category, playlists) {
+        if (category == LibraryCategory.PLAYLISTS) playlists.syncIfEmpty()
+    }
     val query = model.query
     val categoryScroll = LibraryCategory.entries.map { entry ->
         key(entry.name) { rememberLazyGridState() }
@@ -90,7 +96,7 @@ internal fun LibraryScreen(
             }
             if (tracks.isNotEmpty()) {
                 sectionHeading("search-tracks", R.string.library_tracks)
-                trackList(playback, downloads, trackDownloads, numbered = false, showAlbum = true)
+                trackList(playback, downloads, trackDownloads, playlists::add, numbered = false, showAlbum = true)
             }
         }
     } else {
@@ -114,7 +120,7 @@ internal fun LibraryScreen(
                         emptyMessage(R.string.library_no_matches)
                     } else {
                         trackList(
-                            playback, downloads, trackDownloads,
+                            playback, downloads, trackDownloads, playlists::add,
                             numbered = false, showAlbum = true, uniqueIds = true,
                         )
                     }
@@ -136,12 +142,10 @@ internal fun LibraryScreen(
                     }
                 }
             }
-            LibraryCategory.PLAYLISTS -> model.playlists.gridContent(onConnect) {
-                if (it.data.isEmpty()) emptyMessage(R.string.library_no_playlists)
-                fullWidthItems(it.data, key = { playlist -> "playlist:${playlist.name}" }) { playlist ->
-                    BrowseRow(playlist.name, playlist.count) {
-                        onDetail(DetailKind.PLAYLIST, playlist.name)
-                    }
+            LibraryCategory.PLAYLISTS -> {
+                val summaries by playlists.summaries.collectAsStateWithLifecycle(emptyList())
+                LibraryGridContent(loaded = true) {
+                    playlistBrowse(summaries, playlists) { onDetail(DetailKind.PLAYLIST, it) }
                 }
             }
         }
@@ -158,12 +162,12 @@ internal fun LibraryScreen(
         fullWidth("library-heading") {
             ScreenHeading(stringResource(R.string.library_tab))
         }
-        if (source != null) {
+        if (source != null && category != LibraryCategory.PLAYLISTS) {
             fullWidth("library-search") {
                 LibrarySearchField(query, category == LibraryCategory.SONGS, model::updateQuery)
             }
-            fullWidth("library-categories") { BrowseChips(category, model::select) }
         }
+        fullWidth("library-categories") { BrowseChips(category, model::select) }
         results.items(this)
     }
 }

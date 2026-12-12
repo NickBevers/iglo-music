@@ -10,6 +10,7 @@ import com.nickbevers.iglomusic.offline.connectedClient
 import com.nickbevers.iglomusic.offline.db.OfflineDatabase
 import com.nickbevers.iglomusic.offline.download.DownloadEngine
 import com.nickbevers.iglomusic.offline.requireConnected
+import com.nickbevers.iglomusic.offline.playlists.PlaylistRepository
 import com.nickbevers.iglomusic.offline.sync.PinSync
 import com.nickbevers.iglomusic.offline.sync.PreferenceSyncStore
 import com.nickbevers.iglomusic.offline.sync.SyncScheduler
@@ -55,19 +56,27 @@ class IgloMusicApplication : Application() {
     val offlineRepository by lazy {
         OfflineRepository(
             database, files, { connection.connectedClient() }, downloadSettings.scheduler,
+            playlistDao = database.playlists(),
+            loadPlaylistForPin = { playlistRepository.loadForPin(it) },
             onTracksMoved = { ids -> withContext(Dispatchers.Main) { queueStore.remapTracks(ids) } },
         )
     }
 
     internal val syncScheduler by lazy { SyncScheduler(this) }
+    internal val playlistRepository: PlaylistRepository by lazy {
+        PlaylistRepository(database, database.playlists(), offlineRepository, ::syncConnection, syncScheduler::syncAfterPlaylistEdit)
+    }
+
+    private suspend fun syncConnection() = connection.requireConnected().let { connected ->
+        connection.client(connected.address) to connected.status
+    }
+
     internal val pinSync by lazy {
         PinSync(
             offlineRepository,
-            connect = {
-                val connected = connection.requireConnected()
-                connection.client(connected.address) to connected.status
-            },
+            connect = ::syncConnection,
             store = PreferenceSyncStore(this),
+            playlists = playlistRepository,
         )
     }
 

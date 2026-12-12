@@ -226,8 +226,21 @@ next time the phone reaches the library, it sends its changes:
 - changed in both places: the app asks which to keep, the phone's or the
   share's, and shows both track lists. Nothing is merged without asking.
 
-A playlist made on the phone with a name that is taken on the share is a
-conflict too. The app asks for another name.
+The phone checks for duplicate names without matching case and allows up to
+10,000 tracks per playlist. If the share rejects a save, the phone keeps its
+edits and offers both copies. The conflict sheet shows which copy each action
+keeps.
+
+After a scan, the phone refreshes clean playlists so they pick up moved
+songs even if the playlist file stayed the same. If a save reply is lost, the
+phone accepts the share's copy when the name and ordered track IDs match.
+If a create reply is lost, the phone can attach to a matching empty playlist
+on the share. A name already used by another share playlist is a conflict
+and the app asks for another name.
+
+Deleting a playlist on the phone removes its pin right away. Songs that
+another pin needs stay on the phone. If the share deletes a playlist,
+Downloads marks the pin as missing and keeps its files.
 
 #### What the playlist API provides for offline edits
 

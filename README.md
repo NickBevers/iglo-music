@@ -45,7 +45,7 @@ to that library over HTTPS on port 8792. Set `LIBRARY_FINGERPRINT` in the
 service settings or pass `-library-fingerprint` when running the player
 directly. Select the intended ALSA output.
 
-Connect the Iglo Music Android app to the Pi on port 8791 and play a track
+Connect the Iglo Music Android app to the Pi over HTTPS on port 8793 and play a track
 through the TV or sound system. Then install Iglo Home on the same Pi and set
 its `music.url` to `http://127.0.0.1:8791`. If authentication is enabled,
 use the player token for both clients. The library token belongs to the

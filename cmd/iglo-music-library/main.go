@@ -39,7 +39,7 @@ func main() {
 	flag.Parse()
 	log.SetFlags(0)
 	if *fingerprint {
-		_, fp, err := tlscert.LoadOrCreate(filepath.Join(*data, "tls"))
+		_, fp, err := tlscert.LoadOrCreate(filepath.Join(*data, "tls"), "iglo-music-library")
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -69,7 +69,7 @@ func run(ctx context.Context, root, playlists, data, listen, listenTLS, tokenFil
 	var fingerprint string
 	if listenTLS != "" {
 		var err error
-		pair, fingerprint, err = tlscert.LoadOrCreate(filepath.Join(data, "tls"))
+		pair, fingerprint, err = tlscert.LoadOrCreate(filepath.Join(data, "tls"), "iglo-music-library")
 		if err != nil {
 			return err
 		}

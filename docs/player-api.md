@@ -11,6 +11,21 @@ Every request that changes something needs the header `X-Iglo-Request: 1`, so
 another web page can't send one from the phone's browser. Errors are
 `{"error": "..."}` with a fitting status.
 
+## HTTPS
+
+The same API, event stream and phone page are available over HTTPS on port
+8793. The same token and request header rules apply. Port 8791 still serves
+HTTP. Set `-listen-tls` to change the HTTPS address. Pass `-listen-tls=`
+to turn HTTPS off.
+
+Start the player with HTTPS enabled once to create the key. Run
+`iglo-music-player -fingerprint` with the same `-state` setting and user
+as the player. The command prints the SHA-256 hash of the certificate's DER
+encoded SubjectPublicKeyInfo as 16 groups of 4 uppercase hex digits.
+Clients compare that fingerprint when pairing and pin the public key before
+sending the player token. The key pair lives in `tls/` beside the state file.
+If state saves are disabled, the key pair uses the default state folder.
+
 ## State
 
 | Call | Answer |

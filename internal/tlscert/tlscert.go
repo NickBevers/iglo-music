@@ -1,4 +1,4 @@
-// Package tlscert keeps the library's TLS identity between starts.
+// Package tlscert keeps a service's TLS identity between starts.
 package tlscert
 
 import (
@@ -28,22 +28,35 @@ const (
 	keyFile  = "key.pem"
 )
 
+// ErrNoPair means neither file of the TLS pair exists.
+var ErrNoPair = errors.New("no TLS pair exists")
+
 // LoadOrCreate returns the pair in dir and the fingerprint of its public key.
-// It creates a pair only when both files are absent.
-func LoadOrCreate(dir string) (tls.Certificate, string, error) {
+// It uses commonName only when creating a pair.
+func LoadOrCreate(dir, commonName string) (tls.Certificate, string, error) {
 	dir = filepath.Clean(dir)
+	pair, fingerprint, err := Load(dir)
+	if !errors.Is(err, ErrNoPair) {
+		return pair, fingerprint, err
+	}
+	if err := create(dir, commonName); err != nil {
+		return tls.Certificate{}, "", fmt.Errorf("create TLS pair: %w", withoutPath(err))
+	}
+	return Load(dir)
+}
+
+// Load reads an existing pair and returns its public key fingerprint.
+func Load(dir string) (tls.Certificate, string, error) {
 	certPath := filepath.Join(dir, certFile)
 	keyPath := filepath.Join(dir, keyFile)
 	_, certErr := os.Lstat(certPath)
 	_, keyErr := os.Lstat(keyPath)
 	if errors.Is(certErr, fs.ErrNotExist) && errors.Is(keyErr, fs.ErrNotExist) {
-		if err := create(dir); err != nil {
-			return tls.Certificate{}, "", fmt.Errorf("create TLS pair: %w", err)
-		}
+		return tls.Certificate{}, "", ErrNoPair
 	}
 	pair, err := tls.LoadX509KeyPair(certPath, keyPath)
 	if err != nil {
-		return tls.Certificate{}, "", fmt.Errorf("load TLS pair from %s: %w", dir, err)
+		return tls.Certificate{}, "", fmt.Errorf("load TLS pair: %w", withoutPath(err))
 	}
 	if pair.Leaf == nil {
 		pair.Leaf, err = x509.ParseCertificate(pair.Certificate[0])
@@ -59,12 +72,23 @@ func LoadOrCreate(dir string) (tls.Certificate, string, error) {
 	return pair, strings.Join(groups, " "), nil
 }
 
+func withoutPath(err error) error {
+	switch err := err.(type) {
+	case *fs.PathError:
+		return err.Err
+	case *os.LinkError:
+		return err.Err
+	default:
+		return err
+	}
+}
+
 // Fingerprint returns the SHA-256 hash of the certificate's public key info.
 func Fingerprint(cert *x509.Certificate) [sha256.Size]byte {
 	return sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 }
 
-func create(dir string) error {
+func create(dir, commonName string) error {
 	hostname, err := os.Hostname()
 	if err != nil {
 		return err
@@ -86,7 +110,7 @@ func create(dir string) error {
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	cert := &x509.Certificate{
-		Subject:     pkix.Name{CommonName: "iglo-music-library"},
+		Subject:     pkix.Name{CommonName: commonName},
 		NotBefore:   now,
 		NotAfter:    now.AddDate(20, 0, 0),
 		DNSNames:    []string{"localhost", hostname},

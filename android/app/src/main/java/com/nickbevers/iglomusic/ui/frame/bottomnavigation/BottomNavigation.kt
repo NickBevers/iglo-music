@@ -3,9 +3,9 @@ package com.nickbevers.iglomusic.ui.frame.bottomnavigation
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -18,19 +18,21 @@ import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 @Composable
 internal fun BottomNavigation(current: Tab, onTabSelected: (Tab) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    NavigationBar(containerColor = LocalIgloColors.current.sheet) {
+    // The short bar is 64 dp, against 80 dp for the standard one. Nick found the
+    // standard bar too tall for three tabs.
+    ShortNavigationBar(containerColor = LocalIgloColors.current.sheet) {
         Tab.entries.forEach { tab ->
-            NavigationBarItem(
+            ShortNavigationBarItem(
                 selected = current == tab,
                 onClick = { onTabSelected(tab) },
                 icon = {
                     Icon(painterResource(tab.icon), contentDescription = null, modifier = Modifier.size(24.dp))
                 },
                 label = { Text(stringResource(tab.label)) },
-                colors = NavigationBarItemDefaults.colors(
+                colors = ShortNavigationBarItemDefaults.colors(
                     selectedIconColor = scheme.onPrimary,
                     selectedTextColor = scheme.onSurface,
-                    indicatorColor = scheme.primary,
+                    selectedIndicatorColor = scheme.primary,
                     unselectedIconColor = scheme.onSurfaceVariant,
                     unselectedTextColor = scheme.onSurfaceVariant,
                 ),

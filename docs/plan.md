@@ -170,6 +170,7 @@ files go when the app is uninstalled.
   playlist gets the songs added to it on the share. A pinned album picks up
   added or retagged tracks. A pinned artist gets new albums as they arrive.
   Songs that left a pin are deleted from the phone at the next sync.
+  A moved or renamed file keeps its download if its tags match one song.
 - A song file is kept while at least one pin needs it. Removing a pin
   deletes only the files that no other pin needs.
 - Downloads default to Wi-Fi only (an unmetered network). A setting allows
@@ -183,6 +184,9 @@ files go when the app is uninstalled.
   it counts.
 - Downloads shows what is pinned, what is waiting, the space used, and a way
   to remove a pin.
+- Pins sync every 6 hours on any network, or when you tap Sync now. Sync skips
+  a library that is empty, scanning or reporting an error. If a pinned item
+  is gone, Downloads marks it as missing and keeps its files on the phone.
 
 ### Streaming
 

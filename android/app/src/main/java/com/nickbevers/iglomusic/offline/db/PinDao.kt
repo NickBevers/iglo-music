@@ -24,6 +24,7 @@ data class SavedSong(
     val durationSec: Double?,
     val state: DownloadState?,
     val error: String?,
+    val missingSince: Long?,
 )
 
 @Dao
@@ -51,7 +52,7 @@ interface PinDao {
     @Query("""
         SELECT pin.`key` AS id, COALESCE(track.title, pin.title) AS title,
             COALESCE(track.artist, pin.subtitle) AS artist, track.album, track.albumId, track.durationSec,
-            download.state, download.error
+            download.state, download.error, pin.missingSince
         FROM pin
         LEFT JOIN pin_track ON pin_track.kind = pin.kind AND pin_track.`key` = pin.`key`
         LEFT JOIN track ON track.id = pin_track.trackId

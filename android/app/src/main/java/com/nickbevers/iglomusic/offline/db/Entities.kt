@@ -17,6 +17,7 @@ data class PinEntity(
     val subtitle: String?,
     val createdAt: Long,
     val lastResolvedAt: Long?,
+    val missingSince: Long? = null,
 )
 
 @Entity(tableName = "track", indices = [Index("albumId")])
@@ -30,6 +31,8 @@ data class TrackEntity(
     val durationSec: Double,
     val extension: String,
     val size: Long?,
+    val albumArtist: String? = null,
+    val disc: Int? = null,
 )
 
 @Entity(

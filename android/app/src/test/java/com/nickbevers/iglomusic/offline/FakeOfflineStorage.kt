@@ -53,7 +53,7 @@ internal class FakeOfflineStorage : OfflineStorage {
                     val download = track?.let { downloadRows[it.id] }
                     SavedSong(
                         pin.key, track?.title ?: pin.title, track?.artist ?: pin.subtitle, track?.album,
-                        track?.albumId, track?.durationSec, download?.state, download?.error,
+                        track?.albumId, track?.durationSec, download?.state, download?.error, pin.missingSince,
                     )
                 }
         }
@@ -104,8 +104,24 @@ internal class FakeOfflineStorage : OfflineStorage {
     override fun tracks(): TrackDao = object : TrackDao {
         override suspend fun find(id: String) = trackRows[id]
 
+        override suspend fun idsMissingMoveTags() =
+            trackRows.values.filter { it.albumArtist == null || it.disc == null }.map { it.id }.sorted()
+
+        override suspend fun fillMoveTags(id: String, albumArtist: String, disc: Int) {
+            val row = trackRows[id] ?: return
+            if (row.albumArtist == null || row.disc == null) {
+                trackRows[id] = row.copy(albumArtist = albumArtist, disc = disc)
+            }
+        }
+
         override suspend fun upsert(tracks: List<TrackEntity>) {
             trackRows.putAll(tracks.associateBy { it.id })
+        }
+
+        override suspend fun awaitingDownload() = trackRows.values.filter { track ->
+            val state = downloadRows[track.id]?.state
+            state in setOf(DownloadState.QUEUED, DownloadState.RUNNING, DownloadState.FAILED) &&
+                track.albumArtist != null && track.disc != null && links.any { it.trackId == track.id }
         }
 
         override suspend fun unused() = trackRows.values.filter { track ->

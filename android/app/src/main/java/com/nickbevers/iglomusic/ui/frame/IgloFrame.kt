@@ -99,7 +99,9 @@ fun IgloFrame(
     val context = LocalContext.current
     val resources = LocalResources.current
     val app = context.applicationContext as IgloMusicApplication
-    val downloads = viewModel { DownloadsViewModel(app.offlineRepository, app.downloadSettings) }
+    val downloads = viewModel {
+        DownloadsViewModel(app.offlineRepository, app.downloadSettings, app.pinSync, app.syncScheduler)
+    }
     val playback = viewModel { PlaybackViewModel(app.playbackController) }
     val playbackState = playback.ui.collectAsStateWithLifecycle(remember(playback) { playback.snapshot() })
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}

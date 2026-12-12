@@ -14,6 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -97,19 +100,17 @@ internal class QueueFile(
 internal class QueueStore(file: File, scope: CoroutineScope) {
     private val storage = QueueFile(file)
     private val initial = scope.async(Dispatchers.IO) { storage.read() }
-    private var latest: QueueSnapshot? = null
-    private val writes = Channel<QueueSnapshot>(Channel.CONFLATED)
+    @Volatile private var latest: QueueSnapshot? = null
+    private val writes = Channel<Unit>(Channel.CONFLATED)
+    private val diskLock = Mutex()
+    var onTracksRemapped: ((Map<String, String>) -> Unit)? = null
 
     init {
         scope.launch(Dispatchers.IO) {
-            var written: QueueSnapshot? = initial.await()
-            for (snapshot in writes) {
-                if (snapshot == written) continue
+            for (write in writes) {
                 try {
-                    storage.write(snapshot)
-                    written = snapshot
+                    writeLatest()
                 } catch (_: IOException) {
-                    written = null
                     Log.w("QueueStore", "Could not save playback queue.")
                 }
             }
@@ -123,6 +124,20 @@ internal class QueueStore(file: File, scope: CoroutineScope) {
 
     fun save(snapshot: QueueSnapshot) {
         latest = snapshot
-        writes.trySend(snapshot)
+        writes.trySend(Unit)
+    }
+
+    suspend fun remapTracks(ids: Map<String, String>) {
+        val previous = load()
+        val remapped = previous.remapTracks(ids)
+        if (previous != remapped) save(remapped)
+        onTracksRemapped?.invoke(ids)
+        withContext(Dispatchers.IO) { writeLatest() }
+    }
+
+    private suspend fun writeLatest() = diskLock.withLock {
+        initial.await()
+        val snapshot = latest ?: return@withLock
+        storage.write(snapshot)
     }
 }

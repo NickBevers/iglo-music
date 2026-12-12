@@ -2,8 +2,12 @@ package com.nickbevers.iglomusic.offline
 
 import java.io.File
 import java.io.IOException
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.READ
 
 interface FileStore {
     // Writers create the parent folder before opening a file.
@@ -85,3 +89,16 @@ internal fun File.isRegularFile(): Boolean =
     Files.isRegularFile(toPath(), LinkOption.NOFOLLOW_LINKS)
 
 internal fun File.coverPartial(): File = resolveSibling("$name.part")
+
+internal fun moveFileAtomically(from: File, to: File) {
+    Files.move(from.toPath(), to.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+    syncDirectory(to.parentFile!!)
+}
+
+internal fun syncDirectory(directory: File) {
+    try {
+        FileChannel.open(directory.toPath(), READ).use { it.force(true) }
+    } catch (_: IOException) {
+        // Some platforms do not allow syncing a directory.
+    }
+}

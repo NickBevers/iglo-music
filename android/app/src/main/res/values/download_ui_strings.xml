@@ -45,4 +45,20 @@
     <string name="download_refresh_error">Could not refresh the download. Try again.</string>
     <string name="download_remove_error">Could not remove the download. Try again.</string>
     <string name="download_setting_error">Could not update the download setting. Try again.</string>
+    <string name="download_sync_now">Sync now</string>
+    <string name="download_sync_running">Syncing…</string>
+    <string name="download_sync_complete">Synced</string>
+    <string name="download_sync_just_now">just now</string>
+    <string name="download_sync_pending">No sync yet</string>
+    <string name="download_sync_unreachable">Could not reach the library</string>
+    <string name="download_sync_last_good">Last synced %1$s</string>
+    <string name="download_sync_empty">The library looks empty. Nothing changed.</string>
+    <string name="download_sync_scanning">The library is scanning. Nothing changed.</string>
+    <string name="download_sync_library_error">The library reported an error. Nothing changed.</string>
+    <string name="download_sync_empty_paused">The library looks empty. Sync paused.</string>
+    <string name="download_sync_scanning_paused">The library is scanning. Sync paused.</string>
+    <string name="download_sync_library_error_paused">The library reported an error. Sync paused.</string>
+    <string name="download_sync_error">Could not sync downloads. Try again.</string>
+    <string name="download_sync_start_error">Could not start sync. Try again.</string>
+    <string name="download_sync_missing">Not in the library anymore</string>
 </resources>

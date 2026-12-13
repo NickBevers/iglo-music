@@ -173,8 +173,11 @@ class LibraryConnectionTest {
                         when (editMethod) {
                             "putString" -> changes[editArgs[0] as String] = editArgs[1] as String?
                             "remove" -> changes[editArgs[0] as String] = null
-                            "apply" -> changes.forEach { (key, value) ->
-                                if (value == null) values.remove(key) else values[key] = value
+                            "apply", "commit" -> {
+                                changes.forEach { (key, value) ->
+                                    if (value == null) values.remove(key) else values[key] = value
+                                }
+                                true
                             }
                             else -> error("Unexpected editor method: $editMethod")
                         }

@@ -2,9 +2,12 @@ package com.nickbevers.iglomusic.ui.playerconnect
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nickbevers.iglomusic.connection.PairingReply
 import com.nickbevers.iglomusic.connection.PlayerConnection
 import com.nickbevers.iglomusic.connection.PlayerOrigin
 import com.nickbevers.iglomusic.connection.QrPairing
+import com.nickbevers.iglomusic.library.LibraryAddress
+import com.nickbevers.iglomusic.library.LibraryConnection
 import com.nickbevers.iglomusic.playback.remote.PlayerHttpError
 import com.nickbevers.iglomusic.playback.remote.PlayerPairingResponseError
 import com.nickbevers.iglomusic.playback.remote.PlayerPinMismatch
@@ -20,10 +23,14 @@ internal class PlayerConnectViewModel(
     private val testConnection: suspend (PlayerOrigin, String?, String?) -> PlayerConnection.TestResult,
     private val save: suspend (PlayerOrigin, String?, String?) -> Unit,
     scope: CoroutineScope? = null,
-    private val exchangeCode: suspend (PlayerOrigin, String, String) -> String,
+    private val library: LibraryConnection,
+    private val draftAway: String? = null,
+    private val exchangeCode: suspend (PlayerOrigin, String, String) -> PairingReply,
 ) : ViewModel() {
-    constructor(connection: PlayerConnection) : this(
+    constructor(connection: PlayerConnection, library: LibraryConnection, draftAway: String?) : this(
         connection::settings, connection::probeKey, connection::test, connection::save,
+        library = library,
+        draftAway = draftAway,
         exchangeCode = connection::exchangePairingCode,
     )
 
@@ -31,10 +38,19 @@ internal class PlayerConnectViewModel(
         data object Ready : State
         data object Testing : State
         data object Saved : State
-        class ConfirmQr(val hostPort: String, val pin: String, val replacesHost: String?) : State
+        data object SavedWithLibrary : State
+        class ConfirmQr(
+            val hostPort: String,
+            val pin: String,
+            val replacesHost: String?,
+            val library: LibraryDetails? = null,
+            val storageError: Boolean = false,
+        ) : State
         data class NeedsTrust(val origin: PlayerOrigin, val pin: String, val changed: Boolean) : State
         data class Error(val problem: Problem) : State
     }
+
+    class LibraryDetails(val address: LibraryAddress, val fingerprint: String, val replacesHome: LibraryAddress?)
 
     enum class Problem {
         ADDRESS, PIN, PIN_MISMATCH, TOKEN, UNREACHABLE, STORAGE, RESPONSE,
@@ -56,7 +72,9 @@ internal class PlayerConnectViewModel(
     private val current = MutableStateFlow<State>(State.Ready)
     val state = current.asStateFlow()
     private var awaitingTrust: Draft? = null
-    private var awaitingPair: QrPairing? = null
+    private class PendingPair(val qr: QrPairing, val reply: PairingReply? = null)
+
+    private var awaitingPair: PendingPair? = null
 
     init {
         work.launch { initial.value = loadSettings() }
@@ -84,7 +102,10 @@ internal class PlayerConnectViewModel(
     }
 
     fun receiveLink(links: PairingLinks): Boolean {
-        if (current.value == State.Testing || current.value == State.Saved) return false
+        when (current.value) {
+            State.Testing, State.Saved, State.SavedWithLibrary -> return false
+            else -> Unit
+        }
         val link = links.take() ?: return false
         if (current.value is State.ConfirmQr) return false
         val pairing = QrPairing.parse(link)
@@ -100,7 +121,7 @@ internal class PlayerConnectViewModel(
 
     fun confirmQr(pairing: QrPairing) {
         when (current.value) {
-            State.Testing, State.Saved, is State.ConfirmQr -> return
+            State.Testing, State.Saved, State.SavedWithLibrary, is State.ConfirmQr -> return
             else -> Unit
         }
         val saved = initial.value
@@ -108,7 +129,7 @@ internal class PlayerConnectViewModel(
             (saved.origin != pairing.origin || saved.fingerprint != pairing.fingerprint)
         ) saved.origin?.host else null
         awaitingTrust = null
-        awaitingPair = pairing
+        awaitingPair = PendingPair(pairing)
         current.value = State.ConfirmQr(pairing.hostPort, pairing.fingerprint, replacesHost)
     }
 
@@ -124,12 +145,13 @@ internal class PlayerConnectViewModel(
         awaitingPair = null
         current.value = State.Testing
         work.launch {
-            current.value = exchangeAndSave(pairing)
+            current.value = if (pairing.reply == null) redeem(pairing.qr, confirmation)
+                else saveBoth(pairing.qr, pairing.reply, confirmation)
         }
     }
 
-    private suspend fun exchangeAndSave(pairing: QrPairing): State {
-        val token = try {
+    private suspend fun redeem(pairing: QrPairing, confirmation: State.ConfirmQr): State {
+        val reply = try {
             exchangeCode(pairing.origin, pairing.fingerprint, pairing.code)
         } catch (_: PlayerPairingResponseError) {
             return State.Error(Problem.RESPONSE)
@@ -144,7 +166,28 @@ internal class PlayerConnectViewModel(
         } catch (_: IOException) {
             return State.Error(Problem.QR_UNREACHABLE)
         }
-        return savePairing(pairing.origin, token, pairing.fingerprint)
+        val offered = reply.library ?: return savePairing(pairing.origin, reply.token, pairing.fingerprint)
+        awaitingPair = PendingPair(pairing, reply)
+        return State.ConfirmQr(
+            confirmation.hostPort, confirmation.pin, confirmation.replacesHost,
+            LibraryDetails(offered.address, offered.fingerprint, library.replacedHome(offered)),
+        )
+    }
+
+    private suspend fun saveBoth(pairing: QrPairing, reply: PairingReply, confirmation: State.ConfirmQr): State {
+        val offered = checkNotNull(reply.library)
+        val saved = savePairing(pairing.origin, reply.token, pairing.fingerprint)
+        if (saved != State.Saved) return saved
+        return try {
+            library.savePairing(offered, draftAway)
+            State.SavedWithLibrary
+        } catch (_: IllegalStateException) {
+            awaitingPair = PendingPair(pairing, reply)
+            State.ConfirmQr(
+                confirmation.hostPort, confirmation.pin, confirmation.replacesHost,
+                confirmation.library, storageError = true,
+            )
+        }
     }
 
     fun trustKey() {

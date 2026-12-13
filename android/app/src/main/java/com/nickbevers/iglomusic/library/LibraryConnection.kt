@@ -3,6 +3,7 @@ package com.nickbevers.iglomusic.library
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Network
+import com.nickbevers.iglomusic.connection.PairedLibrary
 import com.nickbevers.iglomusic.library.model.Status
 import com.nickbevers.iglomusic.library.tls.PinStore
 import com.nickbevers.iglomusic.library.tls.PinnedTls
@@ -45,6 +46,10 @@ class LibraryConnection internal constructor(
         Addresses(readAddress(HOME), readAddress(AWAY))
     }
 
+    internal fun replacedHome(pairing: PairedLibrary): LibraryAddress? = synchronized(lock) {
+        readAddress(HOME)?.takeIf { it != pairing.address || pins.fingerprint() != pairing.fingerprint }
+    }
+
     suspend fun save(
         home: LibraryAddress,
         away: LibraryAddress?,
@@ -54,14 +59,34 @@ class LibraryConnection internal constructor(
         withContext(Dispatchers.IO) {
             synchronized(lock) {
                 ensureActive()
-                if (token != null) {
-                    if (token.isEmpty()) tokenStore.remove() else tokenStore.write(token)
-                }
-                val edit = preferences.edit().putString(HOME, home.url).putString(AWAY, away?.url)
-                if (fingerprint != null) pins.stage(edit, fingerprint)
-                if (addresses() != Addresses(home, away)) edit.remove(LAST_ANSWER)
-                edit.apply()
+                saveLocked(home, away, token, fingerprint)
             }
+        }
+    }
+
+    internal suspend fun savePairing(pairing: PairedLibrary, draftAway: String?) = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            ensureActive()
+            // An empty draft clears the away address. A missing draft keeps the saved one.
+            val away = if (draftAway == null) readAddress(AWAY) else LibraryAddress.parseOrNull(draftAway)
+            // A library offer without a token removes the saved library token.
+            saveLocked(pairing.address, away, pairing.token, pairing.fingerprint)
+        }
+    }
+
+    private fun saveLocked(home: LibraryAddress, away: LibraryAddress?, token: String?, fingerprint: String?) {
+        val addressesChanged = addresses() != Addresses(home, away)
+        val pinChanged = fingerprint != null && fingerprint != pins.fingerprint()
+        if (addressesChanged || pinChanged || token != null) {
+            val edit = preferences.edit()
+            if (addressesChanged) edit.putString(HOME, home.url).putString(AWAY, away?.url)
+            if (pinChanged) pins.stage(edit, checkNotNull(fingerprint))
+            if (addressesChanged || pinChanged) edit.remove(LAST_ANSWER)
+            // Persist the address and pin before the token, including on retry after a failed commit.
+            check(edit.commit()) { "Could not save the library connection." }
+        }
+        if (token != null) {
+            if (token.isEmpty()) tokenStore.remove() else tokenStore.write(token)
         }
     }
 

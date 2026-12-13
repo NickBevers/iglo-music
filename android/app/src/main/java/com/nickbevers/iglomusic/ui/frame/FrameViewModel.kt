@@ -39,6 +39,11 @@ internal class FrameViewModel(application: Application) : AndroidViewModel(appli
         connectionNotice.value = result
     }
 
+    fun libraryPaired() {
+        librarySource.value = LibrarySource(connection)
+        dismissNotice()
+    }
+
     fun tokenRemoved() {
         librarySource.value = librarySource.value?.let { LibrarySource(connection) }
         dismissNotice()

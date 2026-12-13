@@ -100,6 +100,8 @@ internal enum class Tab(val graph: String, val root: String, val label: Int, val
 
 private enum class FrameDialog { SETTINGS, HELP }
 
+private const val SCAN_FROM_LIBRARY = "scan_from_library"
+
 @Composable
 internal fun IgloFrame(
     appearance: Appearance,
@@ -243,6 +245,23 @@ internal fun IgloFrame(
     fun openConnect(fromMenu: Boolean) {
         connectFromMenu = fromMenu
         navController.navigate(Routes.CONNECT) { launchSingleTop = true }
+    }
+
+    fun openConnectedLibrary() {
+        val previousTab = Tab.entries.firstOrNull { tab ->
+            navController.previousBackStackEntry?.destination?.hierarchy?.any { it.route == tab.graph } == true
+        }
+        when (previousTab) {
+            null -> navController.navigate(Tab.LIBRARY.graph) {
+                popUpTo(Routes.CONNECT) { inclusive = true }
+            }
+            Tab.LIBRARY -> navController.popBackStack(Routes.LIBRARY, inclusive = false)
+            else -> {
+                navController.popBackStack()
+                switchTab(previousTab, Tab.LIBRARY)
+                navController.popBackStack(Routes.LIBRARY, inclusive = false)
+            }
+        }
     }
 
     fun openDetail(kind: DetailKind, id: String, tab: Tab = Tab.LIBRARY) {
@@ -404,10 +423,18 @@ internal fun IgloFrame(
                 }
                 detailPages(Tab.DOWNLOADS)
             }
-            composable(Routes.PLAYER_CONNECT) {
-                val playerModel = viewModel { PlayerConnectViewModel(app.playerConnection) }
-                PlayerConnectScreen(playerModel, pairingLinks) {
+            composable(Routes.PLAYER_CONNECT) { playerEntry ->
+                val scanFromLibrary = playerEntry.savedStateHandle.contains(SCAN_FROM_LIBRARY)
+                val draftAway = playerEntry.savedStateHandle.get<String>(SCAN_FROM_LIBRARY)
+                val playerModel = viewModel {
+                    PlayerConnectViewModel(app.playerConnection, model.connection, draftAway)
+                }
+                PlayerConnectScreen(playerModel, pairingLinks, scanOnOpen = scanFromLibrary) { librarySaved ->
                     navController.popBackStack()
+                    if (librarySaved) {
+                        model.libraryPaired()
+                        if (navController.currentDestination?.route == Routes.CONNECT) openConnectedLibrary()
+                    }
                     output.paired()
                 }
             }
@@ -415,22 +442,12 @@ internal fun IgloFrame(
                 val connectModel = viewModel {
                     ConnectViewModel(model.connection, model.tokenStore, model::tokenRemoved)
                 }
-                ConnectScreen(connectModel) { result ->
+                ConnectScreen(connectModel, onScanTvCode = { away ->
+                    navController.navigate(Routes.PLAYER_CONNECT)
+                    navController.currentBackStackEntry?.savedStateHandle?.set(SCAN_FROM_LIBRARY, away)
+                }) { result ->
                     model.connected(result)
-                    val previousTab = Tab.entries.firstOrNull { tab ->
-                        navController.previousBackStackEntry?.destination?.hierarchy?.any { it.route == tab.graph } == true
-                    }
-                    when (previousTab) {
-                        null -> navController.navigate(Tab.LIBRARY.graph) {
-                            popUpTo(Routes.CONNECT) { inclusive = true }
-                        }
-                        Tab.LIBRARY -> navController.popBackStack(Routes.LIBRARY, inclusive = false)
-                        else -> {
-                            navController.popBackStack()
-                            switchTab(previousTab, Tab.LIBRARY)
-                            navController.popBackStack(Routes.LIBRARY, inclusive = false)
-                        }
-                    }
+                    openConnectedLibrary()
                 }
             }
         }

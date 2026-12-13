@@ -119,7 +119,7 @@ internal class PlayerConnection(
         }
     }
 
-    suspend fun exchangePairingCode(origin: PlayerOrigin, pin: String, code: String): String =
+    suspend fun exchangePairingCode(origin: PlayerOrigin, pin: String, code: String): PairingReply =
         HttpPlayerTransport(origin, token = null, tls = PinnedTls(pin)).exchangePairingCode(code)
 
     suspend fun test(

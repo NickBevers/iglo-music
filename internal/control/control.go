@@ -59,11 +59,12 @@ type Options struct {
 
 // Server owns the event streams. Close it before HTTP shutdown.
 type Server struct {
-	opts   Options
-	proxy  http.Handler
-	ctx    context.Context
-	cancel context.CancelFunc
-	pair   *pairing
+	opts              Options
+	proxy             http.Handler
+	ctx               context.Context
+	cancel            context.CancelFunc
+	pair              *pairing
+	pairLibraryOrigin string
 }
 
 // New validates the fixed upstream address. Request paths never choose a host.
@@ -82,6 +83,10 @@ func New(opts Options) (*Server, error) {
 	s := &Server{opts: opts, ctx: ctx, cancel: cancel}
 	if opts.Pairing.Fingerprint != "" {
 		s.pair = newPairing(opts.Pairing)
+		if u.Scheme == "https" && u.Hostname() != "" && !u.ForceQuery &&
+			(u.EscapedPath() == "" || u.EscapedPath() == "/") && opts.Pairing.LibraryFingerprint != "" {
+			s.pairLibraryOrigin = (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
+		}
 	}
 	s.proxy = &httputil.ReverseProxy{
 		Transport: opts.Transport,

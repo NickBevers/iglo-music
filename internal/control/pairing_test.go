@@ -298,6 +298,69 @@ func TestMatchPairCodeASCII(t *testing.T) {
 	}
 }
 
+func TestPairingLibrary(t *testing.T) {
+	const origin = "https://library.invalid:8792"
+	fp := strings.Repeat("1234", 16)
+	for _, tt := range []struct {
+		name, address, fingerprint string
+		want                       bool
+	}{
+		{"HTTPS without token file", origin + "/", fp, true},
+		{"HTTP", "http://library.invalid:8790", fp, false},
+		{"HTTPS without fingerprint", origin, "", false},
+		{"HTTPS with a path", origin + "/path", fp, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newServer(t, Options{LibraryURL: tt.address, Pairing: PairingOptions{
+				Fingerprint: fp, LibraryFingerprint: tt.fingerprint, Host: "player.example",
+				Port: 8793, BoundIP: netip.MustParseAddr("192.0.2.1"),
+			}})
+			code := issuePairCode(t, s.Handler(), "")
+			failed := redeemPairCode(t, s, "wrong", 403)
+			if strings.Contains(failed.Body.String(), `"library"`) {
+				t.Fatal("failed redeem exposed the library")
+			}
+			w := redeemPairCode(t, s, code.Code, 200)
+			var got api.PairToken
+			if json.Unmarshal(w.Body.Bytes(), &got) != nil || (got.Library != nil) != tt.want {
+				t.Fatal("unexpected library in pairing response")
+			}
+			if tt.want && (*got.Library != (api.PairLibrary{Origin: origin, Fingerprint: fp}) ||
+				strings.Count(w.Body.String(), `"token"`) != 1) {
+				t.Fatal("wrong library details or unexpected library token")
+			}
+		})
+	}
+}
+
+func TestPairingLibraryIsOmittedForRateLimitedAndExpiredCodes(t *testing.T) {
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	fp := strings.Repeat("1234", 16)
+	s := newServer(t, Options{LibraryURL: "https://library.invalid:8792", Pairing: PairingOptions{
+		Fingerprint: fp, LibraryFingerprint: fp, Host: "player.example",
+		Port: 8793, BoundIP: netip.MustParseAddr("192.0.2.1"),
+		Now: func() time.Time { return now },
+		ReadLibraryToken: func() (string, error) {
+			t.Error("failed redeem read the library token")
+			return "test_library_token", nil
+		},
+	}})
+	issuePairCode(t, s.Handler(), "")
+	for range pairTryLimit {
+		redeemPairCode(t, s, "wrong", http.StatusForbidden)
+	}
+	code := issuePairCode(t, s.Handler(), "")
+	limited := redeemPairCode(t, s, code.Code, http.StatusTooManyRequests)
+	now = code.ExpiresAt
+	expired := redeemPairCode(t, s, code.Code, http.StatusForbidden)
+	for _, w := range []*httptest.ResponseRecorder{limited, expired} {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 1 || fields["error"] == nil {
+			t.Fatalf("unexpected response fields for status %d", w.Code)
+		}
+	}
+}
+
 func TestPairingOrigins(t *testing.T) {
 	const active = net.FlagUp | net.FlagRunning
 	interfaces := func() ([]net.Interface, error) {

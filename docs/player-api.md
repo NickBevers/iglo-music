@@ -65,11 +65,25 @@ uppercase and compares codes in constant time. A match uses up the code
 and returns 200 with a `PairToken` containing the player's `token`, or an
 empty string if no token is set.
 
+The pairing response contract now includes an optional `library` object.
+Old apps can ignore this field. The object contains `origin` and
+`fingerprint` when `-library` is an HTTPS origin and
+`-library-fingerprint` is set. It also contains `token` if
+`-library-token-file` is set. The player reads that file when the phone
+redeems the code so the phone gets the current token. A token file must
+be a regular file of at most 4 KiB. After trimming surrounding spaces
+and line endings, the token must contain at least 16 printable ASCII
+characters. If the file cannot be read or is invalid, pairing still
+returns the player token and omits the library object. The library
+credentials are only returned after a successful redeem over HTTPS.
+When the user accepts a library offer without a `token`, the phone removes
+its saved library token.
+
 A wrong, used or expired code returns 403. Five wrong tries cancel the
 active code. The player allows 10 tries in any minute across all clients.
 Further tries return 429 with `Retry-After` in seconds. If pairing is
 blocked, show a new code on the TV and allow any `Retry-After` delay to pass.
-The player never logs the code or token.
+The player never logs the code, either token or the library object.
 
 `GET /api/pair/status/{status}` works on either listener. Use the `status`
 ID from `PairCode` and send the usual Bearer token if one is set.

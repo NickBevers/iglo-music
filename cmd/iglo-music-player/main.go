@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -26,6 +27,7 @@ import (
 )
 
 const defaultStateFile = "/var/lib/iglo-music-player/state.json"
+const maxTokenFileSize = 4 * 1024
 
 type config struct {
 	library, libraryTokenFile, device, listen, listenTLS, state, tokenFile string
@@ -127,7 +129,10 @@ func run(ctx context.Context, cfg config, onListen func(httpAddr, httpsAddr net.
 	var tlsListener net.Listener
 	var tlsAddr net.Addr
 	var httpsServer *http.Server
-	pairing := control.PairingOptions{Host: cfg.pairHost}
+	pairing := control.PairingOptions{Host: cfg.pairHost, LibraryFingerprint: cfg.libraryFingerprint}
+	if cfg.libraryTokenFile != "" {
+		pairing.ReadLibraryToken = func() (string, error) { return readToken(cfg.libraryTokenFile) }
+	}
 	if cfg.listenTLS != "" {
 		tlsListener, err = net.Listen("tcp", cfg.listenTLS)
 		if err != nil {
@@ -217,16 +222,38 @@ func readToken(path string) (string, error) {
 	if path == "" {
 		return "", nil
 	}
-	raw, err := os.ReadFile(path)
+	info, err := os.Stat(path)
 	if err != nil {
 		return "", errors.New("the token file could not be read")
 	}
-	token := strings.TrimSpace(string(raw))
+	if !info.Mode().IsRegular() {
+		return "", errors.New("the token file must be a regular file")
+	}
+	// A file can be replaced between Stat and OpenFile. A FIFO must never wait for a writer.
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", errors.New("the token file could not be read")
+	}
+	defer file.Close()
+	info, err = file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return "", errors.New("the token file must be a regular file")
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, maxTokenFileSize+1))
+	if err != nil {
+		return "", errors.New("the token file could not be read")
+	}
+	if len(raw) > maxTokenFileSize {
+		return "", errors.New("the token file exceeds 4 KiB")
+	}
+	token := strings.Trim(string(raw), " \r\n")
 	if len(token) < 16 {
 		return "", errors.New("the token has at least 16 characters")
 	}
-	if strings.ContainsAny(token, "\r\n") {
-		return "", errors.New("the token must fit on one line")
+	for _, c := range token {
+		if c < ' ' || c > '~' {
+			return "", errors.New("the token must contain only printable ASCII characters")
+		}
 	}
 	return token, nil
 }

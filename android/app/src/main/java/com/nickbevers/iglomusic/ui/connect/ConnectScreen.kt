@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryAddress
 import com.nickbevers.iglomusic.library.LibraryConnection
+import com.nickbevers.iglomusic.ui.choicetile.ChoiceTile
 import com.nickbevers.iglomusic.ui.connect.trustdialog.TrustDialog
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -45,6 +46,7 @@ import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 @Composable
 internal fun ConnectScreen(
     model: ConnectViewModel,
+    onScanTvCode: (String?) -> Unit,
     onConnected: (LibraryConnection.Result.Connected) -> Unit,
 ) {
     val savedAddresses by model.addresses.collectAsStateWithLifecycle()
@@ -81,6 +83,15 @@ internal fun ConnectScreen(
         verticalArrangement = Arrangement.spacedBy(IgloSpacing.md),
     ) {
         ScreenHeading(stringResource(R.string.library_connection_action))
+        ChoiceTile(
+            icon = R.drawable.ic_scan_qr,
+            label = R.string.library_scan_tv_code,
+            enabled = enabled,
+            onClick = {
+                focus.clearFocus()
+                onScanTvCode(if (away.isBlank()) "" else LibraryAddress.parseOrNull(away)?.url)
+            },
+        )
         AddressField(home, {
             home = it
             model.clearMessage()

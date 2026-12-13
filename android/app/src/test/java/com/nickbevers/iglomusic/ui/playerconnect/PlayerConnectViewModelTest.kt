@@ -1,8 +1,11 @@
 package com.nickbevers.iglomusic.ui.playerconnect
 
 import com.nickbevers.iglomusic.connection.PlayerConnection
+import com.nickbevers.iglomusic.connection.PlayerConnectionTest.MemoryPreferences
 import com.nickbevers.iglomusic.connection.PlayerOrigin
+import com.nickbevers.iglomusic.library.LibraryConnection
 import com.nickbevers.iglomusic.library.tls.LIBRARY_PIN
+import com.nickbevers.iglomusic.secure.FakeTokenStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -101,7 +104,9 @@ class PlayerConnectViewModelTest {
         val tests = mutableListOf<String?>()
         val model = PlayerConnectViewModel(
             { settings }, { presented }, { _, _, pin -> tests.add(pin); result },
-            { origin, _, pin -> saved.add(origin.url to pin) }, scope.backgroundScope, exchangeCode = { _, _, _ -> error("Unexpected QR exchange") },
+            { origin, _, pin -> saved.add(origin.url to pin) }, scope.backgroundScope,
+            library = LibraryConnection(MemoryPreferences().prefs, FakeTokenStore()),
+            exchangeCode = { _, _, _ -> error("Unexpected QR exchange") },
         )
 
         fun test(pin: String = LIBRARY_PIN) {

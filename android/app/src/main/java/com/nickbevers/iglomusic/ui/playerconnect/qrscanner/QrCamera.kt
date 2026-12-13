@@ -1,0 +1,133 @@
+package com.nickbevers.iglomusic.ui.playerconnect.qrscanner
+
+import android.content.Context
+import android.os.SystemClock
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.core.SurfaceRequest
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.ReaderException
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import com.nickbevers.iglomusic.connection.QrPairing
+import java.util.concurrent.Executors
+
+internal class QrCamera(private val context: Context) {
+    private var release: (() -> Unit)? = null
+
+    fun start(
+        owner: LifecycleOwner,
+        onSurfaceRequest: (SurfaceRequest?) -> Unit,
+        onPairing: (QrPairing) -> Unit,
+        onInvalidCode: () -> Unit,
+        onFailure: () -> Unit,
+    ) {
+        val main = ContextCompat.getMainExecutor(context)
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        var active = true
+        release = { active = false }
+        providerFuture.addListener({
+            if (!active) return@addListener
+            val provider = runCatching { providerFuture.get() }.getOrNull()
+            if (provider == null) {
+                onFailure()
+                return@addListener
+            }
+            val preview = Preview.Builder().build().apply {
+                setSurfaceProvider(main) { request ->
+                    if (active) onSurfaceRequest(request) else request.willNotProvideSurface()
+                }
+            }
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+            val worker = Executors.newSingleThreadExecutor()
+            val reader = FrameReader()
+            var lastDecode: Long? = null
+            var lastInvalid: Long? = null
+            release = {
+                active = false
+                analysis.clearAnalyzer()
+                provider.unbind(preview, analysis)
+                worker.shutdown()
+                onSurfaceRequest(null)
+            }
+            analysis.setAnalyzer(worker) { image ->
+                val now = SystemClock.elapsedRealtimeNanos()
+                val code = image.use {
+                    val previous = lastDecode
+                    if (previous != null && now - previous < DECODE_INTERVAL_NS) return@setAnalyzer
+                    lastDecode = now
+                    reader.read(it)
+                }
+                if (code != null) {
+                    val pairing = QrPairing.parse(code)
+                    if (pairing != null) {
+                        main.execute {
+                            if (!active) return@execute
+                            stop()
+                            onPairing(pairing)
+                        }
+                    } else {
+                        val previous = lastInvalid
+                        if (previous == null || now - previous >= INVALID_INTERVAL_NS) {
+                            lastInvalid = now
+                            main.execute { if (active) onInvalidCode() }
+                        }
+                    }
+                }
+            }
+            val bound = runCatching {
+                val selector = if (provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
+                    CameraSelector.DEFAULT_BACK_CAMERA
+                } else CameraSelector.DEFAULT_FRONT_CAMERA
+                provider.bindToLifecycle(owner, selector, preview, analysis)
+            }
+            if (bound.isFailure) {
+                stop()
+                onFailure()
+            }
+        }, main)
+    }
+
+    fun stop() {
+        val close = release
+        release = null
+        close?.invoke()
+    }
+
+    private companion object {
+        const val DECODE_INTERVAL_NS = 150_000_000L
+        const val INVALID_INTERVAL_NS = 3_000_000_000L
+    }
+
+    private class FrameReader {
+        private val reader = QRCodeReader()
+        private var pixels = ByteArray(0)
+
+        fun read(image: ImageProxy): String? {
+            val width = image.width
+            val height = image.height
+            val plane = image.planes[0]
+            val buffer = plane.buffer
+            val start = buffer.position()
+            if (pixels.size != width * height) pixels = ByteArray(width * height)
+            for (row in 0 until height) {
+                buffer.position(start + row * plane.rowStride)
+                buffer.get(pixels, row * width, width)
+            }
+            val luminance = PlanarYUVLuminanceSource(pixels, width, height, 0, 0, width, height, false)
+            return try {
+                reader.decode(BinaryBitmap(HybridBinarizer(luminance))).text
+            } catch (_: ReaderException) {
+                null
+            }
+        }
+    }
+}

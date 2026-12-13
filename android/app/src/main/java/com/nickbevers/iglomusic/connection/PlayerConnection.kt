@@ -119,6 +119,9 @@ internal class PlayerConnection(
         }
     }
 
+    suspend fun exchangePairingCode(origin: PlayerOrigin, pin: String, code: String): String =
+        HttpPlayerTransport(origin, token = null, tls = PinnedTls(pin)).exchangePairingCode(code)
+
     suspend fun test(
         origin: PlayerOrigin? = null,
         token: String? = null,
@@ -179,7 +182,7 @@ internal fun migratePlayerOrigin(saved: String?, legacy: String?): PlayerOrigin?
 private fun parseSavedOrigin(value: String?): PlayerOrigin? =
     value?.let { runCatching { PlayerOrigin.parse(it) }.getOrNull() }
 
-private fun normalizePlayerPin(input: String): String {
+internal fun normalizePlayerPin(input: String): String {
     val digits = input.filterNot { it == ' ' || it == ':' }
     require(digits.length == 64 && digits.all { it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f' }) {
         "Enter the 64 hex digits of the player key fingerprint."

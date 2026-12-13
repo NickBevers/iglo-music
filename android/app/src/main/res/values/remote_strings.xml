@@ -12,6 +12,22 @@
     <string name="remote_close">Close</string>
     <string name="remote_retry">Retry</string>
     <string name="remote_moving">Moving the queue…</string>
+    <string name="remote_scan_qr">Scan QR code</string>
+    <string name="remote_scan_instruction">Point the camera at the QR code on the TV</string>
+    <string name="remote_cancel_scan">Cancel scanning</string>
+    <string name="remote_camera_allow">Allow camera</string>
+    <string name="remote_camera_reason">Iglo Music uses the camera to scan the Pi pairing code.</string>
+    <string name="remote_camera_denied">To scan a code, go to Settings, Apps, Iglo Music, Permissions and allow Camera.</string>
+    <string name="remote_camera_unavailable">Could not open the camera.</string>
+    <string name="remote_invalid_qr">This isn\'t an Iglo Pi code</string>
+    <string name="remote_confirm_qr">Pair with the Iglo Pi at %1$s?</string>
+    <string name="remote_pair">Pair</string>
+    <string name="remote_pair_again">Pair again</string>
+    <string name="remote_replace_pairing">Replace</string>
+    <string name="remote_replace_pairing_warning">This replaces the pairing with %1$s</string>
+    <string name="remote_camera_viewfinder">Camera viewfinder</string>
+    <string name="remote_expired_code">This code expired or was used. Show a new one on the TV.</string>
+    <string name="remote_too_many_tries">Too many tries. Wait a minute and scan again.</string>
     <string name="remote_pair_title">Pair with Iglo Pi</string>
     <string name="remote_address">Pi address</string>
     <string name="remote_address_example" translatable="false">https://iglo.local:8793</string>

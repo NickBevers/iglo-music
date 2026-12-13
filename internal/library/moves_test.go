@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -20,7 +19,7 @@ func TestMoveMatching(t *testing.T) {
 	old, next := []api.Track{before}, []api.Track{after}
 	check := func(old, next []api.Track, count int) {
 		t.Helper()
-		if got := updateMoves(nil, taggedIndex(old...), taggedIndex(next...)); len(got) != count {
+		if got := matchMoves(taggedIndex(old...), taggedIndex(next...)); len(got) != count {
 			t.Fatalf("moves %+v, want %d", got, count)
 		}
 	}
@@ -53,12 +52,11 @@ func TestMoveMatchingUsesKnownSizes(t *testing.T) {
 	newFirst.Size, newSecond.Size = 200, 100
 	old := taggedIndex(first, second)
 	next := taggedIndex(newFirst, newSecond)
-	want := []trackMove{{"a.mp3", "d.mp3"}, {"b.mp3", "c.mp3"}}
-	if got := updateMoves(nil, old, next); !slices.Equal(got, want) {
-		t.Fatalf("moves %+v, want %+v", got, want)
+	if got := matchMoves(old, next); len(got) != 2 || got["a.mp3"] != "d.mp3" || got["b.mp3"] != "c.mp3" {
+		t.Fatalf("moves %+v", got)
 	}
 	newFirst.Size = 0
-	if got := updateMoves(nil, old, taggedIndex(newFirst, newSecond)); len(got) != 0 {
+	if got := matchMoves(old, taggedIndex(newFirst, newSecond)); len(got) != 0 {
 		t.Fatalf("unknown size should leave the moves ambiguous: %+v", got)
 	}
 }
@@ -130,7 +128,9 @@ func TestMoveHistoryCapDropsOldest(t *testing.T) {
 	for i := range history {
 		history[i] = trackMove{fmt.Sprintf("%05d.mp3", i), "old.mp3"}
 	}
-	moves := updateMoves(history, taggedIndex(TrackFor("old.mp3", tagged)), taggedIndex(TrackFor("new.mp3", tagged)))
+	old := taggedIndex(TrackFor("old.mp3", tagged))
+	next := taggedIndex(TrackFor("new.mp3", tagged))
+	moves := updateMoves(history, old, next, matchMoves(old, next))
 	if len(moves) != maxMoves {
 		t.Fatalf("got %d moves, want %d", len(moves), maxMoves)
 	}

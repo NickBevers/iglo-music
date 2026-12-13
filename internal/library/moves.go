@@ -73,7 +73,7 @@ func soleMatch(tracks []api.Track, track api.Track) (api.Track, bool) {
 	return match, match.Path != ""
 }
 
-func updateMoves(history []trackMove, old, next *Index) []trackMove {
+func matchMoves(old, next *Index) map[string]string {
 	gone, added := changedTracks(old, next), changedTracks(next, old)
 	found := map[string]string{}
 	for key, before := range gone {
@@ -86,7 +86,10 @@ func updateMoves(history []trackMove, old, next *Index) []trackMove {
 			}
 		}
 	}
+	return found
+}
 
+func updateMoves(history []trackMove, old, next *Index, found map[string]string) []trackMove {
 	stale := func(move trackMove) bool {
 		_, sourceExists := next.byPath[move.From]
 		_, hadTarget := old.byPath[move.To]

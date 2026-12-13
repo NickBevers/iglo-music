@@ -128,9 +128,7 @@ func run(ctx context.Context, root, playlists, data, listen, listenTLS, tokenFil
 			tick = ticker.C
 		}
 		for {
-			if err := lib.Scan(ctx); err != nil && ctx.Err() == nil {
-				log.Printf("scan: %v", err)
-			}
+			lib.Scan(ctx)
 			select {
 			case <-ctx.Done():
 				return

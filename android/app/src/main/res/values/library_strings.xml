@@ -4,7 +4,7 @@
     <string name="library_home_address">Home address</string>
     <string name="library_away_address">Away address (optional)</string>
     <string name="library_invalid_address">Enter a valid library address.</string>
-    <string name="library_token_label">Library token</string>
+    <string name="library_token_label">Library token (optional)</string>
     <string name="library_token_saved">Token saved</string>
     <string name="library_token_replace">Replace</string>
     <string name="library_token_change_action">Change token</string>

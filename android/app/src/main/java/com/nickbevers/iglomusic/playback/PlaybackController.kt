@@ -47,6 +47,8 @@ data class PlaybackState(
     val skipped: List<SkippedTrack> = emptyList(),
     val error: String? = null,
     val queueSlots: List<Int> = queue.indices.toList(),
+    val context: PlayContext? = null,
+    val playKey: PlayKey? = null,
 ) {
     /** The selected track, if any. A stopped queue can still have a selected track. */
     val currentTrack: PlaybackTrack? get() = queue.getOrNull(currentIndex)
@@ -74,6 +76,7 @@ interface PlaybackController {
         startIndex: Int = 0,
         shuffle: Boolean = false,
         startPositionMs: Long? = null,
+        context: PlayContext? = null,
     )
 
     /** Stops playback and keeps the queue. */

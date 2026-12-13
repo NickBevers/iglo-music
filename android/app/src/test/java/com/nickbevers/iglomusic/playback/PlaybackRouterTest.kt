@@ -56,7 +56,9 @@ class PlaybackRouterTest {
 
         override fun playableTracks(tracks: List<PlaybackTrack>): Flow<Set<String>> = flowOf(setOf(id))
         override fun next() { nextCalls++ }
-        override fun play(tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean, startPositionMs: Long?) = Unit
+        override fun play(
+            tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean, startPositionMs: Long?, context: PlayContext?,
+        ) = Unit
         override fun stop() = Unit
         override fun addToQueue(tracks: List<PlaybackTrack>, next: Boolean, onAdded: () -> Unit) = Unit
         override fun removeAt(index: Int) = Unit

@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.playback.PlayContext
+import com.nickbevers.iglomusic.playback.PlayContextKind
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult
@@ -52,7 +54,9 @@ internal fun DownloadsScreen(
             downloads.repository.offlineTrack(song.id)?.let { song.id to PlaybackTrack.from(it) }
         }.toMap()
     }
-    val playback = rememberPlaybackList(playbackController, songs.map { tracksById[it.id] }, onQueueAdd)
+    val playback = rememberPlaybackList(
+        playbackController, songs.map { tracksById[it.id] }, onQueueAdd, PlayContext(PlayContextKind.SONGS),
+    )
     val scroll = rememberLazyListState()
     LaunchedEffect(scrollToTop, scroll) { scrollToTop.collect { scroll.requestScrollToItem(0) } }
     LazyColumn(

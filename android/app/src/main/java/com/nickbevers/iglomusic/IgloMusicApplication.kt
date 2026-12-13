@@ -11,6 +11,7 @@ import com.nickbevers.iglomusic.offline.OfflineFileStore
 import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.offline.connectedClient
 import com.nickbevers.iglomusic.offline.db.OfflineDatabase
+import com.nickbevers.iglomusic.offline.history.ListeningHistory
 import com.nickbevers.iglomusic.offline.download.DownloadEngine
 import com.nickbevers.iglomusic.offline.requireConnected
 import com.nickbevers.iglomusic.offline.playlists.PlaylistRepository
@@ -24,6 +25,7 @@ import com.nickbevers.iglomusic.playback.PlaybackMode
 import com.nickbevers.iglomusic.playback.PlaybackRouter
 import com.nickbevers.iglomusic.playback.QueueStore
 import com.nickbevers.iglomusic.playback.StreamingAccess
+import com.nickbevers.iglomusic.playback.remote.PiQueueContext
 import com.nickbevers.iglomusic.playback.remote.RemotePlaybackController
 import com.nickbevers.iglomusic.settings.StreamingSettings
 import java.io.File
@@ -31,6 +33,7 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.shareIn
@@ -62,7 +65,10 @@ class IgloMusicApplication : Application() {
     }
 
     internal val remotePlayback by lazy {
-        RemotePlaybackController(playbackScope, playerConnection, getSystemService(ConnectivityManager::class.java), streamingAccess)
+        RemotePlaybackController(
+            playbackScope, playerConnection, getSystemService(ConnectivityManager::class.java), streamingAccess,
+            listeningHistory, PiQueueContext(getSharedPreferences("pi_queue_context", MODE_PRIVATE)),
+        )
     }
 
     internal val playbackRouter by lazy {
@@ -84,6 +90,20 @@ class IgloMusicApplication : Application() {
     }
 
     private val database by lazy { OfflineDatabase.open(this) }
+    internal val historyChanges by lazy { database.invalidationTracker.createFlow("play_event") }
+    internal val homeDownloaded = MutableStateFlow(false)
+    internal val listeningHistory by lazy {
+        val preferences = getSharedPreferences("listening_history", MODE_PRIVATE)
+        ListeningHistory(
+            database.playEvents(), { database.transaction(it) }, playbackScope, System::currentTimeMillis,
+            lastPruned = { preferences.getLong("pruned_at", -1).takeIf { it >= 0 } },
+            markPruned = { preferences.edit().putLong("pruned_at", it).apply() },
+            lastCleared = { preferences.getLong("cleared_at", -1).takeIf { it >= 0 } },
+            markCleared = { preferences.edit().putLong("cleared_at", it).apply() },
+            reclaimSpace = database::reclaimHistorySpace,
+        )
+    }
+
     private val files by lazy { OfflineFileStore(filesDir) }
     private val connection by lazy { LibraryConnection(this) }
 
@@ -120,7 +140,10 @@ class IgloMusicApplication : Application() {
         defaultNetwork = getSystemService(ConnectivityManager::class.java).defaultNetwork()
             .shareIn(playbackScope, SharingStarted.Eagerly, replay = 1)
         syncScheduler.schedulePeriodic()
-        playbackScope.launch { offlineRepository.watchQueueMoves() }
+        playbackScope.launch {
+            listeningHistory
+            offlineRepository.watchQueueMoves()
+        }
     }
 
     internal val downloadEngine by lazy {

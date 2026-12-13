@@ -30,7 +30,7 @@ class OfflineDatabaseMigrationTest {
             db.execSQL("INSERT INTO cover VALUES ('album', 320, 'DONE')")
         }
 
-        helper.runMigrationsAndValidate(name, 5, true).use { db ->
+        helper.runMigrationsAndValidate(name, 6, true).use { db ->
             db.query("SELECT title, createdAt, lastResolvedAt, missingSince FROM pin WHERE kind = 'ALBUM'").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("Album", it.getString(0))
@@ -107,7 +107,7 @@ class OfflineDatabaseMigrationTest {
             db.execSQL("INSERT INTO download VALUES ('song', 'DONE', 4, 4, NULL, NULL, 21)")
         }
 
-        helper.runMigrationsAndValidate(name, 5, true).use { db ->
+        helper.runMigrationsAndValidate(name, 6, true).use { db ->
             db.query("""
                 SELECT track.id, albumArtist, disc, genre, year, bytes
                 FROM track JOIN download ON download.trackId = track.id
@@ -121,6 +121,33 @@ class OfflineDatabaseMigrationTest {
                 assertTrue(it.isNull(4))
                 assertEquals(4L, it.getLong(5))
                 assertFalse(it.moveToNext())
+            }
+        }
+    }
+
+    @Test
+    fun migrationFromVersionFiveAddsHistoryWithoutAConnectionToTheTrackTable() {
+        val name = "offline-migration-v5.db"
+        helper.createDatabase(name, 5).close()
+        helper.runMigrationsAndValidate(name, 6, true).use { db ->
+            db.query("PRAGMA index_info('index_play_event_trackId_playedAt')").use {
+                assertTrue(it.moveToNext())
+                assertEquals("trackId", it.getString(2))
+                assertTrue(it.moveToNext())
+                assertEquals("playedAt", it.getString(2))
+                assertFalse(it.moveToNext())
+            }
+            db.query("SELECT * FROM play_event").use { assertFalse(it.moveToFirst()) }
+            db.execSQL("""
+                INSERT INTO play_event
+                    (id, trackId, playedAt, listenedMs, completed, skipped, output, contextKind, contextId,
+                     title, artist, album, albumId, durationMs)
+                VALUES ('event', 'absent', 100, 30000, 0, 0, 'PHONE', NULL, NULL, 'Song', 'Artist', 'Album', 'a', 90000)
+            """)
+            db.query("SELECT title, albumId FROM play_event WHERE trackId = 'absent' ORDER BY playedAt").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("Song", it.getString(0))
+                assertEquals("a", it.getString(1))
             }
         }
     }

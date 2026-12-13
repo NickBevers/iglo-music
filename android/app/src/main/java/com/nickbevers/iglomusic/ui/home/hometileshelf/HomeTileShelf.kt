@@ -1,0 +1,63 @@
+package com.nickbevers.iglomusic.ui.home.hometileshelf
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import com.nickbevers.iglomusic.library.LibraryClient
+import com.nickbevers.iglomusic.playback.PlaybackTrack
+import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
+import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
+import com.nickbevers.iglomusic.ui.home.HomeShelf
+import com.nickbevers.iglomusic.ui.home.HomeTile
+import com.nickbevers.iglomusic.ui.home.homesectionheading.HomeSectionHeading
+import com.nickbevers.iglomusic.ui.home.homesongmenu.HomeSongMenu
+import com.nickbevers.iglomusic.ui.home.hometile.HomeTileCard
+import com.nickbevers.iglomusic.ui.playback.PlaybackList
+import com.nickbevers.iglomusic.ui.theme.IgloSpacing
+
+@Composable
+internal fun HomeTileShelf(
+    shelf: HomeShelf.Tiles,
+    playback: PlaybackList,
+    covers: CoverLoader,
+    client: LibraryClient?,
+    downloads: DownloadsViewModel,
+    trackDownloads: TrackDownloads?,
+    onOpenTile: (HomeTile) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onPlaylistAdd: (PlaybackTrack) -> Unit,
+) {
+    val songIndices = remember(shelf.tiles) {
+        shelf.tiles.mapNotNull { it.song?.id }.withIndex().associate { it.value to it.index }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm)) {
+        HomeSectionHeading(shelf.section)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = IgloSpacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
+        ) {
+            items(shelf.tiles, key = { it.key }) { tile ->
+                val song = tile.song
+                if (song == null) {
+                    HomeTileCard(tile, covers, client, downloads.repository, onClick = { onOpenTile(tile) })
+                } else {
+                    val index = songIndices.getValue(song.id)
+                    HomeSongMenu(
+                        song, downloads, trackDownloads, client == null, onOpenAlbum, onPlaylistAdd,
+                        onQueueAdd = { playback.add(it, index) },
+                    ) { openMenu ->
+                        HomeTileCard(
+                            tile, covers, client, downloads.repository,
+                            onClick = playback.row(index).play ?: openMenu, onLongClick = openMenu,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

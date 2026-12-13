@@ -1,5 +1,7 @@
 package com.nickbevers.iglomusic.library.model
 
+import java.time.Instant
+import java.time.format.DateTimeParseException
 import org.json.JSONObject
 
 data class Track(
@@ -19,6 +21,7 @@ data class Track(
     val cover: Boolean,
     val bpm: Double,
     val size: Long? = null,
+    val added: Instant? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject): Track = Track(
@@ -38,6 +41,13 @@ data class Track(
             cover = json.optionalFlag("cover") ?: false,
             bpm = json.optionalDecimal("bpm") ?: 0.0,
             size = json.optionalLong("size")?.takeIf { it > 0 },
+            added = json.optionalText("added")?.let(::parseAdded),
         )
     }
+}
+
+private fun parseAdded(value: String): Instant? = try {
+    Instant.parse(value)
+} catch (_: DateTimeParseException) {
+    null
 }

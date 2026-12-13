@@ -12,6 +12,8 @@ internal data class QueueSnapshot(
     val positionMs: Long,
     val shuffle: Boolean,
     val repeat: PlaybackRepeat,
+    val context: PlayContext? = null,
+    val playKey: PlayKey? = null,
 ) {
     fun restorePaused(
         pause: () -> Unit,
@@ -31,8 +33,8 @@ internal data class QueueSnapshot(
         })
     }
 
-    val contents get() = QueueContents(entries, original, shuffle)
-    val position get() = QueuePosition(index, positionMs, repeat)
+    val contents get() = QueueContents(entries, original, shuffle, context)
+    val position get() = QueuePosition(index, positionMs, repeat, playKey)
 
     companion object {
         val empty = QueueSnapshot(emptyList(), emptyList(), -1, 0, false, PlaybackRepeat.OFF)
@@ -45,13 +47,14 @@ internal data class QueueContents(
     val entries: List<QueueEntry>,
     val original: List<Int>,
     val shuffle: Boolean,
+    val context: PlayContext? = null,
 ) {
     fun withPosition(saved: QueuePosition?): QueueSnapshot {
         val index = saved?.index?.takeIf { it in entries.indices }
         return QueueSnapshot(
             entries, original, index ?: if (entries.isEmpty()) -1 else 0,
             if (index != null) saved.positionMs else 0,
-            shuffle, saved?.repeat ?: PlaybackRepeat.OFF,
+            shuffle, saved?.repeat ?: PlaybackRepeat.OFF, context, saved?.playKey?.takeIf { index != null },
         )
     }
 
@@ -71,6 +74,7 @@ internal data class QueueContents(
         }))
         .put("original", JSONArray(original))
         .put("shuffle", shuffle)
+        .put("context", context?.encode())
         .toString()
 
     companion object {
@@ -92,24 +96,27 @@ internal data class QueueContents(
             val original = List(savedOrder.length(), savedOrder::getInt)
             val shuffle = getBoolean("shuffle")
             require(if (shuffle) original.size == slots.size && original.toSet() == slots else original.isEmpty())
-            QueueContents(entries, original, shuffle)
+            QueueContents(entries, original, shuffle, PlayContext.decode(optJSONObject("context")))
         }
     }
 }
 
-internal data class QueuePosition(val index: Int, val positionMs: Long, val repeat: PlaybackRepeat) {
+internal data class QueuePosition(
+    val index: Int, val positionMs: Long, val repeat: PlaybackRepeat, val playKey: PlayKey? = null,
+) {
     fun encode(revision: String): String = JSONObject()
         .put("version", QUEUE_FILE_VERSION)
         .put("revision", revision)
         .put("index", index)
         .put("positionMs", positionMs)
         .put("repeat", repeat.name)
+        .put("playKey", playKey?.encode())
         .toString()
 
     companion object {
         fun decode(json: JSONObject) = QueuePosition(
             json.getInt("index"), json.getLong("positionMs").coerceAtLeast(0),
-            PlaybackRepeat.valueOf(json.getString("repeat")),
+            PlaybackRepeat.valueOf(json.getString("repeat")), PlayKey.decode(json.optJSONObject("playKey")),
         )
     }
 }

@@ -1,4 +1,4 @@
-package com.nickbevers.iglomusic.ui.settings
+package com.nickbevers.iglomusic.ui.settings.settingsdialog
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -29,6 +29,7 @@ import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.ui.Appearance
 import com.nickbevers.iglomusic.ui.dialog.IgloDialog
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
+import com.nickbevers.iglomusic.ui.settings.clearhistorysetting.ClearHistorySetting
 import com.nickbevers.iglomusic.ui.settings.mobiledata.MobileDataSetting
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
@@ -83,7 +84,8 @@ internal fun SettingsDialog(
             !saving,
             downloads::setDownloadOnMobileData,
         )
-        val streaming = (LocalContext.current.applicationContext as IgloMusicApplication).streamingSettings
+        val app = LocalContext.current.applicationContext as IgloMusicApplication
+        val streaming = app.streamingSettings
         val streamOnMobileData by streaming.streamOnMobileData.collectAsStateWithLifecycle()
         MobileDataSetting(
             R.string.stream_mobile_data,
@@ -92,5 +94,6 @@ internal fun SettingsDialog(
             true,
             streaming::setStreamOnMobileData,
         )
+        ClearHistorySetting(app.listeningHistory)
     }
 }

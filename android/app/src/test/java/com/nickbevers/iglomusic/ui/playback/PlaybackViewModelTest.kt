@@ -2,6 +2,7 @@ package com.nickbevers.iglomusic.ui.playback
 
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.model.Track
+import com.nickbevers.iglomusic.playback.PlayContext
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackRepeat
 import com.nickbevers.iglomusic.playback.PlaybackState
@@ -213,7 +214,9 @@ private class FakePlaybackController : PlaybackController {
         tracks.map { it.id }.filter { it in ids }.toSet()
     }
 
-    override fun play(tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean, startPositionMs: Long?) {
+    override fun play(
+        tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean, startPositionMs: Long?, context: PlayContext?,
+    ) {
         starts += Start(tracks, startIndex, shuffle)
     }
 

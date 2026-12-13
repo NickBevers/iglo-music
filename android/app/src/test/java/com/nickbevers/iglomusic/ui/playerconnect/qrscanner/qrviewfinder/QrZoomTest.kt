@@ -27,18 +27,27 @@ class QrZoomTest {
     @Test
     fun nearestPresetShowsTheLiveZoom() {
         assertEquals(
-            listOf(QrZoomChip(1f, "1.3x", true), QrZoomChip(2f, "2x", false)),
+            listOf(QrZoomChip(1f, "1.3x", true), QrZoomChip(2f, "2x", false), QrZoomChip(3f, "3x", false)),
             qrZoomChips(1.26f, 4f),
         )
         assertEquals(
-            listOf(QrZoomChip(1f, "1x", false), QrZoomChip(2f, "1.6x", true)),
+            listOf(QrZoomChip(1f, "1x", false), QrZoomChip(2f, "1.6x", true), QrZoomChip(3f, "3x", false)),
             qrZoomChips(1.6f, 4f),
         )
-        assertEquals("3x", qrZoomChips(3f, 4f).last().label)
+        assertEquals(QrZoomChip(3f, "2.7x", true), qrZoomChips(2.7f, 4f).last())
+        assertEquals(QrZoomChip(3f, "4x", true), qrZoomChips(4f, 4f).last())
     }
 
     @Test
     fun hidesTwoWhenItExceedsTheCameraRange() {
         assertEquals(listOf(QrZoomChip(1f, "1.6x", true)), qrZoomChips(1.6f, 1.8f))
+    }
+
+    @Test
+    fun hidesThreeWhenItExceedsTheCameraRange() {
+        assertEquals(
+            listOf(QrZoomChip(1f, "1x", false), QrZoomChip(2f, "2.5x", true)),
+            qrZoomChips(2.5f, 2.5f),
+        )
     }
 }

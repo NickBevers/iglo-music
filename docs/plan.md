@@ -422,6 +422,14 @@ the phone early and keeps the risky parts small.
     [api.md](api.md), with `X-Iglo-Request: 1`. It keeps files inside the
     library folder, refuses names it would overwrite, and checks the format
     with `ffprobe` before the scan picks the file up.
+14. **A token per phone.** Today every paired phone gets the player's one
+    token, which Iglo Home uses too, so a lost phone can only be shut out by
+    changing the token everywhere. QR pairing makes a token for that phone
+    alone, stored with the phone's name and only as a hash in the player's
+    state. Iglo Home lists the paired phones in its Music settings and can
+    remove one. The main token stays for Iglo Home and manual pairing. The
+    player, the app and Iglo Home each change, in their own PRs. Old phones
+    keep working with the main token.
 
 ## Choices
 
@@ -461,6 +469,12 @@ Decided on 2026-12-12:
   the milestones before them.
 - **Home** takes its density from YouTube Music. Designs from Stitch may
   come later.
+
+Decided on 2026-12-13:
+
+- **Pairing with a QR code** on the TV, holding the address, the fingerprint
+  and a one-time code, not the token (#34, #35).
+- **A token per phone** joins the plan as milestone 14.
 
 ## Open questions
 

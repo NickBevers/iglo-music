@@ -8,15 +8,11 @@ import com.nickbevers.iglomusic.offline.playlists.PlaylistNameError
 import com.nickbevers.iglomusic.offline.playlists.playlist
 import com.nickbevers.iglomusic.offline.playlists.track
 import com.nickbevers.iglomusic.playback.PlaybackTrack
-import kotlinx.coroutines.Dispatchers
+import com.nickbevers.iglomusic.ui.runViewModelTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -350,14 +346,9 @@ class PlaylistViewModelTest {
 
     private suspend fun PlaylistViewModel.finishedDialog() = dialog.first { it?.busy != true }
 
-    private fun fixture(block: suspend PlaylistFixture.(PlaylistViewModel, TestScope) -> Unit) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        try {
-            PlaylistFixture(folder.newFolder()).use { fixture ->
-                fixture.block(PlaylistViewModel(fixture.repository, requestSync = {}), this)
-            }
-        } finally {
-            Dispatchers.resetMain()
+    private fun fixture(block: suspend PlaylistFixture.(PlaylistViewModel, TestScope) -> Unit) = runViewModelTest {
+        PlaylistFixture(folder.newFolder()).use { fixture ->
+            fixture.block(PlaylistViewModel(fixture.repository, requestSync = {}).track(), testScope)
         }
     }
 }

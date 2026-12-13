@@ -21,7 +21,6 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,7 +45,7 @@ class HomeContentTest {
     }
 
     @Test
-    fun downloadedFiltersSongsAndKeepsContextsWithADifferentDownloadedSong() = runTest {
+    fun offlineFiltersEveryShelfAndKeepsContextsWithADownloadedSong() = runTest {
         val local = song("local", "album", 0)
         val localSingle = song("local-single", "other", 2)
         val all = listOf(
@@ -86,7 +85,7 @@ class HomeContentTest {
     }
 
     @Test
-    fun playlistsAreNewestFirstAndRemainVisibleInAllWithoutAnyDownloads() = runTest {
+    fun onlinePlaylistsAreNewestFirstEvenWithoutDownloads() = runTest {
         val previews = listOf(
             PlaylistPreview("first", null, "Old", 1, null, null),
             PlaylistPreview("second", null, "New", 2, null, null),
@@ -97,11 +96,19 @@ class HomeContentTest {
     }
 
     @Test
-    fun offlineForcesDownloadedWithoutChangingWhatWasSelectedOnline() {
-        assertTrue(useDownloaded(offline = true, selected = false))
-        assertTrue(useDownloaded(offline = true, selected = true))
-        assertFalse(useDownloaded(offline = false, selected = false))
-        assertTrue(useDownloaded(offline = false, selected = true))
+    fun onlineShelvesIncludeSongsAlbumsAndPlaylistsWithoutDownloads() = runTest {
+        val songs = listOf(song("local", "album", 0), song("remote", "remote-album", 1))
+        val previews = listOf(PlaylistPreview("remote-list", null, "Remote", 100, "remote-album", null))
+        val fixture = fixture(played("remote", "remote-album", PlayContextKind.ALBUM, "remote-album", 1))
+        val shelves = loadHomeShelves(
+            HomeCatalog(songs), RecentlyAdded(songs), previews, false, fixture.history, today,
+        )
+        assertEquals(listOf("remote"), shelves.songIds(HomeSection.QUICK_PICKS))
+        assertEquals(listOf("remote-album"), shelves.tiles(HomeSection.JUMP_BACK_IN).map { it.id })
+        assertEquals(listOf("remote"), shelves.songIds(HomeSection.MOST_PLAYED))
+        assertEquals(listOf("remote-list"), shelves.tiles(HomeSection.PLAYLISTS).map { it.id })
+        assertEquals(setOf("local", "remote"), shelves.tiles(HomeSection.RECENTLY_ADDED).map { it.id }.toSet())
+        assertEquals(listOf("local"), shelves.songIds(HomeSection.REDISCOVER))
     }
 
     @Test
@@ -127,7 +134,7 @@ class HomeContentTest {
     }
 
     @Test
-    fun allDropsRemovedSongsBeforeTakingSixteenPicks() = runTest {
+    fun onlineDropsRemovedSongsBeforeTakingSixteenPicks() = runTest {
         val catalog = HomeCatalog(listOf(song("kept", "album")))
         val removed = List(48) { played("gone$it", "album", PlayContextKind.SONGS, "songs", it.toLong()) }
         val history = fixture(*(removed + played("kept", "album", PlayContextKind.SONGS, "songs", 60)).toTypedArray())

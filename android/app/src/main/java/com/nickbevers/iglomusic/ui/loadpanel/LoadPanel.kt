@@ -45,10 +45,11 @@ internal fun LoadStatus(
     onConnect: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    announceLoading: Boolean = true,
 ) {
     when (state) {
         is LibraryState.Loaded -> Unit
-        LibraryState.Loading -> LoadMessage(R.string.library_loading, modifier)
+        LibraryState.Loading -> LoadMessage(R.string.library_loading, modifier, announce = announceLoading)
         LibraryState.NeedsConnection -> LoadMessage(
             R.string.library_needs_connection, modifier, R.string.library_connection_action, onConnect,
         )
@@ -63,14 +64,20 @@ internal fun LoadStatus(
 }
 
 @Composable
-private fun LoadMessage(message: Int, modifier: Modifier, action: Int? = null, onAction: (() -> Unit)? = null) {
+private fun LoadMessage(
+    message: Int,
+    modifier: Modifier,
+    action: Int? = null,
+    onAction: (() -> Unit)? = null,
+    announce: Boolean = true,
+) {
     Column(
         modifier,
         verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
     ) {
         Text(
             stringResource(message),
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            if (announce) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (action != null && onAction != null) {

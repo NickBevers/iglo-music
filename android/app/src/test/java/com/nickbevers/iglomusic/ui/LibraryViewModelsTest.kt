@@ -1,8 +1,7 @@
 package com.nickbevers.iglomusic.ui
 
 import android.content.SharedPreferences
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.FakeLibrary
@@ -10,7 +9,6 @@ import com.nickbevers.iglomusic.library.LibraryAddress
 import com.nickbevers.iglomusic.library.LibraryConnection
 import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.library.STATUS_JSON
-import com.nickbevers.iglomusic.library.SongSort
 import com.nickbevers.iglomusic.library.tls.LIBRARY_PIN
 import com.nickbevers.iglomusic.library.tls.TestTlsLibrary
 import com.nickbevers.iglomusic.library.tls.fingerprint
@@ -20,6 +18,8 @@ import com.nickbevers.iglomusic.offline.OfflineFileStore
 import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.offline.db.DownloadEntity
 import com.nickbevers.iglomusic.offline.db.DownloadState
+import com.nickbevers.iglomusic.offline.db.PlaylistEntity
+import com.nickbevers.iglomusic.offline.db.PlaylistSummary
 import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.download.NoOpDownloadScheduler
 import com.nickbevers.iglomusic.offline.history.ListeningHistory
@@ -32,37 +32,40 @@ import com.nickbevers.iglomusic.ui.connect.ConnectViewModel
 import com.nickbevers.iglomusic.ui.home.HomeShelf
 import com.nickbevers.iglomusic.offline.history.MemoryPlayEventDao
 import com.nickbevers.iglomusic.ui.home.HomeViewModel
+import com.nickbevers.iglomusic.ui.home.songs
 import com.nickbevers.iglomusic.ui.library.LibraryCategory
 import com.nickbevers.iglomusic.ui.library.LibraryViewModel
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.library.detail.LibraryDetail
 import com.nickbevers.iglomusic.ui.library.detail.LibraryDetailViewModel
+import com.nickbevers.iglomusic.ui.search.RecentSearchStore
+import com.nickbevers.iglomusic.ui.search.SEARCH_PREVIEW_SIZE
+import com.nickbevers.iglomusic.ui.search.SearchGroup
+import com.nickbevers.iglomusic.ui.search.SearchGroups
+import com.nickbevers.iglomusic.ui.search.SearchViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -79,18 +82,8 @@ import java.util.concurrent.atomic.AtomicInteger
 class LibraryViewModelsTest {
     @get:Rule val folder = TemporaryFolder()
 
-    @Before
-    fun setMain() {
-        Dispatchers.setMain(StandardTestDispatcher())
-    }
-
-    @After
-    fun resetMain() {
-        Dispatchers.resetMain()
-    }
-
     @Test
-    fun homeOffersConnectionAndRetriesAnErrorWithoutReloadingTheCatalogOnFilterChanges() = runTest {
+    fun homeOffersConnectionAndRetriesIntoTheWholeLibrary() = runViewModelTest {
         val token = FakeTokenStore("test-token")
         val responseCode = AtomicInteger(503)
         val requests = ConcurrentLinkedQueue<String>()
@@ -100,7 +93,8 @@ class LibraryViewModelsTest {
             when {
                 request.header("Authorization") != "Bearer ${token.read()}" -> request.reply(401, "{}")
                 path == "/api/status" -> request.reply(200, STATUS_JSON)
-                path == "/api/tracks" && responseCode.get() == 200 -> request.reply(200, "[]")
+                path == "/api/tracks" && responseCode.get() == 200 ->
+                    request.reply(200, "[${libraryTrackJson("saved")},${libraryTrackJson("remote")}]")
                 path == "/api/tracks" -> request.reply(responseCode.get(), """{"error":"unavailable"}""")
                 else -> request.reply(404, "{}")
             }
@@ -116,47 +110,75 @@ class LibraryViewModelsTest {
             responseCode.set(200)
             home.retry()
             val loaded = home.state.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
-            assertTrue(loaded.data.shelves.isEmpty())
-            home.selectDownloaded(true)
-            val filtered = home.state.awaitValue { it is LibraryState.Loaded && it.data.downloaded } as LibraryState.Loaded
-            assertEquals(listOf("saved"), (filtered.data.shelves.single() as HomeShelf.Songs).tracks.map { it.id })
+            assertNull(loaded.data.offlineNotice)
+            assertEquals(setOf("saved", "remote"), loaded.data.shelves.flatMap { it.songs() }.map { it.id }.toSet())
             home.hide()
             home.show(source)
-            assertSame(filtered, home.state.value)
-            advanceTimeBy(600)
-            runCurrent()
-            home.hide()
+            assertSame(loaded, home.state.value)
+            testScope.advanceTimeBy(600)
+            testScope.runCurrent()
             assertEquals(listOf("/api/status", "/api/tracks", "/api/status", "/api/tracks"), requests.toList())
         }
     }
 
     @Test
-    fun homeForcesDownloadedWhenTheLibraryIsUnreachableAndStopsReadingWhenHidden() = runTest {
+    fun homeShowsDownloadsAndOfflineNoticeWhenTheLibraryIsUnreachable() = runViewModelTest {
         val port = ServerSocket().use {
             it.bind(InetSocketAddress("127.0.0.1", 0))
             it.localPort
         }
-        val selection = MutableStateFlow(false)
         val changes = MutableStateFlow(0)
         val dao = MemoryPlayEventDao()
-        val home = homeModel(selection, changes, dao)
+        val home = homeModel(changes = changes, dao = dao)
         val connection = connection(LibraryAddress.parse("http://127.0.0.1:$port"), FakeTokenStore())
 
         home.show(LibrarySource(connection))
         val loaded = home.state.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
         assertTrue(loaded.offline)
-        assertTrue(loaded.data.downloaded)
-        assertEquals(false, selection.value)
+        assertEquals(R.string.home_offline_notice, loaded.data.offlineNotice)
         assertEquals(listOf("saved"), (loaded.data.shelves.single() as HomeShelf.Songs).tracks.map { it.id })
 
         home.hide()
         changes.value++
-        runCurrent()
+        testScope.runCurrent()
         assertEquals(1, dao.scoreReads)
     }
 
     @Test
-    fun browseReportsTheMostSpecificFailureFromEitherAddress() = runTest {
+    fun homeRemovesTheOfflineNoticeAndRestoresTheWholeLibraryWhenTheNetworkReturns() = runViewModelTest {
+        val network = MutableStateFlow<Any?>(null)
+        val requests = ConcurrentLinkedQueue<String>()
+        FakeLibrary({ request ->
+            requests += request.requestURI.path
+            when (request.requestURI.path) {
+                "/api/status" -> request.reply(200, STATUS_JSON)
+                "/api/tracks" -> request.reply(200, "[${libraryTrackJson("saved")},${libraryTrackJson("remote")}]")
+                else -> request.reply(404, "{}")
+            }
+        }).use { server ->
+            val home = homeModel(networks = network)
+            home.show(LibrarySource(connection(server.address, FakeTokenStore())))
+            val offline = home.state.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
+            assertEquals(R.string.home_offline_notice, offline.data.offlineNotice)
+            assertEquals(listOf("saved"), offline.data.shelves.flatMap { it.songs() }.map { it.id })
+            assertTrue(requests.isEmpty())
+
+            network.value = Any()
+            val online = home.state.awaitValue { it is LibraryState.Loaded && !it.offline } as LibraryState.Loaded
+            assertNull(online.data.offlineNotice)
+            assertEquals(setOf("saved", "remote"), online.data.shelves.flatMap { it.songs() }.map { it.id }.toSet())
+            assertEquals(listOf("/api/status", "/api/tracks"), requests.toList())
+
+            network.value = null
+            val offlineAgain = home.state.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
+            assertEquals(R.string.home_offline_notice, offlineAgain.data.offlineNotice)
+            assertEquals(listOf("saved"), offlineAgain.data.shelves.flatMap { it.songs() }.map { it.id })
+            assertEquals(listOf("/api/status", "/api/tracks"), requests.toList())
+        }
+    }
+
+    @Test
+    fun browseReportsTheMostSpecificFailureFromEitherAddress() = runViewModelTest {
         val port = ServerSocket().use {
             it.bind(InetSocketAddress("127.0.0.1", 0))
             it.localPort
@@ -185,122 +207,256 @@ class LibraryViewModelsTest {
     }
 
     @Test
-    fun libraryDefaultsToSongsAndKeepsTheSavedChip() = runTest {
+    fun libraryDefaultsToSongsAndKeepsTheSavedChip() = runViewModelTest {
         val preferences = memoryPreferences()
-        val library = LibraryViewModel(preferences)
-        try {
-            assertEquals(LibraryCategory.SONGS, library.category.value)
-            library.select(LibraryCategory.GENRES)
-            val reopened = LibraryViewModel(preferences)
-            try {
-                assertEquals(LibraryCategory.GENRES, reopened.category.value)
-            } finally {
-                reopened.viewModelScope.cancel()
-            }
-        } finally {
-            library.viewModelScope.cancel()
-        }
+        val library = LibraryViewModel(preferences).track()
+        assertEquals(LibraryCategory.SONGS, library.category.value)
+        library.select(LibraryCategory.GENRES)
+        val reopened = LibraryViewModel(preferences).track()
+        assertEquals(LibraryCategory.GENRES, reopened.category.value)
     }
 
     @Test
-    fun libraryKeepsLoadedCategoriesAndOnlySearchesForTheFinalQuery() = runTest {
-        val requests = ConcurrentLinkedQueue<String>()
+    fun libraryKeepsLoadedCategoriesWhenSwitchingChips() = runViewModelTest {
         FakeLibrary({ request ->
-            requests += request.requestURI.toString()
             when (request.requestURI.path) {
                 "/api/status" -> request.reply(200, STATUS_JSON)
                 "/api/albums", "/api/artists" -> request.reply(200, "[]")
-                "/api/search" -> request.reply(200, """{"artists":[],"albums":[],"tracks":[]}""")
                 else -> request.reply(404, "{}")
             }
         }).use { server ->
-            val library = LibraryViewModel(memoryPreferences(mapOf("category" to "ALBUMS")))
-            try {
-                val source = LibrarySource(connection(server.address, FakeTokenStore()))
-                assertEquals(LibraryCategory.ALBUMS, library.category.value)
-                library.show(source)
-                val albums = library.albums.state.awaitResult()
-
-                library.select(LibraryCategory.ARTISTS)
-                val artists = library.artists.state.awaitResult()
-                library.select(LibraryCategory.ALBUMS)
-                assertSame(albums, library.albums.state.value)
-
-                library.updateQuery(TextFieldValue("old"))
-                advanceTimeBy(150)
-                val query = TextFieldValue(" new query ", selection = TextRange(4))
-                library.updateQuery(query)
-                advanceTimeBy(299)
-                assertSame(LibraryState.Loading, library.search.state.value)
-                assertEquals(listOf("/api/status", "/api/albums", "/api/artists"), requests.toList())
-                advanceTimeBy(1)
-                val search = library.search.state.awaitResult()
-                assertTrue(search is LibraryState.Loaded)
-                library.select(LibraryCategory.ARTISTS)
-                assertEquals(query, library.query)
-                assertSame(search, library.search.state.value)
-                library.updateQuery(TextFieldValue())
-                assertSame(artists, library.artists.state.value)
-                assertEquals(
-                    listOf("/api/status", "/api/albums", "/api/artists", "/api/search?q=new%20query"),
-                    requests.toList(),
-                )
-            } finally {
-                library.viewModelScope.cancel()
-            }
+            val library = LibraryViewModel(memoryPreferences(mapOf("category" to "ALBUMS"))).track()
+            library.show(LibrarySource(connection(server.address, FakeTokenStore())))
+            val albums = library.albums.state.awaitResult()
+            library.select(LibraryCategory.ARTISTS)
+            library.artists.state.awaitResult()
+            library.select(LibraryCategory.ALBUMS)
+            assertSame(albums, library.albums.state.value)
         }
     }
 
     @Test
-    fun songsFilterLocallyAndTheSameTextSearchesOnAnotherChip() = runTest {
+    fun searchDebouncesAndGroupsTheFinalQuery() = runViewModelTest {
         val requests = ConcurrentLinkedQueue<String>()
-        val track = """{"id":"song","path":"song.flac","title":"Café","artist":"Artist",
-            "albumArtist":"Artist","album":"Album","albumId":"album","artistId":"artist","duration":5}"""
+        val tracks = (1..4).joinToString(",") { libraryTrackJson("song$it") }
+        val payload = """{
+            "artists":[{"id":"artist","name":"Artist","albums":1,"tracks":4}],
+            "albums":[{"id":"album","name":"Album","artist":"Artist","artistId":"artist","tracks":4,"duration":20}],
+            "tracks":[$tracks]
+        }"""
         FakeLibrary({ request ->
             requests += request.requestURI.toString()
             when (request.requestURI.path) {
                 "/api/status" -> request.reply(200, STATUS_JSON)
-                "/api/tracks" -> request.reply(200, "[$track]")
-                "/api/search" -> request.reply(200, """{"artists":[],"albums":[],"tracks":[$track]}""")
+                "/api/search" -> request.reply(200, payload)
                 else -> request.reply(404, "{}")
             }
         }).use { server ->
-            val library = LibraryViewModel(memoryPreferences())
-            val source = LibrarySource(connection(server.address, FakeTokenStore()))
+            val search = SearchViewModel(SavedStateHandle(), RecentSearchStore(memoryPreferences()), emptyFlow(), emptyFlow()).track()
+            search.show(LibrarySource(connection(server.address, FakeTokenStore())))
+            search.updateQuery("old")
+            testScope.advanceTimeBy(150)
+            search.updateQuery("  cafe mix  ")
+            testScope.advanceTimeBy(249)
+            testScope.runCurrent()
+            assertSame(LibraryState.Loading, search.results.value)
+            assertTrue(requests.isEmpty())
+
+            testScope.advanceTimeBy(1)
+            testScope.runCurrent()
+            val result = search.results.awaitResult() as LibraryState.Loaded
+            val matching = PlaylistEntity("mix", null, "Café Mix", null, false, false, false, null, 0)
+            val summaries = listOf(
+                PlaylistSummary(matching, 4),
+                PlaylistSummary(matching.copy(localId = "other", name = "Other"), 1),
+                PlaylistSummary(matching.copy(localId = "deleted", deleted = true), 1),
+            )
+            val groups = SearchGroups(result.data.result, summaries, result.data.query)
+            assertEquals(SearchGroup.entries, groups.visible)
+            assertEquals(SEARCH_PREVIEW_SIZE + 1, groups.songs.size)
+            assertEquals("album", groups.albums.single().id)
+            assertEquals("artist", groups.artists.single().id)
+            assertEquals("mix", groups.playlists.single().playlist.localId)
+            assertEquals(listOf("/api/status", "/api/search?q=cafe%20mix"), requests.toList())
+
+            search.updateQuery("")
+            assertSame(LibraryState.Loading, search.results.value)
+        }
+    }
+
+    @Test
+    fun recentSearchesPersistDedupeLimitAndClear() {
+        val preferences = memoryPreferences()
+        val store = RecentSearchStore(preferences)
+        assertTrue(store.read().isEmpty())
+        assertEquals(listOf(" Café   Mix "), store.add(" Café   Mix "))
+        assertEquals(listOf("CAFE mix"), store.add("CAFE mix"))
+        assertEquals(listOf("CAFE mix"), store.add("   "))
+        repeat(11) { store.add("Search $it") }
+        assertEquals((10 downTo 1).map { "Search $it" }, RecentSearchStore(preferences).read())
+        assertEquals("search 4", store.add("search 4").first())
+        assertEquals(10, store.read().size)
+        assertEquals(1, store.read().count { it.equals("search 4", ignoreCase = true) })
+        store.clear()
+        assertTrue(RecentSearchStore(preferences).read().isEmpty())
+    }
+
+    @Test
+    fun offlineSearchDebouncesAndOnlyReturnsCompletedDownloadsWithFiles() = runViewModelTest {
+        val repo = offlineRepository(testScope.backgroundScope)
+        val search = SearchViewModel(SavedStateHandle(), RecentSearchStore(memoryPreferences()), repo.downloadedLibrary, flowOf(null)).track()
+        val requests = ConcurrentLinkedQueue<String>()
+        FakeLibrary({ request ->
+            requests += request.requestURI.toString()
+            request.reply(503, "{}")
+        }).use { server ->
+            search.show(LibrarySource(connection(server.address, FakeTokenStore())))
+            search.updateQuery(" artist ")
+            testScope.advanceTimeBy(249)
+            testScope.runCurrent()
+            assertSame(LibraryState.Loading, search.results.value)
+            testScope.advanceTimeBy(1)
+            testScope.runCurrent()
+            val result = search.results.awaitResult() as LibraryState.Loaded
+            assertTrue(result.offline)
+            val local = PlaylistEntity("mix", null, "Artist Mix", null, false, false, false, null, 0)
+            val groups = SearchGroups(result.data.result, listOf(PlaylistSummary(local, 1)), result.data.query)
+            assertEquals(SearchGroup.entries, groups.visible)
+            assertEquals("saved", groups.songs.single().id)
+            assertEquals("Artist", groups.artists.single().name)
+            assertEquals("album", groups.albums.single().id)
+            assertEquals("mix", groups.playlists.single().playlist.localId)
+            assertTrue(requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun searchKeepsResultsAndTheirQueryUntilTheDebouncedRequestCompletes() = runViewModelTest {
+        val requested = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        FakeLibrary({ request ->
+            when (request.requestURI.path) {
+                "/api/status" -> request.reply(200, STATUS_JSON)
+                "/api/search" -> {
+                    val query = request.requestURI.query.substringAfter("q=")
+                    if (query == "next") {
+                        requested.complete(Unit)
+                        check(release.await(5, TimeUnit.SECONDS))
+                    }
+                    val track = libraryTrackJson(query)
+                    request.reply(200, """{"artists":[],"albums":[],"tracks":[$track]}""")
+                }
+                else -> request.reply(404, "{}")
+            }
+        }).use { server ->
+            val model = SearchViewModel(SavedStateHandle(), RecentSearchStore(memoryPreferences()), emptyFlow(), emptyFlow()).track()
             try {
-                library.show(source)
-                val songs = library.songResults.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
-                assertEquals(listOf("song"), songs.data.map { it.id })
-                assertEquals(SongSort.TITLE, library.songSort.value)
-                library.sortSongs(SongSort.ALBUM)
-                val query = TextFieldValue("unknown", selection = TextRange(2))
-                library.updateQuery(query)
-                library.songResults.awaitValue { it is LibraryState.Loaded && it.data.isEmpty() }
-                advanceTimeBy(300)
-                runCurrent()
-                assertEquals(listOf("/api/status", "/api/tracks"), requests.toList())
+                model.show(LibrarySource(connection(server.address, FakeTokenStore())))
+                model.updateQuery("first")
+                val first = model.results.awaitResult() as LibraryState.Loaded
+                model.updateQuery("next")
+                testScope.advanceTimeBy(249)
+                testScope.runCurrent()
+                assertFalse(requested.isCompleted)
+                assertSame(first, model.results.value)
+                assertEquals("first", first.data.query)
 
-                library.select(LibraryCategory.ALBUMS)
-                assertEquals(query, library.query)
-                val search = library.search.state.awaitResult() as LibraryState.Loaded
-                assertEquals(listOf("song"), search.data.tracks.map { it.id })
+                testScope.advanceTimeBy(1)
+                testScope.runCurrent()
+                requested.await()
+                assertSame(first, model.results.value)
+                release.countDown()
 
-                library.select(LibraryCategory.SONGS)
-                assertEquals(query, library.query)
-                assertEquals(SongSort.ALBUM, library.songSort.value)
-                val filtered = library.songResults.value as LibraryState.Loaded
-                assertTrue(filtered.data.isEmpty())
-                library.updateQuery(TextFieldValue("CAFE artist album"))
-                library.songResults.awaitValue { it is LibraryState.Loaded && it.data.isNotEmpty() }
-                assertEquals(listOf("/api/status", "/api/tracks", "/api/search?q=unknown"), requests.toList())
+                val next = model.results.awaitValue { it is LibraryState.Loaded && it.data.query == "next" }
+                assertEquals("next", (next as LibraryState.Loaded).data.result.tracks.single().id)
             } finally {
-                library.viewModelScope.cancel()
+                release.countDown()
             }
         }
     }
 
     @Test
-    fun resumeRevalidatesWithoutLoadingAndReusesTheIndexForUnchangedTracks() = runTest {
+    fun searchStaysOfflineAfterAnUnreachableRequestUntilTheNetworkChanges() = runViewModelTest {
+        val network = MutableStateFlow<Any?>(Any())
+        val reachable = AtomicBoolean(true)
+        val requests = ConcurrentLinkedQueue<String>()
+        val offline = offlineRepository(testScope.backgroundScope).downloadedLibrary
+        FakeLibrary({ request ->
+            requests += request.requestURI.toString()
+            when (request.requestURI.path) {
+                "/api/status" -> request.reply(200, STATUS_JSON)
+                "/api/search" -> if (reachable.get()) {
+                    request.reply(200, """{"artists":[],"albums":[],"tracks":[${libraryTrackJson("server")}]}""")
+                }
+                else -> request.reply(404, "{}")
+            }
+        }).use { server ->
+            val model = SearchViewModel(SavedStateHandle(), RecentSearchStore(memoryPreferences()), offline, network).track()
+            model.show(LibrarySource(connection(server.address, FakeTokenStore())))
+            model.updateQuery("artist")
+            val online = model.results.awaitResult() as LibraryState.Loaded
+            assertFalse(online.offline)
+
+            reachable.set(false)
+            model.updateQuery("saved")
+            val fallback = model.results.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
+            assertEquals("saved", fallback.data.result.tracks.single().id)
+            val failedRequests = requests.toList()
+
+            reachable.set(true)
+            model.updateQuery("")
+            model.updateQuery("album")
+            val cached = model.results.awaitResult() as LibraryState.Loaded
+            assertTrue(cached.offline)
+            assertEquals(failedRequests, requests.toList())
+
+            network.value = null
+            model.updateQuery("saved album")
+            val downloaded = model.results.awaitValue {
+                it is LibraryState.Loaded && it.data.query == "saved album"
+            }
+            assertTrue((downloaded as LibraryState.Loaded).offline)
+            network.value = Any()
+            testScope.advanceTimeBy(100)
+            model.updateQuery("artist")
+            val restored = model.results.awaitValue { it is LibraryState.Loaded && !it.offline } as LibraryState.Loaded
+            assertEquals("artist", restored.data.query)
+            assertEquals("server", restored.data.result.tracks.single().id)
+            assertEquals("/api/search?q=artist", requests.last())
+        }
+    }
+
+    @Test
+    fun searchRestoresQueryExpandedGroupAndInitialFocusFlagFromSavedState() = runViewModelTest {
+        val handle = SavedStateHandle()
+        val store = RecentSearchStore(memoryPreferences())
+        val offline = offlineRepository(testScope.backgroundScope).downloadedLibrary
+        val first = SearchViewModel(handle, store, offline, emptyFlow()).track()
+        try {
+            first.show(null)
+            first.updateQuery(" artist ")
+            first.opened()
+            first.results.awaitResult()
+            first.expandGroup(SearchGroup.ALBUMS)
+        } finally {
+            first.viewModelScope.coroutineContext.job.cancelAndJoin()
+        }
+
+        val restoredHandle = SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) })
+        val restored = SearchViewModel(restoredHandle, store, offline, emptyFlow()).track()
+        assertEquals(" artist ", restored.query.value)
+        assertFalse(restored.firstOpen.value)
+        restored.show(null)
+        val result = restored.results.awaitResult() as LibraryState.Loaded
+        assertEquals("artist", result.data.query)
+        assertEquals(result.data.query, restored.expandedQuery.value)
+        assertEquals(SearchGroup.ALBUMS, restored.expanded.value)
+        restored.collapseGroup()
+        assertNull(restored.expanded.value)
+    }
+
+    @Test
+    fun resumeRevalidatesWithoutLoadingAndReusesTheIndexForUnchangedTracks() = runViewModelTest {
         val requests = ConcurrentLinkedQueue<String>()
         val resumed = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
@@ -320,18 +476,18 @@ class LibraryViewModelsTest {
             }
         }).use { server ->
             val networks = MutableStateFlow<String?>("wifi")
-            val library = LibraryViewModel(memoryPreferences(), emptyFlow(), networks)
+            val library = LibraryViewModel(memoryPreferences(), emptyFlow(), networks).track()
             val source = LibrarySource(connection(server.address, FakeTokenStore()))
             try {
                 library.show(source)
                 val loaded = library.songResults.awaitValue { it is LibraryState.Loaded }
                 val first = library.songIndex.value as LibraryState.Loaded
                 val seen = mutableListOf<LibraryState<*>>()
-                backgroundScope.launch { library.songResults.collect { seen.add(it) } }
-                runCurrent()
+                testScope.backgroundScope.launch { library.songResults.collect { seen.add(it) } }
+                testScope.runCurrent()
                 library.hide()
                 networks.value = "other wifi"
-                runCurrent()
+                testScope.runCurrent()
                 library.show(source)
                 resumed.await()
                 assertSame(loaded, library.songResults.value)
@@ -345,13 +501,12 @@ class LibraryViewModelsTest {
                 assertEquals(listOf("/api/status", "/api/tracks", "/api/status", "/api/tracks"), requests.toList())
             } finally {
                 release.countDown()
-                library.viewModelScope.cancel()
             }
         }
     }
 
     @Test
-    fun failedResumeRevalidationReplacesServerSongsWithCurrentDownloads() = runTest {
+    fun failedResumeRevalidationReplacesServerSongsWithCurrentDownloads() = runViewModelTest {
         val reachable = AtomicBoolean(true)
         FakeLibrary({ request ->
             when (request.requestURI.path) {
@@ -362,28 +517,24 @@ class LibraryViewModelsTest {
                 else -> Unit
             }
         }).use { server ->
-            val library = LibraryViewModel(memoryPreferences(), offlineRepository(backgroundScope).downloadedLibrary)
+            val library = LibraryViewModel(memoryPreferences(), offlineRepository(testScope.backgroundScope).downloadedLibrary).track()
             val source = LibrarySource(connection(server.address, FakeTokenStore()))
-            try {
-                library.show(source)
-                val online = library.songResults.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
-                assertEquals(listOf("saved", "server"), online.data.map { it.id })
+            library.show(source)
+            val online = library.songResults.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
+            assertEquals(listOf("saved", "server"), online.data.map { it.id })
 
-                reachable.set(false)
-                library.hide()
-                library.show(source)
-                assertSame(online, library.songResults.value)
-                val offline = library.songResults.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
-                assertEquals(listOf("saved"), offline.data.map { it.id })
-                assertEquals(R.string.offline_library_notice, offline.notice)
-            } finally {
-                library.viewModelScope.cancel()
-            }
+            reachable.set(false)
+            library.hide()
+            library.show(source)
+            assertSame(online, library.songResults.value)
+            val offline = library.songResults.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
+            assertEquals(listOf("saved"), offline.data.map { it.id })
+            assertEquals(R.string.offline_library_notice, offline.notice)
         }
     }
 
     @Test
-    fun defaultNetworkLossAndRegainRevalidateTheVisibleLibrary() = runTest {
+    fun defaultNetworkLossAndRegainRevalidateTheVisibleLibrary() = runViewModelTest {
         val reachable = AtomicBoolean(true)
         val requests = ConcurrentLinkedQueue<String>()
         FakeLibrary({ request ->
@@ -397,31 +548,27 @@ class LibraryViewModelsTest {
             }
         }).use { server ->
             val networks = MutableStateFlow<String?>("wifi")
-            val library = LibraryViewModel(memoryPreferences(), offlineRepository(backgroundScope).downloadedLibrary, networks)
-            try {
-                library.show(LibrarySource(connection(server.address, FakeTokenStore())))
-                library.songResults.awaitValue { it is LibraryState.Loaded && !it.offline }
+            val library = LibraryViewModel(memoryPreferences(), offlineRepository(testScope.backgroundScope).downloadedLibrary, networks).track()
+            library.show(LibrarySource(connection(server.address, FakeTokenStore())))
+            library.songResults.awaitValue { it is LibraryState.Loaded && !it.offline }
 
-                reachable.set(false)
-                networks.value = null
-                val offline = library.songResults.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
-                assertEquals("saved", offline.data.single().id)
-                assertTrue(requests.count { it == "/api/status" } >= 2)
+            reachable.set(false)
+            networks.value = null
+            val offline = library.songResults.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
+            assertEquals("saved", offline.data.single().id)
+            assertTrue(requests.count { it == "/api/status" } >= 2)
 
-                reachable.set(true)
-                networks.value = "wifi"
-                val online = library.songResults.awaitValue { it is LibraryState.Loaded && !it.offline } as LibraryState.Loaded
-                assertEquals("server", online.data.single().id)
-                assertNull(online.notice)
-                assertEquals(2, requests.count { it == "/api/tracks" })
-            } finally {
-                library.viewModelScope.cancel()
-            }
+            reachable.set(true)
+            networks.value = "wifi"
+            val online = library.songResults.awaitValue { it is LibraryState.Loaded && !it.offline } as LibraryState.Loaded
+            assertEquals("server", online.data.single().id)
+            assertNull(online.notice)
+            assertEquals(2, requests.count { it == "/api/tracks" })
         }
     }
 
     @Test
-    fun serverErrorOffersRetryInsteadOfCollectingOffline() = runTest {
+    fun serverErrorOffersRetryInsteadOfCollectingOffline() = runViewModelTest {
         val response = AtomicInteger(503)
         FakeLibrary({ request ->
             when (request.requestURI.path) {
@@ -432,29 +579,25 @@ class LibraryViewModelsTest {
             val storage = FakeOfflineStorage()
             val repository = OfflineRepository(
                 storage, OfflineFileStore(folder.root), { error("Unused client") }, NoOpDownloadScheduler,
-                browseScope = backgroundScope,
+                browseScope = testScope.backgroundScope,
             )
-            val library = LibraryViewModel(memoryPreferences(), repository.downloadedLibrary)
-            try {
-                library.show(LibrarySource(connection(server.address, FakeTokenStore())))
-                assertEquals(
-                    LibraryState.Error(R.string.library_server_error),
-                    library.songResults.awaitResult(),
-                )
-                assertEquals(0, storage.trackObservers)
+            val library = LibraryViewModel(memoryPreferences(), repository.downloadedLibrary).track()
+            library.show(LibrarySource(connection(server.address, FakeTokenStore())))
+            assertEquals(
+                LibraryState.Error(R.string.library_server_error),
+                library.songResults.awaitResult(),
+            )
+            assertEquals(0, storage.trackObservers)
 
-                response.set(200)
-                library.retrySongs()
-                val loaded = library.songResults.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
-                assertNull(loaded.notice)
-            } finally {
-                library.viewModelScope.cancel()
-            }
+            response.set(200)
+            library.retrySongs()
+            val loaded = library.songResults.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
+            assertNull(loaded.notice)
         }
     }
 
     @Test
-    fun artistSongsRetryKeepsTheArtistPageAndGenreDoesNotFetchSongs() = runTest {
+    fun artistSongsRetryKeepsTheArtistPageAndGenreDoesNotFetchSongs() = runViewModelTest {
         val response = AtomicInteger(503)
         val requests = ConcurrentLinkedQueue<String>()
         FakeLibrary({ request ->
@@ -470,29 +613,24 @@ class LibraryViewModelsTest {
             }
         }).use { server ->
             val source = LibrarySource(connection(server.address, FakeTokenStore()))
-            val artist = LibraryDetailViewModel(DetailKind.ARTIST, kotlinx.coroutines.flow.emptyFlow())
-            val genre = LibraryDetailViewModel(DetailKind.GENRE, kotlinx.coroutines.flow.emptyFlow())
-            try {
-                artist.show(source, "artist")
-                val page = artist.detail.state.awaitResult() as LibraryState.Loaded
-                assertEquals("Name", (page.data as LibraryDetail.Albums).title)
-                assertEquals(LibraryState.Error(R.string.library_server_error), artist.artistSongs.state.awaitResult())
-                response.set(200)
-                artist.artistSongs.retry()
-                assertTrue(artist.artistSongs.state.awaitResult() is LibraryState.Loaded)
-                assertSame(page, artist.detail.state.value)
-                genre.show(source, "genre")
-                assertTrue(genre.detail.state.awaitResult() is LibraryState.Loaded)
-                assertEquals(1, requests.count { it.startsWith("/api/genres/") })
-            } finally {
-                artist.viewModelScope.cancel()
-                genre.viewModelScope.cancel()
-            }
+            val artist = LibraryDetailViewModel(DetailKind.ARTIST, kotlinx.coroutines.flow.emptyFlow()).track()
+            val genre = LibraryDetailViewModel(DetailKind.GENRE, kotlinx.coroutines.flow.emptyFlow()).track()
+            artist.show(source, "artist")
+            val page = artist.detail.state.awaitResult() as LibraryState.Loaded
+            assertEquals("Name", (page.data as LibraryDetail.Albums).title)
+            assertEquals(LibraryState.Error(R.string.library_server_error), artist.artistSongs.state.awaitResult())
+            response.set(200)
+            artist.artistSongs.retry()
+            assertTrue(artist.artistSongs.state.awaitResult() is LibraryState.Loaded)
+            assertSame(page, artist.detail.state.value)
+            genre.show(source, "genre")
+            assertTrue(genre.detail.state.awaitResult() is LibraryState.Loaded)
+            assertEquals(1, requests.count { it.startsWith("/api/genres/") })
         }
     }
 
     @Test
-    fun unreachableLibraryShowsDownloadedSongsAndTheirGroups() = runTest {
+    fun unreachableLibraryShowsDownloadedSongsAndTheirGroups() = runViewModelTest {
         val storage = FakeOfflineStorage()
         val saved = TrackEntity("saved", "Café", "Singer", "Record", "record", 2, 5.0, "flac", 5,
             albumArtist = "Band", disc = 1, genre = "Folk", year = 2020)
@@ -514,7 +652,7 @@ class LibraryViewModelsTest {
             }
         }
         val repository = OfflineRepository(
-            storage, files, { error("Offline reads use Room") }, NoOpDownloadScheduler, browseScope = backgroundScope,
+            storage, files, { error("Offline reads use Room") }, NoOpDownloadScheduler, browseScope = testScope.backgroundScope,
         )
         val offline = repository.downloadedLibrary
         val reachable = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -528,95 +666,71 @@ class LibraryViewModelsTest {
             }
         }).use { server ->
             val source = LibrarySource(connection(server.address, FakeTokenStore()))
-            val library = LibraryViewModel(memoryPreferences(), offline)
-            val details = mutableListOf<LibraryDetailViewModel>()
-            try {
-                library.show(source)
-                val songs = library.songResults.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
-                assertEquals(R.string.offline_library_notice, songs.notice)
-                assertEquals(listOf("unknown", "saved"), songs.data.map { it.id })
-                assertEquals(PlaybackTrack.from(saved), PlaybackTrack.from(songs.data.last()))
+            val library = LibraryViewModel(memoryPreferences(), offline).track()
+            library.show(source)
+            val songs = library.songResults.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
+            assertEquals(R.string.offline_library_notice, songs.notice)
+            assertEquals(listOf("unknown", "saved"), songs.data.map { it.id })
+            assertEquals(PlaybackTrack.from(saved), PlaybackTrack.from(songs.data.last()))
 
-                library.updateQuery(TextFieldValue("CAFE singer record"))
-                val filtered = library.songResults.awaitValue {
-                    it is LibraryState.Loaded && it.data.size == 1
-                } as LibraryState.Loaded
-                assertEquals("saved", filtered.data.single().id)
-                library.updateQuery(TextFieldValue())
-                library.select(LibraryCategory.PLAYLISTS)
-                runCurrent()
-                assertEquals(0, storage.trackObservers)
+            library.select(LibraryCategory.PLAYLISTS)
+            testScope.runCurrent()
+            assertEquals(0, storage.trackObservers)
 
-                library.select(LibraryCategory.ARTISTS)
-                val artists = library.artists.state.awaitResult() as LibraryState.Loaded
-                assertEquals(R.string.offline_library_notice, artists.notice)
-                val artist = artists.data.single()
-                assertEquals("Band", artist.name)
-                assertEquals(2, artist.tracks)
-                val artistPage = LibraryDetailViewModel(DetailKind.ARTIST, offline).also(details::add)
-                artistPage.detail.show(source, artist.id)
-                val artistDetail = artistPage.detail.state.awaitResult() as LibraryState.Loaded
-                assertEquals(listOf("unknown", "saved"), (artistDetail.data as LibraryDetail.Albums).localTracks?.map { it.id })
+            library.select(LibraryCategory.ARTISTS)
+            val artists = library.artists.state.awaitResult() as LibraryState.Loaded
+            assertEquals(R.string.offline_library_notice, artists.notice)
+            val artist = artists.data.single()
+            assertEquals("Band", artist.name)
+            assertEquals(2, artist.tracks)
+            val artistPage = LibraryDetailViewModel(DetailKind.ARTIST, offline).track()
+            artistPage.detail.show(source, artist.id)
+            val artistDetail = artistPage.detail.state.awaitResult() as LibraryState.Loaded
+            assertEquals(listOf("unknown", "saved"), (artistDetail.data as LibraryDetail.Albums).localTracks?.map { it.id })
 
-                library.select(LibraryCategory.ALBUMS)
-                val albums = library.albums.state.awaitResult() as LibraryState.Loaded
-                assertEquals(R.string.offline_library_notice, albums.notice)
-                val album = albums.data.single()
-                assertEquals(2020, album.year)
-                assertEquals(2, album.tracks)
-                val albumPage = LibraryDetailViewModel(DetailKind.ALBUM, offline).also(details::add)
-                albumPage.detail.show(source, album.id)
-                val albumDetail = albumPage.detail.state.awaitResult() as LibraryState.Loaded
-                assertEquals(listOf("unknown", "saved"), (albumDetail.data as LibraryDetail.AlbumPage).album.trackList.map { it.id })
+            library.select(LibraryCategory.ALBUMS)
+            val albums = library.albums.state.awaitResult() as LibraryState.Loaded
+            assertEquals(R.string.offline_library_notice, albums.notice)
+            val album = albums.data.single()
+            assertEquals(2020, album.year)
+            assertEquals(2, album.tracks)
+            val albumPage = LibraryDetailViewModel(DetailKind.ALBUM, offline).track()
+            albumPage.detail.show(source, album.id)
+            val albumDetail = albumPage.detail.state.awaitResult() as LibraryState.Loaded
+            assertEquals(listOf("unknown", "saved"), (albumDetail.data as LibraryDetail.AlbumPage).album.trackList.map { it.id })
 
-                library.select(LibraryCategory.GENRES)
-                val genres = library.genres.state.awaitResult() as LibraryState.Loaded
-                assertEquals(R.string.offline_library_notice, genres.notice)
-                assertEquals(listOf("Folk", ""), genres.data.map { it.name })
-                val genrePage = LibraryDetailViewModel(DetailKind.GENRE, offline).also(details::add)
-                for ((genre, song) in genres.data.zip(listOf("saved", "unknown"))) {
-                    genrePage.detail.show(source, genre.id)
-                    val genreDetail = genrePage.detail.state.awaitResult() as LibraryState.Loaded
-                    assertEquals(R.string.offline_library_notice, genreDetail.notice)
-                    assertEquals(song, (genreDetail.data as LibraryDetail.Albums).localTracks?.single()?.id)
-                }
-
-                library.updateQuery(TextFieldValue("cafe record"))
-                val search = library.search.state.awaitResult() as LibraryState.Loaded
-                assertEquals("saved", search.data.tracks.single().id)
-                val downloadedQueries = storage.downloadedQueries
-                library.updateQuery(TextFieldValue("before record"))
-                val updatedSearch = library.search.state.awaitValue {
-                    it is LibraryState.Loaded && it.data.tracks.singleOrNull()?.id == "unknown"
-                } as LibraryState.Loaded
-                assertEquals(R.string.offline_library_notice, updatedSearch.notice)
-                assertEquals(downloadedQueries, storage.downloadedQueries)
-                library.updateQuery(TextFieldValue())
-                library.select(LibraryCategory.SONGS)
-                library.songResults.awaitValue { it is LibraryState.Loaded && it.data.size == 2 }
-                storage.transaction {
-                    storage.downloads().update(storage.downloadRows.getValue("unknown").copy(state = DownloadState.QUEUED))
-                }
-                library.songResults.awaitValue { it is LibraryState.Loaded && it.data.map { track -> track.id } == listOf("saved") }
-
-                reachable.set(true)
-                library.refreshOffline()
-                val online = library.songResults.awaitValue { it is LibraryState.Loaded && !it.offline } as LibraryState.Loaded
-                assertNull(online.notice)
-                assertEquals("server", online.data.single().id)
-
-            } finally {
-                details.forEach { it.viewModelScope.cancel() }
-                library.viewModelScope.cancel()
+            library.select(LibraryCategory.GENRES)
+            val genres = library.genres.state.awaitResult() as LibraryState.Loaded
+            assertEquals(R.string.offline_library_notice, genres.notice)
+            assertEquals(listOf("Folk", ""), genres.data.map { it.name })
+            val genrePage = LibraryDetailViewModel(DetailKind.GENRE, offline).track()
+            for ((genre, song) in genres.data.zip(listOf("saved", "unknown"))) {
+                genrePage.detail.show(source, genre.id)
+                val genreDetail = genrePage.detail.state.awaitResult() as LibraryState.Loaded
+                assertEquals(R.string.offline_library_notice, genreDetail.notice)
+                assertEquals(song, (genreDetail.data as LibraryDetail.Albums).localTracks?.single()?.id)
             }
+
+            library.select(LibraryCategory.SONGS)
+            library.songResults.awaitValue { it is LibraryState.Loaded && it.data.size == 2 }
+            storage.transaction {
+                storage.downloads().update(storage.downloadRows.getValue("unknown").copy(state = DownloadState.QUEUED))
+            }
+            library.songResults.awaitValue { it is LibraryState.Loaded && it.data.map { track -> track.id } == listOf("saved") }
+
+            reachable.set(true)
+            library.refreshOffline()
+            val online = library.songResults.awaitValue { it is LibraryState.Loaded && !it.offline } as LibraryState.Loaded
+            assertNull(online.notice)
+            assertEquals("server", online.data.single().id)
         }
     }
 
     @Test
-    fun connectKeepsTheSavedTokenUntilATestSucceeds() = runTest {
+    fun connectKeepsTheSavedTokenUntilATestSucceeds() = runViewModelTest {
         val token = FakeTokenStore("old-token")
         val connection = LibraryConnection(memoryPreferences(), token)
-        val model = ConnectViewModel(connection, token, onTokenRemoved = {})
+        val model = ConnectViewModel(connection, token, onTokenRemoved = {}).track()
         assertEquals(true, model.hasToken.awaitValue { it != null })
         FakeLibrary({ request ->
             val accepted = request.header("Authorization") == "Bearer new-token"
@@ -639,10 +753,10 @@ class LibraryViewModelsTest {
     }
 
     @Test
-    fun connectCanCancelThenTrustAndContinueWithTheDraftToken() = runTest {
+    fun connectCanCancelThenTrustAndContinueWithTheDraftToken() = runViewModelTest {
         val token = FakeTokenStore()
         val connection = LibraryConnection(memoryPreferences(), token)
-        val model = ConnectViewModel(connection, token, onTokenRemoved = {})
+        val model = ConnectViewModel(connection, token, onTokenRemoved = {}).track()
         assertEquals(false, model.hasToken.awaitValue { it != null })
 
         TestTlsLibrary().use { server ->
@@ -666,14 +780,14 @@ class LibraryViewModelsTest {
     }
 
     @Test
-    fun connectKeepsTheSavedPinWhenTheTrustedDraftFails() = runTest {
+    fun connectKeepsTheSavedPinWhenTheTrustedDraftFails() = runViewModelTest {
         val token = FakeTokenStore("test_bearer")
         val preferences = memoryPreferences()
         val connection = LibraryConnection(preferences, token)
         TestTlsLibrary().use { saved ->
             connection.save(saved.address, null, fingerprint = LIBRARY_PIN)
             TestTlsLibrary("other-library").use { draft ->
-                val model = ConnectViewModel(connection, token, onTokenRemoved = {})
+                val model = ConnectViewModel(connection, token, onTokenRemoved = {}).track()
                 assertEquals(true, model.hasToken.awaitValue { it != null })
                 model.test(draft.address.url, "", "wrong_bearer", replacing = true)
                 model.state.awaitValue { it is ConnectState.CheckKey }
@@ -692,22 +806,21 @@ class LibraryViewModelsTest {
     }
 
     @Test
-    fun connectKeepsTheSavedPinWhenTheTrustedRetryIsCancelled() = runTest {
+    fun connectKeepsTheSavedPinWhenTheTrustedRetryIsCancelled() = runViewModelTest {
         val token = FakeTokenStore("test_bearer")
         val preferences = memoryPreferences()
         val connection = LibraryConnection(preferences, token)
         TestTlsLibrary().use { saved ->
             connection.save(saved.address, null, fingerprint = LIBRARY_PIN)
             TestTlsLibrary("other-library").use { draft ->
-                val model = ConnectViewModel(connection, token, onTokenRemoved = {})
+                val model = ConnectViewModel(connection, token, onTokenRemoved = {}).track()
                 assertEquals(true, model.hasToken.awaitValue { it != null })
                 model.test(draft.address.url, "", null, replacing = false)
                 model.state.awaitValue { it is ConnectState.CheckKey }
 
                 model.trustKey()
                 assertSame(ConnectState.Testing, model.state.value)
-                model.viewModelScope.cancel()
-                runCurrent()
+                model.viewModelScope.coroutineContext.job.cancelAndJoin()
 
                 assertEquals(LIBRARY_PIN, preferences.getString("tls_pin", null))
                 assertEquals(LibraryConnection.Addresses(saved.address, null), connection.addresses())
@@ -718,7 +831,7 @@ class LibraryViewModelsTest {
     }
 
     @Test
-    fun browseReportsTheChangedKeyAndConnectCanReplaceIt() = runTest {
+    fun browseReportsTheChangedKeyAndConnectCanReplaceIt() = runViewModelTest {
         val token = FakeTokenStore("test_bearer")
         val connection = LibraryConnection(memoryPreferences(), token)
 
@@ -726,11 +839,14 @@ class LibraryViewModelsTest {
             TestTlsLibrary("other-library").use { away ->
                 connection.save(home.address, away.address, fingerprint = LIBRARY_PIN)
                 val browse = homeModel()
-                browse.show(LibrarySource(connection))
-                assertEquals(LibraryState.Error(R.string.library_key_changed), browse.state.awaitResult())
-                browse.hide()
+                try {
+                    browse.show(LibrarySource(connection))
+                    assertEquals(LibraryState.Error(R.string.library_key_changed), browse.state.awaitResult())
+                } finally {
+                    browse.viewModelScope.coroutineContext.job.cancelAndJoin()
+                }
 
-                val model = ConnectViewModel(connection, token, onTokenRemoved = {})
+                val model = ConnectViewModel(connection, token, onTokenRemoved = {}).track()
                 assertEquals(true, model.hasToken.awaitValue { it != null })
                 model.test(home.address.url, away.address.url, null, replacing = false)
                 val key = model.state.awaitValue { it is ConnectState.CheckKey } as ConnectState.CheckKey
@@ -747,20 +863,20 @@ class LibraryViewModelsTest {
         }
     }
 
-    private suspend fun TestScope.homeModel(
-        selection: MutableStateFlow<Boolean> = MutableStateFlow(false),
+    private suspend fun ViewModelTestScope.homeModel(
         changes: StateFlow<Int> = MutableStateFlow(0),
         dao: MemoryPlayEventDao = MemoryPlayEventDao(),
+        networks: Flow<Any?> = emptyFlow(),
     ): HomeViewModel {
         val history = ListeningHistory(
-            dao, { it() }, backgroundScope, { 1000L }, { 1000L }, {},
+            dao, { it() }, testScope.backgroundScope, { 1000L }, { 1000L }, {},
             hasTrack = { false },
-            io = StandardTestDispatcher(testScheduler),
+            io = StandardTestDispatcher(testScope.testScheduler),
         )
         return HomeViewModel(
-            offlineRepository(backgroundScope).downloadedLibrary,
-            flowOf(emptyList()), changes, history, emptyFlow<Unit>(), selection,
-        )
+            offlineRepository(testScope.backgroundScope).downloadedLibrary,
+            flowOf(emptyList()), changes, history, networks,
+        ).track()
     }
 
     private suspend fun offlineRepository(scope: CoroutineScope): OfflineRepository {
@@ -792,6 +908,7 @@ class LibraryViewModelsTest {
         return proxy(SharedPreferences::class.java) { method, args ->
             when (method) {
                 "getString" -> settings[args[0]] ?: args[1]
+                "contains" -> args[0] in settings
                 "edit" -> {
                     val changes = mutableMapOf<String, String?>()
                     proxy(SharedPreferences.Editor::class.java) { editMethod, editArgs ->

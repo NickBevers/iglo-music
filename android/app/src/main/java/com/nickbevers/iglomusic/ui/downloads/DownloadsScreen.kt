@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.playback.PlayContext
 import com.nickbevers.iglomusic.playback.PlayContextKind
 import com.nickbevers.iglomusic.playback.PlaybackController
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.Flow
 @Composable
 internal fun DownloadsScreen(
     downloads: DownloadsViewModel,
+    covers: CoverLoader,
     scrollToTop: Flow<Unit>,
     libraryReachable: Boolean,
     playbackController: PlaybackController,
@@ -93,7 +95,7 @@ internal fun DownloadsScreen(
                     val openAlbum = albumId?.let { id -> { onOpenSongAlbum(id) } }
                     val track = tracksById[song.id]
                     SavedSongRow(
-                        song, downloads, trackDownloads, playback.row(index), openAlbum,
+                        song, downloads, covers, trackDownloads, playback.row(index), openAlbum,
                         onPlaylistAdd = track?.let { { onPlaylistAdd(it) } },
                     ) { next ->
                         playback.add(next, index)

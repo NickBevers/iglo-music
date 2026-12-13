@@ -1,13 +1,20 @@
 package com.nickbevers.iglomusic.ui.frame
 
+import android.content.Context
 import android.net.Network
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -32,8 +39,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.NavHost
@@ -73,6 +82,9 @@ import com.nickbevers.iglomusic.ui.playerconnect.PlayerConnectScreen
 import com.nickbevers.iglomusic.ui.playerconnect.PlayerConnectViewModel
 import com.nickbevers.iglomusic.ui.playback.PlaybackViewModel
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult
+import com.nickbevers.iglomusic.ui.search.RecentSearchStore
+import com.nickbevers.iglomusic.ui.search.SearchScreen
+import com.nickbevers.iglomusic.ui.search.SearchViewModel
 import com.nickbevers.iglomusic.ui.settings.settingsdialog.SettingsDialog
 import com.nickbevers.iglomusic.ui.playlists.PlaylistEvent
 import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
@@ -86,6 +98,8 @@ import kotlinx.coroutines.launch
 
 object Routes {
     const val HOME = "home"
+    const val SEARCH = "search"
+    const val SEARCH_GRAPH = "search_graph"
     const val LIBRARY = "library"
     const val DOWNLOADS = "downloads"
     const val CONNECT = "connect"
@@ -216,6 +230,8 @@ internal fun IgloFrame(
     val currentTab = Tab.entries.firstOrNull { tab ->
         destination?.hierarchy?.any { it.route == tab.graph } == true
     }
+    val searching = destination?.route == Routes.SEARCH
+    val inSearch = destination?.hierarchy?.any { it.route == Routes.SEARCH_GRAPH } == true
     var tabHistory by rememberSaveable(
         stateSaver = listSaver<List<String>, String>(save = { it }, restore = { it }),
     ) { mutableStateOf(emptyList()) }
@@ -248,8 +264,13 @@ internal fun IgloFrame(
     }
 
     fun openConnectedLibrary() {
+        val previousDestination = navController.previousBackStackEntry?.destination
+        if (previousDestination?.hierarchy?.any { it.route == Routes.SEARCH_GRAPH } == true) {
+            navController.popBackStack()
+            return
+        }
         val previousTab = Tab.entries.firstOrNull { tab ->
-            navController.previousBackStackEntry?.destination?.hierarchy?.any { it.route == tab.graph } == true
+            previousDestination?.hierarchy?.any { it.route == tab.graph } == true
         }
         when (previousTab) {
             null -> navController.navigate(Tab.LIBRARY.graph) {
@@ -264,15 +285,15 @@ internal fun IgloFrame(
         }
     }
 
-    fun openDetail(kind: DetailKind, id: String, tab: Tab = Tab.LIBRARY) {
-        navController.navigate("${tab.root}/${kind.path}/${Uri.encode(id)}")
+    fun openDetail(kind: DetailKind, id: String, root: String = Routes.LIBRARY) {
+        navController.navigate("${root}/${kind.path}/${Uri.encode(id)}")
     }
 
     val canReturnToTab = currentTab != null && currentTab != Tab.HOME && destination?.route == currentTab.root
     val showBack = when {
         currentTab != null -> destination?.route != currentTab.root
         destination?.route == Routes.CONNECT -> connectFromMenu && navController.previousBackStackEntry != null
-        destination?.route == Routes.PLAYER_CONNECT -> true
+        destination?.route == Routes.PLAYER_CONNECT || inSearch -> true
         else -> false
     }
 
@@ -305,10 +326,15 @@ internal fun IgloFrame(
     }
 
     Scaffold(
+        modifier = if (searching) Modifier.imePadding() else Modifier,
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { if (!showNowPlaying) SnackbarHost(snackbar) },
         topBar = {
-            FrameTopBar(
+            if (!searching) FrameTopBar(
+                title = if (currentTab == Tab.LIBRARY) R.string.library_tab else R.string.app_name,
+                onSearch = if (currentTab != null) {
+                    { navController.navigate(Routes.SEARCH_GRAPH) { launchSingleTop = true } }
+                } else null,
                 showBack = showBack,
                 onBack = ::goBack,
                 onSettings = { dialog = FrameDialog.SETTINGS },
@@ -318,8 +344,8 @@ internal fun IgloFrame(
             )
         },
         bottomBar = {
-            if (currentTab != null) {
-                Column {
+            if (currentTab != null || (inSearch && hasPlayer)) {
+                Column(if (inSearch) Modifier.navigationBarsPadding() else Modifier) {
                     val state = playbackState.value
                     if (state.hasQueue || remote) {
                         MiniPlayer(
@@ -327,7 +353,7 @@ internal fun IgloFrame(
                             remote = remote, onOutput = output::open, onOpen = { nowPlaying = true },
                         )
                     }
-                    BottomNavigation(currentTab) { nextTab ->
+                    if (currentTab != null) BottomNavigation(currentTab) { nextTab ->
                         if (nextTab != currentTab) {
                             switchTab(currentTab, nextTab)
                         } else if (navController.currentDestination?.route == currentTab.root) {
@@ -344,26 +370,37 @@ internal fun IgloFrame(
             navController = navController,
             startDestination = initialRoute,
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+            enterTransition = { fadeIn(tween(frameTransitionDuration())) },
+            exitTransition = { fadeOut(tween(frameTransitionDuration())) },
         ) {
             val connectFromContent = { openConnect(fromMenu = false) }
-            fun NavGraphBuilder.detailPages(tab: Tab) {
-                DetailKind.entries.filter { tab == Tab.LIBRARY || it.pinKind != null }.forEach { kind ->
-                    composable("${tab.root}/${kind.path}/{id}") { detailEntry ->
+            fun NavGraphBuilder.detailPages(root: String) {
+                DetailKind.entries.filter { root != Routes.DOWNLOADS || it.pinKind != null }.forEach { kind ->
+                    composable("$root/${kind.path}/{id}") { detailEntry ->
                         val id = checkNotNull(detailEntry.arguments?.getString("id"))
                         val source by model.source.collectAsStateWithLifecycle()
-                        val savedPin = if (tab == Tab.DOWNLOADS) {
+                        val savedPin = if (root == Routes.DOWNLOADS) {
                             val pins by downloads.repository.pins.collectAsStateWithLifecycle(emptyList())
                             pins.firstOrNull { it.kind == kind.pinKind && (it.key == id || it.localPlaylistId == id) }
                         } else null
                         if (kind == DetailKind.PLAYLIST) {
-                            PlaylistDetailScreen(id, playlists, downloads, savedPin, playback.controller, onQueueAdd)
+                            val client by produceState<LibraryClient?>(null, source) {
+                                value = try {
+                                    source?.client(reconnect = false)
+                                } catch (_: LibraryError) {
+                                    null
+                                }
+                            }
+                            PlaylistDetailScreen(
+                                id, playlists, downloads, model.covers, client, savedPin, playback.controller, onQueueAdd,
+                            )
                         } else LibraryDetailScreen(
                             kind = kind,
                             id = id,
                             source = source,
                             covers = model.covers,
-                            onConnect = connectFromContent,
-                            onAlbum = { openDetail(DetailKind.ALBUM, it, tab) },
+                            onConnect = { openConnect(fromMenu = root == Routes.SEARCH) },
+                            onAlbum = { openDetail(DetailKind.ALBUM, it, root) },
                             downloads = downloads,
                             playbackController = playback.controller,
                             onQueueAdd = onQueueAdd,
@@ -402,7 +439,7 @@ internal fun IgloFrame(
                         playback.controller, onQueueAdd, playlists,
                     ) { kind, id -> openDetail(kind, id) }
                 }
-                detailPages(Tab.LIBRARY)
+                detailPages(Routes.LIBRARY)
             }
             navigation(startDestination = Routes.DOWNLOADS, route = Tab.DOWNLOADS.graph) {
                 composable(Routes.DOWNLOADS) {
@@ -410,18 +447,39 @@ internal fun IgloFrame(
                     val libraryReachable = rememberLibraryReachable(source, app.defaultNetwork)
                     DownloadsScreen(
                         downloads,
+                        model.covers,
                         scrollToTop.getValue(Tab.DOWNLOADS),
                         libraryReachable = libraryReachable,
                         playbackController = playback.controller,
                         onQueueAdd = onQueueAdd,
-                        onOpenSongAlbum = { openDetail(DetailKind.ALBUM, it, Tab.DOWNLOADS) },
+                        onOpenSongAlbum = { openDetail(DetailKind.ALBUM, it, Routes.DOWNLOADS) },
                         onPlaylistAdd = playlists::add,
                     ) { item ->
                         val kind = DetailKind.entries.first { it.pinKind == item.kind }
-                        openDetail(kind, item.localPlaylistId ?: item.key, Tab.DOWNLOADS)
+                        openDetail(kind, item.localPlaylistId ?: item.key, Routes.DOWNLOADS)
                     }
                 }
-                detailPages(Tab.DOWNLOADS)
+                detailPages(Routes.DOWNLOADS)
+            }
+            navigation(startDestination = Routes.SEARCH, route = Routes.SEARCH_GRAPH) {
+                composable(Routes.SEARCH) {
+                    val source by model.source.collectAsStateWithLifecycle()
+                    val search = viewModel {
+                        SearchViewModel(
+                            createSavedStateHandle(),
+                            RecentSearchStore(app.getSharedPreferences("recent_searches", Context.MODE_PRIVATE)),
+                            app.offlineRepository.downloadedLibrary,
+                            app.defaultNetwork,
+                        )
+                    }
+                    SearchScreen(
+                        search, source, model.covers, downloads, playback.controller, onQueueAdd, playlists,
+                        onBack = { navController.popBackStack() },
+                        onConnect = { openConnect(fromMenu = true) },
+                        onDetail = { kind, id -> openDetail(kind, id, Routes.SEARCH) },
+                    )
+                }
+                detailPages(Routes.SEARCH)
             }
             composable(Routes.PLAYER_CONNECT) { playerEntry ->
                 val scanFromLibrary = playerEntry.savedStateHandle.contains(SCAN_FROM_LIBRARY)
@@ -470,11 +528,14 @@ internal fun IgloFrame(
             onCollapse = { nowPlaying = false },
             onOpenAlbum = { id ->
                 nowPlaying = false
-                val tab = currentTab ?: return@NowPlaying
-                if (tab == Tab.HOME) switchTab(Tab.HOME, Tab.LIBRARY)
-                val target = if (tab == Tab.HOME) Tab.LIBRARY else tab
-                if (destination?.route != "${target.root}/album/{id}" || entry?.arguments?.getString("id") != id) {
-                    openDetail(DetailKind.ALBUM, id, target)
+                if (currentTab == Tab.HOME) switchTab(Tab.HOME, Tab.LIBRARY)
+                val root = when {
+                    inSearch -> Routes.SEARCH
+                    currentTab == Tab.HOME -> Routes.LIBRARY
+                    else -> currentTab?.root ?: return@NowPlaying
+                }
+                if (destination?.route != "$root/album/{id}" || entry?.arguments?.getString("id") != id) {
+                    openDetail(DetailKind.ALBUM, id, root)
                 }
             },
         )
@@ -503,6 +564,9 @@ internal fun IgloFrame(
         null -> Unit
     }
 }
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.frameTransitionDuration(): Int =
+    if (initialState.destination.route == Routes.SEARCH || targetState.destination.route == Routes.SEARCH) 160 else 700
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable

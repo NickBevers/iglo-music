@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_action">Search</string>
+    <string name="search_clear_query">Clear search</string>
+    <string name="search_recents">Recent searches</string>
+    <string name="search_clear_recents">Clear recent searches</string>
+    <string name="search_clear">Clear</string>
+    <string name="search_see_all">See all</string>
+    <string name="search_see_all_group">See all %1$s</string>
+    <string name="search_downloaded_only">Offline. Searching downloads only.</string>
+    <string name="search_no_library">No library connected. Searching downloads only.</string>
+</resources>

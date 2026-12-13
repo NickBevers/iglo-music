@@ -31,6 +31,8 @@ internal class SongIndex(private val tracks: List<Track>, private val locale: Lo
     fun update(tracks: List<Track>): SongIndex =
         if (this.tracks == tracks) this else SongIndex(tracks, locale)
 
+    fun sortedTracks(sort: SongSort): List<Track> = sorted.getValue(sort).map { it.track }
+
     fun filter(sort: SongSort, query: String): List<Track> {
         val words = query.foldForSearch().trim().split(whitespace).filter(String::isNotEmpty)
         return sorted.getValue(sort).asSequence()

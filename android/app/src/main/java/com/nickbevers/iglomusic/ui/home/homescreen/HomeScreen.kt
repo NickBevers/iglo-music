@@ -1,8 +1,10 @@
 package com.nickbevers.iglomusic.ui.home.homescreen
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,6 +17,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
@@ -26,7 +31,6 @@ import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.home.HomeKind
 import com.nickbevers.iglomusic.ui.home.HomeShelf
 import com.nickbevers.iglomusic.ui.home.HomeViewModel
-import com.nickbevers.iglomusic.ui.home.homechips.HomeChips
 import com.nickbevers.iglomusic.ui.home.homesongpages.HomeSongPages
 import com.nickbevers.iglomusic.ui.home.hometileshelf.HomeTileShelf
 import com.nickbevers.iglomusic.ui.home.songs
@@ -65,47 +69,55 @@ internal fun HomeScreen(
         val allSongs = remember(feed.shelves) { feed.shelves.flatMap { it.songs() }.distinctBy { it.id } }
         val playback = rememberPlaybackList(controller, allSongs, onQueueAdd)
         val openAlbum = remember(onOpen) { { id: String -> onOpen(DetailKind.ALBUM, id) } }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            state = scroll,
-            contentPadding = PaddingValues(top = IgloSpacing.xs, bottom = IgloSpacing.xl),
-            verticalArrangement = Arrangement.spacedBy(IgloSpacing.xl),
-        ) {
-            item("filters") {
-                HomeChips(feed.downloaded, loaded.offline, model::selectDownloaded)
+        Column(Modifier.fillMaxSize()) {
+            feed.offlineNotice?.let { notice ->
+                Text(
+                    stringResource(notice),
+                    modifier = Modifier.padding(horizontal = IgloSpacing.lg, vertical = IgloSpacing.xs)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
-            if (feed.shelves.isEmpty()) {
-                item("empty") {
-                    Text(
-                        stringResource(if (feed.downloaded) R.string.home_no_downloads else R.string.library_no_albums),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = IgloSpacing.lg),
-                    )
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                state = scroll,
+                contentPadding = PaddingValues(top = IgloSpacing.xs, bottom = IgloSpacing.xl),
+                verticalArrangement = Arrangement.spacedBy(IgloSpacing.xl),
+            ) {
+                if (feed.shelves.isEmpty()) {
+                    item("empty") {
+                        Text(
+                            stringResource(if (loaded.offline) R.string.home_no_downloads else R.string.library_no_albums),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = IgloSpacing.lg),
+                        )
+                    }
                 }
-            }
-            items(feed.shelves, key = { it.section.name }, contentType = { it is HomeShelf.Songs }) { shelf ->
-                val tracks = remember(shelf) { shelf.songs() }
-                val sectionPlayback = remember(playback, tracks, shelf.section) {
-                    playback.withTracks(tracks, shelf.section.playContext)
-                }
-                when (shelf) {
-                    is HomeShelf.Songs -> HomeSongPages(
-                        shelf, sectionPlayback, covers, loaded.client,
-                        downloads, trackDownloads, openAlbum, onPlaylistAdd,
-                    )
-                    is HomeShelf.Tiles -> HomeTileShelf(
-                        shelf, sectionPlayback, covers, loaded.client, downloads, trackDownloads,
-                        onOpenTile = { tile ->
-                            when (tile.kind) {
-                                HomeKind.ALBUM -> onOpen(DetailKind.ALBUM, tile.id)
-                                HomeKind.PLAYLIST -> onOpen(DetailKind.PLAYLIST, tile.id)
-                                HomeKind.ARTIST -> onOpen(DetailKind.ARTIST, tile.id)
-                                HomeKind.SONG -> Unit
-                            }
-                        },
-                        onOpenAlbum = openAlbum,
-                        onPlaylistAdd = onPlaylistAdd,
-                    )
+                items(feed.shelves, key = { it.section.name }, contentType = { it is HomeShelf.Songs }) { shelf ->
+                    val tracks = remember(shelf) { shelf.songs() }
+                    val sectionPlayback = remember(playback, tracks, shelf.section) {
+                        playback.withTracks(tracks, shelf.section.playContext)
+                    }
+                    when (shelf) {
+                        is HomeShelf.Songs -> HomeSongPages(
+                            shelf, sectionPlayback, covers, loaded.client,
+                            downloads, trackDownloads, openAlbum, onPlaylistAdd,
+                        )
+                        is HomeShelf.Tiles -> HomeTileShelf(
+                            shelf, sectionPlayback, covers, loaded.client, downloads, trackDownloads,
+                            onOpenTile = { tile ->
+                                when (tile.kind) {
+                                    HomeKind.ALBUM -> onOpen(DetailKind.ALBUM, tile.id)
+                                    HomeKind.PLAYLIST -> onOpen(DetailKind.PLAYLIST, tile.id)
+                                    HomeKind.ARTIST -> onOpen(DetailKind.ARTIST, tile.id)
+                                    HomeKind.SONG -> Unit
+                                }
+                            },
+                            onOpenAlbum = openAlbum,
+                            onPlaylistAdd = onPlaylistAdd,
+                        )
+                    }
                 }
             }
         }

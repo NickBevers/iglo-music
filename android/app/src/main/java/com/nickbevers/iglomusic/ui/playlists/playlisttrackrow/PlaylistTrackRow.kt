@@ -11,12 +11,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.library.LibraryClient
+import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.offline.db.PlaylistEntryEntity
 import com.nickbevers.iglomusic.offline.playlists.playbackTrack
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
 import com.nickbevers.iglomusic.ui.library.trackdownloadmenu.TrackDownloadMenu
 import com.nickbevers.iglomusic.ui.library.trackrow.TrackRow
+import com.nickbevers.iglomusic.ui.library.trackrow.trackCover
 import com.nickbevers.iglomusic.ui.playback.PlaybackList
 import com.nickbevers.iglomusic.ui.playback.TrackPlayback
 import com.nickbevers.iglomusic.ui.playlists.PlaylistMoves
@@ -28,6 +31,8 @@ internal fun PlaylistTrackRow(
     count: Int,
     playback: PlaybackList,
     downloads: DownloadsViewModel,
+    covers: CoverLoader,
+    client: LibraryClient?,
     trackDownloads: TrackDownloads?,
     model: PlaylistViewModel,
     editable: Boolean,
@@ -58,6 +63,7 @@ internal fun PlaylistTrackRow(
         first = index == 0,
         last = index == count - 1,
         playback = play,
+        cover = trackCover(covers, client, entry.albumId, downloads.repository),
         status = if (entry.unavailable) {
             {
                 Text(

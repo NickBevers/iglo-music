@@ -55,6 +55,7 @@ internal fun HomeTileShelf(
                         HomeTileCard(
                             tile, covers, client, downloads.repository,
                             onClick = playback.row(index).play ?: openMenu, onLongClick = openMenu,
+                            downloaded = trackDownloads?.downloadedIds?.contains(song.id) == true,
                         )
                     }
                 }

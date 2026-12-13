@@ -66,7 +66,10 @@ internal fun HomeSongPages(
                             track, downloads, trackDownloads, covers, client, onDetail, onPlaylistAdd,
                             onQueueAdd = { playback.add(it, index) },
                         ) { openMenu ->
-                            HomeSongRow(track, playback.row(index), covers, client, downloads.repository, openMenu)
+                            HomeSongRow(
+                                track, playback.row(index), covers, client, downloads.repository, openMenu,
+                                downloaded = trackDownloads?.downloadedIds?.contains(track.id) == true,
+                            )
                         }
                     }
                 }

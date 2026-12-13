@@ -21,6 +21,7 @@ import com.nickbevers.iglomusic.playback.PlayContextKind
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
+import com.nickbevers.iglomusic.ui.library.trackrow.trackCover
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidthItems
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
@@ -140,7 +141,10 @@ internal fun SearchScreen(
                                     limit = limit, onPlay = ::finishQuery,
                                 )
                                 SearchGroup.ALBUMS -> fullWidthItems(groups.albums.take(limit), key = { "album:${it.id}" }) {
-                                    BrowseRow(it.name, it.tracks, subtitle = it.artist) { open(DetailKind.ALBUM, it.id) }
+                                    BrowseRow(
+                                        it.name, it.tracks, subtitle = it.artist,
+                                        leading = trackCover(covers, loaded.client, it.id, downloads.repository),
+                                    ) { open(DetailKind.ALBUM, it.id) }
                                 }
                                 SearchGroup.ARTISTS -> fullWidthItems(groups.artists.take(limit), key = { "artist:${it.id}" }) {
                                     BrowseRow(it.name, it.tracks, it.albums) { open(DetailKind.ARTIST, it.id) }

@@ -30,6 +30,7 @@ internal fun BrowseRow(
     albums: Int? = null,
     enabled: Boolean = true,
     subtitle: String? = null,
+    leading: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val colors = LocalIgloColors.current
@@ -44,10 +45,16 @@ internal fun BrowseRow(
         border = BorderStroke(1.dp, colors.outline),
     ) {
         Row(
-            Modifier.heightIn(min = 64.dp).padding(horizontal = IgloSpacing.lg, vertical = IgloSpacing.sm),
+            // With a cover, the row matches the song rows: a 48 dp cover and less padding.
+            if (leading == null) {
+                Modifier.heightIn(min = 64.dp).padding(horizontal = IgloSpacing.lg, vertical = IgloSpacing.sm)
+            } else {
+                Modifier.heightIn(min = 56.dp).padding(horizontal = IgloSpacing.md, vertical = IgloSpacing.xs)
+            },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
+            horizontalArrangement = Arrangement.spacedBy(if (leading == null) IgloSpacing.md else IgloSpacing.sm),
         ) {
+            leading?.invoke()
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val details = listOfNotNull(

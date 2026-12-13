@@ -104,7 +104,7 @@ internal fun TrackRow(
                     val state = listOfNotNull(nowPlaying.takeIf { playback.nowPlaying }, statusDescription)
                     if (state.isNotEmpty()) stateDescription = state.joinToString(". ")
                 }.alpha(if (unavailable == null) 1f else 0.72f)
-                    .heightIn(min = 60.dp).padding(horizontal = IgloSpacing.md, vertical = IgloSpacing.xs),
+                    .heightIn(min = 52.dp).padding(horizontal = IgloSpacing.md, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

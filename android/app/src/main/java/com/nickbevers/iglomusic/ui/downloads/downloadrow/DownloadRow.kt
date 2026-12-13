@@ -2,7 +2,7 @@ package com.nickbevers.iglomusic.ui.downloads.downloadrow
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +42,7 @@ import com.nickbevers.iglomusic.offline.db.OfflineDatabase
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.db.PinProgress
+import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.downloadmenu.DownloadMenu
 import com.nickbevers.iglomusic.ui.downloads.downloadstatus.DownloadStatusLabel
@@ -54,7 +55,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 @Composable
-internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, onOpen: () -> Unit) {
+internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, covers: CoverLoader, onOpen: () -> Unit) {
     val progress = remember(downloads, item.kind, item.key) { downloads.repository.state(item.kind, item.key) }
     val state by progress.collectAsStateWithLifecycle(null)
     val status = state?.takeUnless { it == PinState.None }?.status()
@@ -62,6 +63,8 @@ internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, onOpen:
     val announcement = listOfNotNull(missing, status?.announcement()).joinToString(". ")
     val busy by downloads.busy.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
+    val menuLabel = stringResource(R.string.download_menu_description, item.title)
+    val canOpenMenu = (item.kind to item.key) !in busy
     val colors = LocalIgloColors.current
     val openDescription = stringResource(R.string.download_open_description, stringResource(item.kind.label), item.title)
     Surface(
@@ -73,7 +76,10 @@ internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, onOpen:
             Row(
                 Modifier.weight(1f)
                     .heightIn(min = 64.dp)
-                    .clickable(role = Role.Button, onClick = onOpen)
+                    .combinedClickable(
+                        role = Role.Button, onClick = onOpen, onLongClickLabel = menuLabel,
+                        onLongClick = if (canOpenMenu) ({ expanded = true }) else null,
+                    )
                     .semantics {
                         contentDescription = openDescription
                         if (announcement.isNotEmpty()) stateDescription = announcement
@@ -121,15 +127,15 @@ internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, onOpen:
             Box(Modifier.padding(end = IgloSpacing.xs)) {
                 IconButton(
                     onClick = { expanded = true },
-                    enabled = (item.kind to item.key) !in busy,
+                    enabled = canOpenMenu,
                     modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_download_more),
-                        stringResource(R.string.download_menu_description, item.title),
+                        menuLabel,
                     )
                 }
-                DownloadMenu(item, downloads, expanded, { expanded = false }, R.string.download_refresh)
+                DownloadMenu(item, downloads, covers, null, state, expanded, { expanded = false }, R.string.download_refresh)
             }
         }
     }

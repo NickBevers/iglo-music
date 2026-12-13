@@ -5,6 +5,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.offline.OfflineRepository
@@ -17,10 +18,11 @@ internal fun trackCover(
     client: LibraryClient?,
     albumId: String?,
     offline: OfflineRepository,
-): @Composable () -> Unit = remember(covers, client, albumId, offline) {
+    size: Dp = 48.dp,
+): @Composable () -> Unit = remember(covers, client, albumId, offline, size) {
     {
         AlbumCover(
-            covers, client, albumId?.takeIf(String::isNotBlank), null, Modifier.width(48.dp),
+            covers, client, albumId?.takeIf(String::isNotBlank), null, Modifier.width(size),
             offline = offline, shape = RoundedCornerShape(6.dp),
         )
     }

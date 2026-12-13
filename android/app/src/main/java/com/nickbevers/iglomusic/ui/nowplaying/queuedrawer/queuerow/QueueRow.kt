@@ -1,9 +1,7 @@
 package com.nickbevers.iglomusic.ui.nowplaying.queuedrawer.queuerow
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,19 +10,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -39,6 +32,13 @@ import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.itemsheet.ItemAction
+import com.nickbevers.iglomusic.ui.itemsheet.ItemSheet
+import com.nickbevers.iglomusic.ui.itemsheet.itemLongPress
+import com.nickbevers.iglomusic.ui.itemsheet.itemSubtitle
+import com.nickbevers.iglomusic.ui.itemsheet.saveToPlaylistAction
+import com.nickbevers.iglomusic.ui.itemsheet.songDetailActions
+import com.nickbevers.iglomusic.ui.library.trackrow.trackCover
 import com.nickbevers.iglomusic.ui.nowplaying.queuedrawer.QueueRowState
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
@@ -50,12 +50,15 @@ internal fun QueueRow(
     covers: CoverLoader,
     client: LibraryClient?,
     offline: OfflineRepository,
+    downloaded: Boolean,
     menuOpen: Boolean,
     onMenu: (Boolean) -> Unit,
     onJump: () -> Unit,
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
     onPlaylistAdd: () -> Unit,
+    onOpenAlbum: (() -> Unit)?,
+    onOpenArtist: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val current = stringResource(R.string.local_now_playing)
@@ -66,13 +69,12 @@ internal fun QueueRow(
     val playNext = stringResource(R.string.local_play_next)
     val remove = stringResource(R.string.local_queue_remove)
     val colors = LocalIgloColors.current
-    val menuAction by rememberUpdatedState(onMenu)
     val actions = if (row.playable) {
         Modifier.combinedClickable(
             role = Role.Button, onClick = onJump, onLongClick = { onMenu(true) }, onLongClickLabel = more,
         )
     } else {
-        Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { menuAction(true) }) }
+        Modifier.itemLongPress(more) { onMenu(true) }
     }
     Row(
         Modifier.fillMaxWidth().background(if (row.current) colors.raisedHover else colors.sheet)
@@ -127,36 +129,31 @@ internal fun QueueRow(
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
         }
-        Box {
-            IconButton(onClick = { onMenu(true) }) {
-                Icon(painterResource(R.drawable.ic_download_more), more)
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { onMenu(false) }) {
-                QueueMoveItem(R.string.local_queue_move_up, row.up, onMove)
-                QueueMoveItem(R.string.local_queue_move_down, row.down, onMove)
-                QueueMoveItem(R.string.local_play_next, row.playNext, onMove)
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.playlist_add_to)) },
-                    onClick = onPlaylistAdd,
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.local_queue_remove), color = scheme.error) },
-                    onClick = onRemove,
-                )
-            }
+        IconButton(onClick = { onMenu(true) }) {
+            Icon(painterResource(R.drawable.ic_download_more), more)
         }
+    }
+    if (menuOpen) {
+        val track = row.track
+        ItemSheet(
+            track.title, { onMenu(false) }, itemSubtitle(track.artist, track.album), downloaded,
+            cover = trackCover(covers, client, track.albumId, offline, 56.dp),
+            tiles = queueRowTiles(row, onMove, onPlaylistAdd),
+            actions = songDetailActions(onOpenAlbum, onOpenArtist) + queueRowActions(row, onMove, onRemove),
+        )
     }
 }
 
-@Composable
-private fun QueueMoveItem(@StringRes label: Int, target: Int?, onMove: (Int) -> Unit) {
-    DropdownMenuItem(
-        text = { Text(stringResource(label)) },
-        enabled = target != null,
-        onClick = { if (target != null) onMove(target) },
-    )
-}
+internal fun queueRowTiles(row: QueueRowState, onMove: (Int) -> Unit, onSave: () -> Unit) = listOf(
+    ItemAction(R.string.local_play_next, R.drawable.ic_item_play_next, run = row.playNext?.let { { onMove(it) } }),
+    saveToPlaylistAction(onSave),
+)
 
+internal fun queueRowActions(row: QueueRowState, onMove: (Int) -> Unit, onRemove: () -> Unit) = listOf(
+    ItemAction(R.string.local_queue_move_up, R.drawable.ic_item_move_up, run = row.up?.let { { onMove(it) } }),
+    ItemAction(R.string.local_queue_move_down, R.drawable.ic_item_move_down, run = row.down?.let { { onMove(it) } }),
+    ItemAction(R.string.local_queue_remove, R.drawable.ic_sheet_delete, destructive = true, run = onRemove),
+)
 
 private fun moveAction(label: String, target: Int?, onMove: (Int) -> Unit): CustomAccessibilityAction? =
     target?.let {

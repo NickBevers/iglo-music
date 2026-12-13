@@ -29,12 +29,10 @@
     </plurals>
     <string name="download_open_description">Open %1$s %2$s</string>
     <string name="download_menu_description">Download options for %1$s</string>
-    <string name="download_retry_description">Try downloading %1$s again</string>
     <string name="download_remove">Remove download</string>
     <string name="download_remove_description">Remove download of %1$s</string>
     <string name="download_remove_message">Remove the download of %1$s? Files used by other downloads will stay on this phone.</string>
     <string name="download_refresh">Refresh</string>
-    <string name="download_refresh_description">Refresh download of %1$s</string>
     <string name="download_empty">No downloads yet.</string>
     <string name="download_instructions">Choose Download for a song, album, artist or playlist in your library.</string>
     <string name="download_space_used">%1$s on this phone</string>

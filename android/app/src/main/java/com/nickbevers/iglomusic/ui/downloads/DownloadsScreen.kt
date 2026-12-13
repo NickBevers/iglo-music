@@ -84,7 +84,7 @@ internal fun DownloadsScreen(
             item("sync") { DownloadSyncStatus(downloads) }
             item("space") { DownloadSummary(downloads, doneSongs, songs.size) }
             items(saved.filter { it.kind != PinKind.SONG }, key = { "${it.kind}:${it.key}" }) { pin ->
-                DownloadRow(pin, downloads) { onOpen(pin) }
+                DownloadRow(pin, downloads, covers) { onOpen(pin) }
             }
             if (songs.isNotEmpty()) {
                 item("songs") { ScreenHeading(stringResource(R.string.library_songs), section = true) }

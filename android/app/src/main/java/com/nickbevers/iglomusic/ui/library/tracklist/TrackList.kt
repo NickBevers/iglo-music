@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.playback.PlaybackTrack
@@ -15,6 +16,8 @@ import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
+import com.nickbevers.iglomusic.ui.library.detail.DetailKind
+import com.nickbevers.iglomusic.ui.library.detail.detailAction
 import com.nickbevers.iglomusic.ui.library.trackdownloadmenu.TrackDownloadMenu
 import com.nickbevers.iglomusic.ui.library.trackrow.TrackRow
 import com.nickbevers.iglomusic.ui.library.trackrow.trackCover
@@ -33,6 +36,7 @@ internal fun LazyGridScope.trackList(
     allowDownload: Boolean = true,
     limit: Int = Int.MAX_VALUE,
     onPlay: () -> Unit = {},
+    onDetail: ((DetailKind, String) -> Unit)? = null,
 ) {
     val tracks = playback.tracks.let { it.subList(0, minOf(it.size, limit)) }
     if (tracks.isEmpty()) {
@@ -48,6 +52,7 @@ internal fun LazyGridScope.trackList(
         if (track == null) return@itemsIndexed
         val menu = remember(track.id) { mutableStateOf(false) }
         val row = playback.row(index)
+        val downloaded = !allowDownload || trackDownloads?.downloadedIds?.contains(track.id) == true
         TrackRow(
             title = track.title,
             artist = track.artist,
@@ -59,7 +64,7 @@ internal fun LazyGridScope.trackList(
                     play()
                 }
             }),
-            downloaded = !allowDownload || trackDownloads?.downloadedIds?.contains(track.id) == true,
+            downloaded = downloaded,
             onOpenMenu = { menu.value = true },
             cover = trackCover(covers, client, track.albumId, downloads.repository),
             number = (index + 1).takeIf { numbered },
@@ -67,11 +72,15 @@ internal fun LazyGridScope.trackList(
             last = index == tracks.lastIndex,
         ) {
             TrackDownloadMenu(
-                track.id, track.title, track.artist, downloads, trackDownloads,
+                track.id, track.title, track.artist, track.album, downloads, trackDownloads,
+                menuState = menu,
+                cover = trackCover(covers, client, track.albumId, downloads.repository, 56.dp),
                 onQueueAdd = { next -> playback.add(next, index) },
                 onPlaylistAdd = { onPlaylistAdd(track) },
                 allowDownload = allowDownload,
-                menuState = menu,
+                downloaded = downloaded,
+                onOpenAlbum = detailAction(onDetail, DetailKind.ALBUM, track.albumId),
+                onOpenArtist = detailAction(onDetail, DetailKind.ARTIST, track.artistId),
             )
         }
     }

@@ -55,6 +55,7 @@ import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.playback.PlaybackRepeat
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.nowplaying.queuedrawer.QueueDrawer
 import com.nickbevers.iglomusic.ui.nowplaying.seekbar.PlaybackSeekBar
 import com.nickbevers.iglomusic.ui.nowplaying.upnext.UpNext
@@ -78,7 +79,7 @@ internal fun NowPlaying(
     remote: Boolean,
     onOutput: () -> Unit,
     onCollapse: () -> Unit,
-    onOpenAlbum: (String) -> Unit,
+    onDetail: (DetailKind, String) -> Unit,
 ) {
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     Dialog(
@@ -163,7 +164,7 @@ internal fun NowPlaying(
                                     val albumLink = if (track.albumId.isBlank()) Modifier else Modifier.clickable(
                                         onClickLabel = stringResource(R.string.local_open_album),
                                         role = Role.Button,
-                                        onClick = { onOpenAlbum(track.albumId) },
+                                        onClick = { onDetail(DetailKind.ALBUM, track.albumId) },
                                     )
                                     Box(albumLink.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
                                         Text(
@@ -239,7 +240,7 @@ internal fun NowPlaying(
             if (!queueOpen) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
         if (queueOpen) {
-            QueueDrawer(controller, covers, client, offline, snackbar, onPlaylistAdd) { queueOpen = false }
+            QueueDrawer(controller, covers, client, offline, snackbar, onPlaylistAdd, onDetail) { queueOpen = false }
         }
     }
 }

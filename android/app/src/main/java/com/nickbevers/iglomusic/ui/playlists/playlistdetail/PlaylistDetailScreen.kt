@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.offline.PinState
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.db.StoredPlaylist
@@ -31,6 +33,9 @@ import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.downloadbutton.DownloadButton
 import com.nickbevers.iglomusic.ui.downloads.rememberPinnedTracks
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
+import com.nickbevers.iglomusic.ui.home.homeplaylistcover.HomePlaylistCover
+import com.nickbevers.iglomusic.ui.itemsheet.itemLongPress
+import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.library.detail.playactions.PlayActions
 import com.nickbevers.iglomusic.ui.library.emptyMessage
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
@@ -53,6 +58,7 @@ internal fun PlaylistDetailScreen(
     savedPin: PinEntity?,
     controller: PlaybackController,
     onQueueAdd: (QueueAddResult) -> Unit,
+    onDetail: (DetailKind, String) -> Unit,
 ) {
     val summaries by model.summaries.collectAsStateWithLifecycle(emptyList())
     val localId = summaries.firstOrNull {
@@ -73,6 +79,8 @@ internal fun PlaylistDetailScreen(
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
     val editable = playlist != null && playlist.conflict == null && !playlist.deleted
     val title = playlist?.name ?: savedPin?.title
+    val menu = remember(localId) { mutableStateOf(false) }
+    val hasMenu = playlist?.deleted != true && (editable || tracks.isNotEmpty())
 
     AlbumGrid {
         if (snapshot == null) return@AlbumGrid
@@ -87,14 +95,30 @@ internal fun PlaylistDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
                 verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
             ) {
-                ScreenHeading(title, Modifier.align(Alignment.CenterVertically))
+                val heading = Modifier.align(Alignment.CenterVertically)
+                ScreenHeading(
+                    title,
+                    if (hasMenu) heading.itemLongPress(stringResource(R.string.playlist_more, title)) { menu.value = true }
+                    else heading,
+                )
                 val pin = playlist?.takeUnless { it.deleted }?.let {
                     PinEntity(PinKind.PLAYLIST, it.localId, title, null, 0, null)
                 } ?: savedPin
-                if (pin != null) DownloadButton(pin, downloads)
+                if (pin != null) DownloadButton(pin, downloads, covers, client)
                 if (playlist?.deleted != true) {
+                    val downloaded = if (pin != null && menu.value) {
+                        val state = remember(pin.kind, pin.key) { downloads.repository.state(pin.kind, pin.key) }
+                        state.collectAsStateWithLifecycle(null).value == PinState.Done
+                    } else false
                     PlaylistHeaderMenu(
-                        title,
+                        title, menu,
+                        cover = {
+                            val albumIds = remember(tracks) {
+                                tracks.mapNotNull { it?.albumId?.takeIf(String::isNotBlank) }.distinct()
+                            }
+                            HomePlaylistCover(albumIds, covers, client, downloads.repository)
+                        },
+                        downloaded = downloaded,
                         onRename = if (editable && playlist != null) ({ model.rename(playlist) }) else null,
                         onDelete = if (editable && playlist != null) ({ model.delete(playlist) }) else null,
                         onQueueAdd = if (tracks.isNotEmpty()) ({ next -> playback.add(next) }) else null,
@@ -109,7 +133,7 @@ internal fun PlaylistDetailScreen(
 
         fullWidth("playlist-play-actions") { PlayActions(playback) }
         if (copy == null) {
-            trackList(playback, downloads, trackDownloads, model::add, covers, client, showAlbum = true)
+            trackList(playback, downloads, trackDownloads, model::add, covers, client, showAlbum = true, onDetail = onDetail)
         } else {
             if (entries.isEmpty()) emptyMessage(R.string.library_no_tracks)
             val unavailable = entries.count { it.unavailable }
@@ -127,6 +151,7 @@ internal fun PlaylistDetailScreen(
                     entry, entries.size, playback, downloads, covers, client, trackDownloads, model, editable,
                     onMove = { down -> model.move(copy, entry.position, down) },
                     onRemove = { model.remove(copy, entry.position) },
+                    onDetail = onDetail,
                 )
             }
         }

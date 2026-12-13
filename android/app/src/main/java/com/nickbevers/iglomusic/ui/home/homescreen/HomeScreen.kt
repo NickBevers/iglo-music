@@ -68,7 +68,6 @@ internal fun HomeScreen(
         val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
         val allSongs = remember(feed.shelves) { feed.shelves.flatMap { it.songs() }.distinctBy { it.id } }
         val playback = rememberPlaybackList(controller, allSongs, onQueueAdd)
-        val openAlbum = remember(onOpen) { { id: String -> onOpen(DetailKind.ALBUM, id) } }
         Column(Modifier.fillMaxSize()) {
             feed.offlineNotice?.let { notice ->
                 Text(
@@ -102,7 +101,7 @@ internal fun HomeScreen(
                     when (shelf) {
                         is HomeShelf.Songs -> HomeSongPages(
                             shelf, sectionPlayback, covers, loaded.client,
-                            downloads, trackDownloads, openAlbum, onPlaylistAdd,
+                            downloads, trackDownloads, onOpen, onPlaylistAdd,
                         )
                         is HomeShelf.Tiles -> HomeTileShelf(
                             shelf, sectionPlayback, covers, loaded.client, downloads, trackDownloads,
@@ -114,7 +113,7 @@ internal fun HomeScreen(
                                     HomeKind.SONG -> Unit
                                 }
                             },
-                            onOpenAlbum = openAlbum,
+                            onDetail = onOpen,
                             onPlaylistAdd = onPlaylistAdd,
                         )
                     }

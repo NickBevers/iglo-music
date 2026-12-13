@@ -3,7 +3,6 @@ package com.nickbevers.iglomusic.ui.library.trackrow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,13 +17,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -36,6 +32,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.itemsheet.itemLongPress
+import com.nickbevers.iglomusic.ui.itemsheet.itemSubtitle
 import com.nickbevers.iglomusic.ui.playback.TrackPlayback
 import com.nickbevers.iglomusic.ui.theme.IgloRadii
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -73,15 +71,12 @@ internal fun TrackRow(
         ) {
             val play = playback.play
             val menuLabel = stringResource(R.string.download_song_more, title)
-            val openMenu by rememberUpdatedState(onOpenMenu)
             val open = when {
                 play != null && onOpenMenu != null -> Modifier.combinedClickable(
                     role = Role.Button, onClick = play, onLongClick = onOpenMenu, onLongClickLabel = menuLabel,
                 )
                 play != null -> Modifier.clickable(role = Role.Button, onClick = play)
-                onOpenMenu != null -> Modifier.pointerInput(Unit) {
-                    detectTapGestures(onLongPress = { openMenu?.invoke() })
-                }
+                onOpenMenu != null -> Modifier.itemLongPress(menuLabel, onOpenMenu)
                 else -> Modifier
             }
             val unavailable = playback.unavailable?.let { stringResource(it) }
@@ -147,11 +142,7 @@ internal fun TrackRow(
                             )
                         }
                     }
-                    val subtitle = when {
-                        artist.isNullOrBlank() -> album
-                        album.isNullOrBlank() -> artist
-                        else -> stringResource(R.string.library_track_subtitle, artist, album)
-                    }
+                    val subtitle = itemSubtitle(artist, album)
                     if (subtitle != null) {
                         Text(
                             subtitle,

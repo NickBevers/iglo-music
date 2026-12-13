@@ -51,6 +51,7 @@ import com.nickbevers.iglomusic.ui.heading.ScreenHeading
 import com.nickbevers.iglomusic.ui.library.emptyMessage
 import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineLibraryNotice
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
+import com.nickbevers.iglomusic.ui.library.trackrow.trackCover
 import com.nickbevers.iglomusic.ui.loadpanel.LoadPanel
 import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -62,7 +63,7 @@ internal fun LibraryDetailScreen(
     source: LibrarySource?,
     covers: CoverLoader,
     onConnect: () -> Unit,
-    onAlbum: (String) -> Unit,
+    onDetail: (DetailKind, String) -> Unit,
     downloads: DownloadsViewModel,
     playbackController: PlaybackController,
     onQueueAdd: (QueueAddResult) -> Unit,
@@ -102,13 +103,20 @@ internal fun LibraryDetailScreen(
         AlbumGrid {
             fullWidth("saved-heading") {
                 DetailHeading(fallback.title) {
-                    DownloadButton(fallback, downloads)
-                    QueueMoreButton(fallback.title, playback.tracks.isNotEmpty()) { playback.add(it) }
+                    DownloadButton(fallback, downloads, covers)
+                    QueueMoreButton(
+                        fallback.title, playback.tracks.isNotEmpty(),
+                        cover = trackCover(covers, null, localTracks.firstOrNull()?.albumId, downloads.repository, 56.dp),
+                        subtitle = fallback.subtitle,
+                    ) { playback.add(it) }
                 }
             }
             fullWidth("saved-play-actions") { PlayActions(playback) }
             if (localTracks.isNotEmpty()) {
-                trackList(playback, downloads, trackDownloads, onPlaylistAdd, covers, numbered = kind != DetailKind.ARTIST, showAlbum = true)
+                trackList(
+                    playback, downloads, trackDownloads, onPlaylistAdd, covers,
+                    numbered = kind != DetailKind.ARTIST, showAlbum = true, onDetail = onDetail,
+                )
             } else {
                 fullWidth("detail-status") { LoadStatus(state, onConnect, model.detail::retry) }
             }
@@ -130,16 +138,23 @@ internal fun LibraryDetailScreen(
                         DetailHeading(title) {
                             if (kind == DetailKind.ARTIST) {
                                 DownloadButton(
-                                    PinEntity(PinKind.ARTIST, id, page.title, null, 0, null), downloads,
+                                    PinEntity(PinKind.ARTIST, id, page.title, null, 0, null), downloads, covers, loaded.client,
                                     allowDownload = !loaded.offline,
                                 )
                             }
-                            if (showTracks) QueueMoreButton(title, playback.tracks.isNotEmpty()) { playback.add(it) }
+                            if (showTracks) {
+                                QueueMoreButton(
+                                    title, playback.tracks.isNotEmpty(),
+                                    cover = trackCover(
+                                        covers, loaded.client, page.albums.firstOrNull()?.id, downloads.repository, 56.dp,
+                                    ),
+                                ) { playback.add(it) }
+                            }
                         }
                     }
                     if (showTracks) fullWidth("group-play-actions") { PlayActions(playback) }
                     if (page.albums.isEmpty()) emptyMessage(R.string.library_no_albums)
-                    albums(page.albums, loaded.client, covers, offline, onAlbum)
+                    albums(page.albums, loaded.client, covers, offline) { onDetail(DetailKind.ALBUM, it) }
                     if (showTracks) {
                         fullWidth("group-tracks") {
                             ScreenHeading(
@@ -156,7 +171,7 @@ internal fun LibraryDetailScreen(
                             trackList(
                                 playback, downloads, trackDownloads, onPlaylistAdd, covers, loaded.client,
                                 numbered = false, showAlbum = true,
-                                allowDownload = !loaded.offline,
+                                allowDownload = !loaded.offline, onDetail = onDetail,
                             )
                         }
                     }
@@ -166,22 +181,26 @@ internal fun LibraryDetailScreen(
                         AlbumHeader(page.album, loaded.client, covers, offline) {
                             val album = page.album
                             DownloadButton(
-                                PinEntity(PinKind.ALBUM, id, album.name, album.artist, 0, null), downloads,
+                                PinEntity(PinKind.ALBUM, id, album.name, album.artist, 0, null), downloads, covers, loaded.client,
                                 allowDownload = !loaded.offline,
                             )
-                            QueueMoreButton(album.name, playback.tracks.isNotEmpty()) { playback.add(it) }
+                            QueueMoreButton(
+                                album.name, playback.tracks.isNotEmpty(),
+                                cover = trackCover(covers, loaded.client, album.id, downloads.repository, 56.dp),
+                                subtitle = album.artist,
+                            ) { playback.add(it) }
                         }
                     }
                     fullWidth("album-play-actions") { PlayActions(playback) }
                     trackList(
                         playback, downloads, trackDownloads, onPlaylistAdd, covers, loaded.client,
-                        allowDownload = !loaded.offline,
+                        allowDownload = !loaded.offline, onDetail = onDetail,
                     )
                 }
                 null -> {
                     savedPin?.let { pin ->
                         fullWidth("saved-heading") {
-                            DetailHeading(pin.title) { DownloadButton(pin, downloads, allowDownload = !loaded.offline) }
+                            DetailHeading(pin.title) { DownloadButton(pin, downloads, covers, loaded.client, allowDownload = !loaded.offline) }
                         }
                     }
                     emptyMessage(R.string.library_no_tracks)

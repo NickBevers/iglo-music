@@ -17,6 +17,7 @@ import com.nickbevers.iglomusic.ui.home.HomeTile
 import com.nickbevers.iglomusic.ui.home.homesectionheading.HomeSectionHeading
 import com.nickbevers.iglomusic.ui.home.homesongmenu.HomeSongMenu
 import com.nickbevers.iglomusic.ui.home.hometile.HomeTileCard
+import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.playback.PlaybackList
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
@@ -29,7 +30,7 @@ internal fun HomeTileShelf(
     downloads: DownloadsViewModel,
     trackDownloads: TrackDownloads?,
     onOpenTile: (HomeTile) -> Unit,
-    onOpenAlbum: (String) -> Unit,
+    onDetail: (DetailKind, String) -> Unit,
     onPlaylistAdd: (PlaybackTrack) -> Unit,
 ) {
     val songIndices = remember(shelf.tiles) {
@@ -48,7 +49,7 @@ internal fun HomeTileShelf(
                 } else {
                     val index = songIndices.getValue(song.id)
                     HomeSongMenu(
-                        song, downloads, trackDownloads, client == null, onOpenAlbum, onPlaylistAdd,
+                        song, downloads, trackDownloads, covers, client, onDetail, onPlaylistAdd,
                         onQueueAdd = { playback.add(it, index) },
                     ) { openMenu ->
                         HomeTileCard(

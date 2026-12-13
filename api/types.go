@@ -24,6 +24,8 @@ type Track struct {
 	// be half or double what a listener counts.
 	BPM  float64 `json:"bpm,omitempty"`
 	Size int64   `json:"size,omitempty"`
+	// Added is when the library first saw the song, in RFC 3339 UTC.
+	Added string `json:"added,omitempty"`
 }
 
 // Album is a group of tracks with the same album and album artist.

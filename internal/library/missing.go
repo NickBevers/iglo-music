@@ -18,12 +18,13 @@ type missingTrack struct {
 	Title    string  `json:"title"`
 	Artist   string  `json:"artist"`
 	Duration float64 `json:"duration"`
+	Added    int64   `json:"added,omitempty"`
 }
 
 // MissingTrackAt gives the last known metadata of a former path.
 func (x *Index) MissingTrackAt(path string) (api.UnavailableTrack, bool) {
 	track := x.missing[path]
-	if track == nil {
+	if track == nil || track.Title == "" {
 		return api.UnavailableTrack{}, false
 	}
 	return api.UnavailableTrack{
@@ -44,12 +45,9 @@ func (x *Index) setMissing(history []missingTrack) {
 func updateMissing(history []missingTrack, old, next *Index) []missingTrack {
 	var gone []string
 	for path, entry := range old.byPath {
-		if !entry.tagged {
-			continue
-		}
 		_, present := next.byPath[path]
 		_, remembered := old.missing[path]
-		if !present && !remembered {
+		if !present && !remembered && (entry.tagged || old.tracks[entry.id].Added != "") {
 			gone = append(gone, path)
 		}
 	}
@@ -64,11 +62,14 @@ func updateMissing(history []missingTrack, old, next *Index) []missingTrack {
 	missing := slices.DeleteFunc(slices.Clone(history), restored)
 	for _, path := range gone {
 		track, _ := old.TrackAt(path)
-		duration := track.Duration
-		if math.IsNaN(duration) || math.IsInf(duration, 0) {
-			duration = 0
+		entry := missingTrack{Path: path, Added: parseAdded(track.Added)}
+		if old.byPath[path].tagged {
+			entry.Title, entry.Artist = track.Title, track.Artist
+			if !math.IsNaN(track.Duration) && !math.IsInf(track.Duration, 0) {
+				entry.Duration = track.Duration
+			}
 		}
-		missing = append(missing, missingTrack{path, track.Title, track.Artist, duration})
+		missing = append(missing, entry)
 	}
 	if len(missing) > maxMissing {
 		missing = slices.Clone(missing[len(missing)-maxMissing:])

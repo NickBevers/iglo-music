@@ -1,6 +1,6 @@
 // Package library indexes a folder of songs. The files on the share are the
-// truth: the index lives in memory, and a cache file only saves reading every
-// file again after a restart.
+// truth for which songs are present. The index lives in memory. The cache
+// keeps track metadata and dates across restarts.
 package library
 
 import (
@@ -31,7 +31,7 @@ const probeWorkers = 2
 // Library is the index of the songs under Root.
 type Library struct {
 	Root string
-	// CacheFile keeps what the last scan read, by path, size and time.
+	// CacheFile keeps track metadata and dates from the last scan.
 	CacheFile string
 	Probe     Prober
 	// Analyze measures the tempo of songs without a BPM tag, once. Nil
@@ -42,6 +42,8 @@ type Library struct {
 	index        atomic.Pointer[Index]
 	scan         sync.Mutex // one scan at a time
 	scanning     atomic.Bool
+	now          func() time.Time
+	pendingCache *cacheFile
 	moves        []trackMove
 	movesDirty   bool
 	missing      []missingTrack
@@ -56,11 +58,13 @@ type cacheEntry struct {
 	Size    int64 `json:"size"`
 	ModTime int64 `json:"mod"`
 	Meta    Meta  `json:"meta"`
+	Added   int64 `json:"added,omitempty"`
 }
 
 type cacheFile struct {
 	Version int                    `json:"version"`
 	Files   map[string]*cacheEntry `json:"files"`
+	legacy  bool
 }
 
 const cacheVersion = 1
@@ -69,7 +73,7 @@ const cacheVersion = 1
 // after a restart. Scan brings it up to date.
 func New(root, cacheFile string, probe Prober, analyze Analyzer, logf func(string, ...any)) *Library {
 	l := &Library{Root: root, CacheFile: cacheFile, Probe: probe, Analyze: analyze, Logf: logf}
-	x := l.readCache().index()
+	x, _ := l.readCache().index(nil, 0)
 	l.moves = l.readMoves()
 	x.setMoves(l.moves)
 	l.missing = l.readMissing()
@@ -109,9 +113,15 @@ func (l *Library) Scan(ctx context.Context) error {
 	l.scanning.Store(true)
 	defer l.scanning.Store(false)
 	start := time.Now()
-	err := l.doScan(ctx)
+	scanTime := start
+	if l.now != nil {
+		scanTime = l.now()
+	}
+	retryingCache := l.pendingCache != nil
+	scanErr, cacheErr := l.doScan(ctx, scanTime.Unix())
+	err := errors.Join(scanErr, cacheErr)
 	l.mu.Lock()
-	l.scanned = time.Now()
+	l.scanned = scanTime
 	l.lastErr = ""
 	if err != nil {
 		l.lastErr = err.Error()
@@ -119,15 +129,27 @@ func (l *Library) Scan(ctx context.Context) error {
 	l.mu.Unlock()
 	if err == nil {
 		l.logf("scanned %d tracks in %s", len(l.Index().tracks), time.Since(start).Round(time.Millisecond))
+	} else if ctx.Err() == nil {
+		if scanErr != nil {
+			l.logf("scan: %v", scanErr)
+		}
+		if cacheErr != nil && !retryingCache {
+			l.logf("scan: could not write the library cache: %v", cacheErr)
+		}
 	}
 	return err
 }
 
-func (l *Library) doScan(ctx context.Context) error {
+func (l *Library) doScan(ctx context.Context, scanDate int64) (scanErr, cacheErr error) {
 	if info, err := os.Stat(l.Root); err != nil || !info.IsDir() {
-		return fmt.Errorf("the library folder %s is not there", l.Root)
+		return fmt.Errorf("the library folder %s is not there", l.Root), nil
 	}
-	old := l.readCache()
+	var old cacheFile
+	if l.pendingCache != nil {
+		old = *l.pendingCache
+	} else {
+		old = l.readCache()
+	}
 	next := cacheFile{Version: cacheVersion, Files: map[string]*cacheEntry{}}
 	var todo []job
 	err := filepath.WalkDir(l.Root, func(path string, d fs.DirEntry, err error) error {
@@ -172,15 +194,47 @@ func (l *Library) doScan(ctx context.Context) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return err, nil
 	}
 	l.probeAll(ctx, todo, next.Files)
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return ctx.Err(), nil
 	}
-	x := next.index()
 	previous := l.Index()
-	moves := updateMoves(l.moves, previous, x)
+	cacheChanged := old.legacy || len(todo) > 0 || len(next.Files) != len(old.Files)
+	for path, entry := range next.Files {
+		was := old.Files[path]
+		if was != nil {
+			entry.Added = was.Added
+		}
+		if entry.Added != 0 || !entry.Meta.Audio {
+			continue
+		}
+		if missing := previous.missing[path]; missing != nil {
+			entry.Added = missing.Added
+		}
+		if entry.Added == 0 {
+			if was != nil {
+				entry.Added = entry.backfillAdded(scanDate)
+			} else if track, ok := previous.TrackAt(path); ok {
+				entry.Added = parseAdded(track.Added)
+			}
+		}
+		if entry.Added == 0 {
+			entry.Added = scanDate
+		}
+		cacheChanged = true
+	}
+	x, matched := next.index(previous, scanDate)
+	if !cacheChanged {
+		for _, path := range matched {
+			if was := old.Files[path]; was == nil || was.Added != next.Files[path].Added {
+				cacheChanged = true
+				break
+			}
+		}
+	}
+	moves := updateMoves(l.moves, previous, x, matched)
 	if slices.Equal(l.moves, moves) {
 		x.moves = previous.moves
 	} else {
@@ -197,7 +251,7 @@ func (l *Library) doScan(ctx context.Context) error {
 		x.setMissing(missing)
 	}
 	l.index.Store(x)
-	var moveErr, missingErr, cacheErr error
+	var moveErr, missingErr error
 	if l.movesDirty {
 		moveErr = l.writeMoves()
 		l.movesDirty = moveErr != nil
@@ -206,13 +260,34 @@ func (l *Library) doScan(ctx context.Context) error {
 		missingErr = l.writeMissing()
 		l.missingDirty = missingErr != nil
 	}
-	if len(todo) > 0 || len(next.Files) != len(old.Files) {
+	if cacheChanged || l.pendingCache != nil {
 		cacheErr = l.writeCache(next)
+		l.pendingCache = nil
+		if cacheErr != nil {
+			l.pendingCache = &next
+		}
 	}
-	return errors.Join(moveErr, missingErr, cacheErr)
+	return errors.Join(moveErr, missingErr), cacheErr
 }
 
-func (c cacheFile) index() *Index {
+func (entry *cacheEntry) backfillAdded(scanDate int64) int64 {
+	const year2000 = 946684800
+	modified := time.Unix(0, entry.ModTime).Unix()
+	if modified < year2000 {
+		return scanDate
+	}
+	return min(modified, scanDate)
+}
+
+func parseAdded(value string) int64 {
+	date, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return 0
+	}
+	return date.Unix()
+}
+
+func (c cacheFile) index(previous *Index, scanDate int64) (*Index, map[string]string) {
 	tracks := make([]api.Track, 0, len(c.Files))
 	for path, entry := range c.Files {
 		if entry.Meta.Audio {
@@ -221,7 +296,26 @@ func (c cacheFile) index() *Index {
 			tracks = append(tracks, track)
 		}
 	}
-	return build(tracks, c.Files)
+	x := build(tracks, c.Files)
+	var matched map[string]string
+	if previous != nil {
+		matched = matchMoves(previous, x)
+		for from, to := range matched {
+			source, _ := previous.TrackAt(from)
+			entry := c.Files[to]
+			entry.Added = parseAdded(source.Added)
+			if entry.Added == 0 {
+				entry.Added = entry.backfillAdded(scanDate)
+			}
+		}
+	}
+	for id, track := range x.tracks {
+		if added := c.Files[track.Path].Added; added != 0 {
+			track.Added = time.Unix(added, 0).UTC().Format(time.RFC3339)
+			x.tracks[id] = track
+		}
+	}
+	return x, matched
 }
 
 // job is a file to read: its tags and its tempo, or only its tempo.
@@ -286,13 +380,38 @@ func (l *Library) readCache() cacheFile {
 		return empty
 	}
 	var c cacheFile
-	if err := json.Unmarshal(data, &c); err != nil || c.Version != cacheVersion || c.Files == nil {
+	if err := json.Unmarshal(data, &c); err != nil {
+		c = readStringDates(data)
+	}
+	if c.Version != cacheVersion || c.Files == nil {
 		l.logf("the cache is old or broken; the next scan reads every file")
 		return empty
 	}
 	for path, entry := range c.Files {
 		if entry == nil || !filepath.IsLocal(path) {
 			delete(c.Files, path)
+		}
+	}
+	return c
+}
+
+// readStringDates loads caches that stored the added date as text.
+func readStringDates(data []byte) cacheFile {
+	var legacy struct {
+		Version int
+		Files   map[string]*struct {
+			cacheEntry
+			Added string `json:"added"`
+		}
+	}
+	if err := json.Unmarshal(data, &legacy); err != nil || legacy.Files == nil {
+		return cacheFile{}
+	}
+	c := cacheFile{Version: legacy.Version, Files: make(map[string]*cacheEntry, len(legacy.Files)), legacy: true}
+	for path, entry := range legacy.Files {
+		if entry != nil {
+			entry.cacheEntry.Added = parseAdded(entry.Added)
+			c.Files[path] = &entry.cacheEntry
 		}
 	}
 	return c

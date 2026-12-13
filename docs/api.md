@@ -66,6 +66,18 @@ Tracks without tags still show: the title is the file name, the artist
 
 Track `size` is the file size in bytes and is omitted when unknown.
 
+Track `added` is when a scan first saw the song, in RFC 3339 UTC. For a cached
+file without a date, the scan uses the file's modification time once it sees
+audio. This includes a move it recognizes during the upgrade. A modification
+time before 2000 or after the scan time uses the scan time.
+
+A song keeps its date through restarts, edits at the same path and moves
+the scan recognizes. A song that returns to the same path keeps its date
+while the library remembers that path. The library remembers up to 10,000
+missing paths. A new song or a move the scan cannot match gets the scan
+time, such as a move with new tags or several identical files moved at once.
+The field is omitted when the date is unknown.
+
 ## Cover sizes
 
 `size` is the longest side in pixels that the client wants. The cover comes

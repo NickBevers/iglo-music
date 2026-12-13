@@ -182,6 +182,17 @@ func TestRunHTTPS(t *testing.T) {
 		if paired.Token != bearer {
 			t.Fatal("wrong pairing token")
 		}
+		status := requestPlayer(t, client, http.MethodGet, httpBase+"/api/pair/status/"+code.Status, bearer, http.StatusOK)
+		statusBody, err := io.ReadAll(status.Body)
+		status.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, secret := range []string{token, code.Code, code.URI} {
+			if bytes.Contains(statusBody, []byte(secret)) {
+				t.Fatal("pairing status exposed pairing details")
+			}
+		}
 		phone := requestPlayer(t, client, http.MethodGet, base+"/", "", http.StatusOK)
 		body, err := io.ReadAll(phone.Body)
 		phone.Body.Close()
@@ -197,7 +208,8 @@ func TestRunHTTPS(t *testing.T) {
 		stop()
 		events.Body.Close()
 		line := fmt.Sprintf("TLS on %s, fingerprint %s\n", httpsAddr, fingerprint)
-		if got := logs.String(); !strings.Contains(got, line) || strings.Contains(got, dir) || strings.Contains(got, token) || strings.Contains(got, code.Code) {
+		if got := logs.String(); !strings.Contains(got, line) || strings.Contains(got, dir) ||
+			strings.Contains(got, token) || strings.Contains(got, code.Code) || strings.Contains(got, code.Status) {
 			t.Fatal("unexpected player log")
 		}
 	}

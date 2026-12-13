@@ -30,7 +30,7 @@ If state saves are disabled, the key pair uses the default state folder.
 
 `POST /api/pair/code` works on either listener. Send `X-Iglo-Request: 1` and
 the usual Bearer token if one is set. No body is needed. A new code replaces
-the previous code and expires after 5 minutes. The call returns 409 if HTTPS
+any active code and expires after 5 minutes. The call returns 409 if HTTPS
 is off. It also returns 409 if no address is available and `-pair-host` is
 unset.
 
@@ -39,6 +39,7 @@ A 200 response contains a `PairCode` with these fields.
 | Field | Value |
 | --- | --- |
 | `code` | 16 random characters from Crockford base32. The alphabet uses digits and uppercase letters other than I, L, O and U. |
+| `status` | An opaque ID for checking the code's state. It contains 16 random bytes encoded as base64url without padding. It cannot redeem the code. Old clients can ignore it. |
 | `expiresAt` | Expiry time in UTC, in RFC 3339 format. |
 | `fingerprint` | The player's SPKI SHA-256 fingerprint, in 16 groups of 4 uppercase hex digits. |
 | `origins` | HTTPS origins in the order below. Each uses the TLS listener's port. |
@@ -69,6 +70,28 @@ active code. The player allows 10 tries in any minute across all clients.
 Further tries return 429 with `Retry-After` in seconds. If pairing is
 blocked, show a new code on the TV and allow any `Retry-After` delay to pass.
 The player never logs the code or token.
+
+`GET /api/pair/status/{status}` works on either listener. Use the `status`
+ID from `PairCode` and send the usual Bearer token if one is set.
+No `X-Iglo-Request` header is needed. A 200 response contains a
+`PairStatus` with `state` and the code's original `expiresAt`.
+Only `paired` includes `pairedAt`, the time of the successful redeem.
+Both times use UTC in RFC 3339 format. The response omits the code,
+token and QR URI.
+
+| State | Meaning |
+| --- | --- |
+| `waiting` | The code is active. |
+| `paired` | The phone redeemed this code successfully. |
+| `expired` | The code went unused for 5 minutes or five wrong tries cancelled it. |
+| `replaced` | A new code replaced this code while it was active. |
+
+The player keeps each outcome for 10 minutes after the code stops being
+active. It keeps at most eight entries, including the active code, and
+drops the oldest when a new one would exceed that limit. An unknown ID returns 404.
+
+While the QR is on screen, TV clients poll every 2 seconds. Stop polling
+when the state changes from `waiting`. Treat 404 as `expired`.
 
 ## State
 

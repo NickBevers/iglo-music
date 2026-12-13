@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NickBevers/iglo-music/api"
 	"github.com/NickBevers/iglo-music/internal/tlscert"
 )
 
@@ -77,11 +79,34 @@ func TestRunRejectsInvalidLibraryTLSConfig(t *testing.T) {
 	}
 }
 
+func TestRunValidatesPairHost(t *testing.T) {
+	for _, tt := range []struct {
+		host    string
+		message string
+	}{
+		{"a/b", "-pair-host must be a DNS name or an IP address without a zone"},
+		{"x@10.0.0.2", "-pair-host must be a DNS name or an IP address without a zone"},
+		{"fe80::1%wlan0", "-pair-host must be a DNS name or an IP address without a zone"},
+		{"pi.example", "missing port"},
+		{"10.0.0.2", "missing port"},
+		{"2001:db8::1", "missing port"},
+	} {
+		t.Run(tt.host, func(t *testing.T) {
+			err := run(t.Context(), config{
+				library: "http://library.invalid:8790", listen: "invalid-listen-address", pairHost: tt.host,
+			}, nil)
+			if err == nil || !strings.Contains(err.Error(), tt.message) {
+				t.Fatalf("got %v, want %q", err, tt.message)
+			}
+		})
+	}
+}
+
 func TestRunHTTPS(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config{
 		library: "http://library.invalid:8790", listen: "127.0.0.1:0", listenTLS: "127.0.0.1:0",
-		state: filepath.Join(dir, "state.json"),
+		state: filepath.Join(dir, "state.json"), pairHost: "player.example",
 	}
 	const token = "test-player-token"
 	tokenFile := filepath.Join(dir, "player.token")
@@ -137,6 +162,26 @@ func TestRunHTTPS(t *testing.T) {
 		}
 		checkPlayerStatus(t, client, http.MethodGet, base+"/api/state", bearer, http.StatusOK)
 		checkPlayerStatus(t, client, http.MethodGet, "http://"+httpAddr.String()+"/api/state", bearer, http.StatusOK)
+		var code api.PairCode
+		httpBase := "http://" + httpAddr.String()
+		playerPairPost(t, client, httpBase+"/api/pair/code", bearer, "", http.StatusOK, &code)
+		wantOrigin := fmt.Sprintf("https://player.example:%d", httpsAddr.(*net.TCPAddr).Port)
+		if code.Code == "" || code.Fingerprint != fingerprint {
+			t.Fatal("pairing code is missing the listener details")
+		}
+		if len(code.Origins) != 2 || code.Origins[0] != wantOrigin || code.Origins[1] != base {
+			t.Fatalf("pairing origins = %v, want %v", code.Origins, []string{wantOrigin, base})
+		}
+		bodyJSON, err := json.Marshal(api.PairRequest{Code: code.Code})
+		if err != nil {
+			t.Fatal(err)
+		}
+		playerPairPost(t, client, httpBase+"/api/pair", "", string(bodyJSON), http.StatusNotFound, nil)
+		var paired api.PairToken
+		playerPairPost(t, client, base+"/api/pair", "", string(bodyJSON), http.StatusOK, &paired)
+		if paired.Token != bearer {
+			t.Fatal("wrong pairing token")
+		}
 		phone := requestPlayer(t, client, http.MethodGet, base+"/", "", http.StatusOK)
 		body, err := io.ReadAll(phone.Body)
 		phone.Body.Close()
@@ -152,8 +197,34 @@ func TestRunHTTPS(t *testing.T) {
 		stop()
 		events.Body.Close()
 		line := fmt.Sprintf("TLS on %s, fingerprint %s\n", httpsAddr, fingerprint)
-		if got := logs.String(); !strings.Contains(got, line) || strings.Contains(got, dir) || strings.Contains(got, token) {
-			t.Fatal("unexpected startup log")
+		if got := logs.String(); !strings.Contains(got, line) || strings.Contains(got, dir) || strings.Contains(got, token) || strings.Contains(got, code.Code) {
+			t.Fatal("unexpected player log")
+		}
+	}
+}
+
+func playerPairPost(t *testing.T, client *http.Client, url, token, body string, status int, out any) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Iglo-Request", "1")
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != status {
+		t.Fatalf("%s returned %d, want %d", url, resp.StatusCode, status)
+	}
+	if out != nil {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			t.Fatal("invalid pairing response")
 		}
 	}
 }
@@ -169,6 +240,7 @@ func TestRunWithHTTPSDisabled(t *testing.T) {
 	}
 	client := &http.Client{Timeout: 3 * time.Second}
 	checkPlayerStatus(t, client, http.MethodGet, "http://"+httpAddr.String()+"/api/state", "", http.StatusOK)
+	playerPairPost(t, client, "http://"+httpAddr.String()+"/api/pair/code", "", "", http.StatusConflict, nil)
 	stop()
 	if _, err := os.Stat(filepath.Join(dir, "tls")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("TLS folder stat error = %v, want not exist", err)

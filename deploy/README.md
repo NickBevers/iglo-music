@@ -76,6 +76,12 @@ sudo -u iglo-music-player /usr/local/bin/iglo-music-player -fingerprint -state /
 
 Use the service's `STATE` value if you changed it.
 
+## Pair with a QR code
+
+iglo-home shows a QR code for pairing. Scan it in the Android app while
+HTTPS is enabled on the player. Set `-pair-host` on the player to put a
+reachable name first, such as the Pi's Tailscale name.
+
 ## Connect the services
 
 | From | Connect to | Token |

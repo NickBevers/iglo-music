@@ -2,16 +2,21 @@ package com.nickbevers.iglomusic.ui.playerconnect.qrscanner
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Size
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
@@ -46,7 +51,19 @@ internal class QrCamera(private val context: Context) {
                     if (active) onSurfaceRequest(request) else request.willNotProvideSurface()
                 }
             }
+            // The TV's code is dense and often small in the frame, so the default 640x480 leaves
+            // too few pixels per module. 720p gives the decoder twice as many.
             val analysis = ImageAnalysis.Builder()
+                .setResolutionSelector(
+                    ResolutionSelector.Builder()
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(1280, 720),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                            ),
+                        )
+                        .build(),
+                )
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             val worker = Executors.newSingleThreadExecutor()
@@ -115,6 +132,12 @@ internal class QrCamera(private val context: Context) {
 
     private class FrameReader {
         private val reader = QRCodeReader()
+        private companion object {
+            val HINTS = mapOf(
+                DecodeHintType.TRY_HARDER to true,
+                DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+            )
+        }
         private var pixels = ByteArray(0)
 
         fun read(image: ImageProxy): String? {
@@ -130,7 +153,7 @@ internal class QrCamera(private val context: Context) {
             }
             val luminance = PlanarYUVLuminanceSource(pixels, width, height, 0, 0, width, height, false)
             return try {
-                reader.decode(BinaryBitmap(HybridBinarizer(luminance))).text
+                reader.decode(BinaryBitmap(HybridBinarizer(luminance)), HINTS).text
             } catch (_: ReaderException) {
                 null
             }

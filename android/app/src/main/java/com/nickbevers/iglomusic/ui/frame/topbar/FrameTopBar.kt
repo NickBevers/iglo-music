@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.frame.topbar
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,6 +29,8 @@ import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FrameTopBar(
+    @StringRes title: Int,
+    onSearch: (() -> Unit)?,
     showBack: Boolean,
     onBack: () -> Unit,
     onSettings: () -> Unit,
@@ -39,7 +42,7 @@ internal fun FrameTopBar(
     // The app bar already adds 4 dp at each edge.
     val edgeInset = IgloSpacing.pageMargin - 4.dp
     TopAppBar(
-        title = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
+        title = { Text(stringResource(title), style = MaterialTheme.typography.titleLarge) },
         navigationIcon = {
             if (showBack) {
                 IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
@@ -56,7 +59,14 @@ internal fun FrameTopBar(
                 }
             }
         },
-        actions = { AvatarMenu(onSettings, onHelp, onConnect, onOutput) },
+        actions = {
+            if (onSearch != null) {
+                IconButton(onClick = onSearch, modifier = Modifier.size(48.dp)) {
+                    Icon(painterResource(R.drawable.ic_library_search), stringResource(R.string.search_action))
+                }
+            }
+            AvatarMenu(onSettings, onHelp, onConnect, onOutput)
+        },
         windowInsets = TopAppBarDefaults.windowInsets.add(WindowInsets(left = edgeInset, right = edgeInset)),
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
     )

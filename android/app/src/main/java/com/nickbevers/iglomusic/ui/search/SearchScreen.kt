@@ -1,0 +1,160 @@
+package com.nickbevers.iglomusic.ui.search
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.playback.PlayContext
+import com.nickbevers.iglomusic.playback.PlayContextKind
+import com.nickbevers.iglomusic.playback.PlaybackController
+import com.nickbevers.iglomusic.playback.PlaybackTrack
+import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
+import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
+import com.nickbevers.iglomusic.ui.albumgrid.fullWidthItems
+import com.nickbevers.iglomusic.ui.browsing.LibrarySource
+import com.nickbevers.iglomusic.ui.browsing.LibraryState
+import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
+import com.nickbevers.iglomusic.ui.library.browserow.BrowseRow
+import com.nickbevers.iglomusic.ui.library.detail.DetailKind
+import com.nickbevers.iglomusic.ui.library.emptyMessage
+import com.nickbevers.iglomusic.ui.library.tracklist.trackList
+import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
+import com.nickbevers.iglomusic.ui.playback.QueueAddResult
+import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
+import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
+import com.nickbevers.iglomusic.ui.search.recentsearches.recentSearches
+import com.nickbevers.iglomusic.ui.search.searchbar.SearchBar
+import com.nickbevers.iglomusic.ui.search.searchsection.SearchSection
+
+@Composable
+internal fun SearchScreen(
+    model: SearchViewModel,
+    source: LibrarySource?,
+    covers: CoverLoader,
+    downloads: DownloadsViewModel,
+    controller: PlaybackController,
+    onQueueAdd: (QueueAddResult) -> Unit,
+    playlists: PlaylistViewModel,
+    onBack: () -> Unit,
+    onConnect: () -> Unit,
+    onDetail: (DetailKind, String) -> Unit,
+) {
+    LifecycleResumeEffect(model, source) {
+        model.show(source)
+        onPauseOrDispose { model.hide() }
+    }
+    val query by model.query.collectAsStateWithLifecycle()
+    val expandedGroup by model.expanded.collectAsStateWithLifecycle()
+    val expandedQuery by model.expandedQuery.collectAsStateWithLifecycle()
+    val firstOpen by model.firstOpen.collectAsStateWithLifecycle()
+    val recents by model.recents.collectAsStateWithLifecycle()
+    val result by model.results.collectAsStateWithLifecycle()
+    val summaries by playlists.summaries.collectAsStateWithLifecycle(emptyList())
+    val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
+    val loaded = result as? LibraryState.Loaded
+    val matches = loaded?.data
+    val online = loaded?.offline == false
+    LaunchedEffect(online, playlists) {
+        if (online) playlists.syncIfEmpty()
+    }
+    val groups = remember(matches, summaries) {
+        matches?.let { SearchGroups(it.result, summaries, it.query) }
+    }
+    val tracks = groups?.songs.orEmpty()
+    val playback = rememberPlaybackList(
+        controller, remember(tracks) { tracks.map(PlaybackTrack::from) }, onQueueAdd,
+        PlayContext(PlayContextKind.SONGS),
+    )
+    val expanded = expandedGroup?.takeIf { expandedQuery == matches?.query && it in groups?.visible.orEmpty() }
+    BackHandler(enabled = expanded != null, onBack = model::collapseGroup)
+    val focus = LocalFocusManager.current
+    fun finishQuery() {
+        model.saveQuery()
+        focus.clearFocus()
+    }
+    fun open(kind: DetailKind, id: String) {
+        finishQuery()
+        onDetail(kind, id)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        SearchBar(
+            query,
+            firstOpen = firstOpen,
+            onOpened = model::opened,
+            onQueryChange = model::updateQuery,
+            onSubmit = ::finishQuery,
+            onBack = {
+                if (expanded == null) onBack() else model.collapseGroup()
+            },
+        )
+        key(matches?.query, expanded) {
+            AlbumGrid {
+                when {
+                    query.isBlank() -> recentSearches(recents, model::clearRecents) {
+                        model.updateQuery(it)
+                        finishQuery()
+                    }
+                    loaded == null || groups == null -> fullWidth("search-status") {
+                        LoadStatus(result, onConnect, model::retry, announceLoading = false)
+                    }
+                    else -> {
+                        if (loaded.offline) {
+                            fullWidth("search-offline") {
+                                Text(
+                                    stringResource(if (source == null) R.string.search_no_library else R.string.search_downloaded_only),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        val visible = expanded?.let(::listOf) ?: groups.visible
+                        if (visible.isEmpty()) emptyMessage(R.string.library_no_matches)
+                        val limit = if (expanded == null) SEARCH_PREVIEW_SIZE else Int.MAX_VALUE
+                        visible.forEach { group ->
+                            val seeAll = if (expanded == null) {
+                                {
+                                    finishQuery()
+                                    model.expandGroup(group)
+                                }
+                            } else null
+                            fullWidth("search-heading:${group.name}") {
+                                SearchSection(stringResource(group.label), seeAll)
+                            }
+                            when (group) {
+                                SearchGroup.SONGS -> trackList(
+                                    playback, downloads, trackDownloads, playlists::add, covers, loaded.client,
+                                    numbered = false, showAlbum = true, allowDownload = !loaded.offline,
+                                    limit = limit, onPlay = ::finishQuery,
+                                )
+                                SearchGroup.ALBUMS -> fullWidthItems(groups.albums.take(limit), key = { "album:${it.id}" }) {
+                                    BrowseRow(it.name, it.tracks, subtitle = it.artist) { open(DetailKind.ALBUM, it.id) }
+                                }
+                                SearchGroup.ARTISTS -> fullWidthItems(groups.artists.take(limit), key = { "artist:${it.id}" }) {
+                                    BrowseRow(it.name, it.tracks, it.albums) { open(DetailKind.ARTIST, it.id) }
+                                }
+                                SearchGroup.PLAYLISTS -> fullWidthItems(
+                                    groups.playlists.take(limit), key = { "playlist:${it.playlist.localId}" },
+                                ) {
+                                    BrowseRow(it.playlist.name, it.trackCount) { open(DetailKind.PLAYLIST, it.playlist.localId) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

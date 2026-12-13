@@ -33,7 +33,6 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.shareIn
@@ -92,7 +91,6 @@ open class IgloMusicApplication : Application() {
     internal open val offlineDatabaseName: String? get() = "offline.db"
     private val database by lazy { OfflineDatabase.open(this) }
     internal val historyChanges by lazy { database.invalidationTracker.createFlow("play_event") }
-    internal val homeDownloaded = MutableStateFlow(false)
     internal val listeningHistory by lazy {
         val preferences = getSharedPreferences("listening_history", MODE_PRIVATE)
         ListeningHistory(

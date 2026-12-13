@@ -1,8 +1,10 @@
 package com.nickbevers.iglomusic.ui.home
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.IgloMusicApplication
+import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryCatalog
 import com.nickbevers.iglomusic.offline.db.PlaylistPreview
 import com.nickbevers.iglomusic.offline.history.ListeningHistory
@@ -20,32 +22,28 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal data class HomeFeed(
     val shelves: List<HomeShelf>,
-    val downloaded: Boolean,
+    @get:StringRes val offlineNotice: Int?,
 )
 
 @OptIn(FlowPreview::class)
 internal class HomeViewModel(
-    private val offline: Flow<LibraryCatalog>,
+    offline: Flow<LibraryCatalog>,
     private val playlists: Flow<List<PlaylistPreview>>,
     private val historyChanges: Flow<*>,
     private val history: ListeningHistory,
-    private val networks: Flow<*>,
-    private val selection: MutableStateFlow<Boolean>,
+    networks: Flow<Any?>,
 ) : ViewModel() {
     constructor(app: IgloMusicApplication) : this(
         app.offlineRepository.downloadedLibrary, app.playlistRepository.previews, app.historyChanges,
-        app.listeningHistory, app.defaultNetwork, app.homeDownloaded,
+        app.listeningHistory, app.defaultNetwork,
     )
 
-    private val library = LibraryLoad(viewModelScope, offline) {
+    private val library = LibraryLoad(viewModelScope, offline, offlineWithoutSource = true) {
         val songs = tracks()
         withContext(Dispatchers.Default) { HomeCatalog(songs) }
     }
@@ -55,13 +53,21 @@ internal class HomeViewModel(
     private var source: LibrarySource? = null
     private var recentlyAdded: RecentlyAdded? = null
     private var lastPlaylistArtwork = emptyMap<String, String>()
+    private var networkAvailable = true
     private var networkChanged = false
 
     init {
         viewModelScope.launch {
-            networks.drop(1).collect {
-                if (observing?.isActive == true) library.revalidate(reconnect = true)
-                else networkChanged = true
+            var observedNetwork = false
+            networks.distinctUntilChanged().collect { network ->
+                val available = network != null
+                val changed = observedNetwork || networkAvailable != available
+                observedNetwork = true
+                networkAvailable = available
+                if (changed) {
+                    networkChanged = true
+                    if (observing?.isActive == true) loadCatalog()
+                }
             }
         }
     }
@@ -74,15 +80,13 @@ internal class HomeViewModel(
             lastPlaylistArtwork = emptyMap()
             feed.value = LibraryState.Loading
         }
-        library.show(source, revalidate = networkChanged, reconnect = networkChanged)
-        networkChanged = false
+        if (source == null) {
+            feed.value = LibraryState.NeedsConnection
+            return
+        }
+        loadCatalog()
         observing = viewModelScope.launch {
-            combine(library.state, selection) { state, selected ->
-                when (state) {
-                    is LibraryState.Loaded -> state to useDownloaded(state.offline, selected)
-                    else -> state to false
-                }
-            }.distinctUntilChanged().collectLatest { (state, downloaded) ->
+            library.state.collectLatest { state ->
                 when (state) {
                     is LibraryState.Loaded -> {
                         if (!state.offline) {
@@ -93,22 +97,17 @@ internal class HomeViewModel(
                         val artwork = if (state.offline) withContext(Dispatchers.Default) {
                             lastPlaylistArtwork.filterKeys { it in state.data.byId }
                         } else state.data.playlistArtwork
-                        val catalogs = if (downloaded && !state.offline) {
-                            offline.map { downloadedLibrary ->
-                                withContext(Dispatchers.Default) { HomeCatalog(downloadedLibrary.tracks()) }
+                        combine(playlists, historyChanges.debounce(500)) { previews, _ -> previews }
+                            .collectLatest { previews ->
+                                val shelves = withContext(Dispatchers.Default) {
+                                    loadHomeShelves(
+                                        state.data, added, previews, state.offline, history, LocalDate.now(),
+                                        artwork = artwork,
+                                    )
+                                }
+                                val notice = R.string.home_offline_notice.takeIf { state.offline }
+                                feed.value = LibraryState.Loaded(HomeFeed(shelves, notice), state.client)
                             }
-                        } else flowOf(state.data)
-                        combine(catalogs, playlists, historyChanges.debounce(500)) { catalog, playlists, _ ->
-                            catalog to playlists
-                        }.collectLatest { (catalog, playlists) ->
-                            val shelves = withContext(Dispatchers.Default) {
-                                loadHomeShelves(
-                                    catalog, added, playlists, downloaded, history, LocalDate.now(),
-                                    artwork = artwork,
-                                )
-                            }
-                            feed.value = LibraryState.Loaded(HomeFeed(shelves, downloaded), state.client)
-                        }
                     }
                     LibraryState.Loading -> if (feed.value !is LibraryState.Loaded) feed.value = LibraryState.Loading
                     LibraryState.NeedsConnection -> feed.value = LibraryState.NeedsConnection
@@ -118,8 +117,10 @@ internal class HomeViewModel(
         }
     }
 
-    fun selectDownloaded(downloaded: Boolean) {
-        selection.value = downloaded
+    private fun loadCatalog() {
+        val activeSource = source.takeIf { networkAvailable }
+        library.show(activeSource, revalidate = networkChanged, reconnect = networkChanged)
+        networkChanged = false
     }
 
     fun retry() = library.retry()

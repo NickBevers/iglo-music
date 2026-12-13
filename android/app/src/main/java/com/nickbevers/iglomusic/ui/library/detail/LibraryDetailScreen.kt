@@ -108,7 +108,7 @@ internal fun LibraryDetailScreen(
             }
             fullWidth("saved-play-actions") { PlayActions(playback) }
             if (localTracks.isNotEmpty()) {
-                trackList(playback, downloads, trackDownloads, onPlaylistAdd, numbered = kind != DetailKind.ARTIST, showAlbum = true)
+                trackList(playback, downloads, trackDownloads, onPlaylistAdd, covers, numbered = kind != DetailKind.ARTIST, showAlbum = true)
             } else {
                 fullWidth("detail-status") { LoadStatus(state, onConnect, model.detail::retry) }
             }
@@ -118,7 +118,6 @@ internal fun LibraryDetailScreen(
 
     LoadPanel(state, onConnect, model.detail::retry) { loaded ->
         val offline = downloads.repository.takeIf { loaded.offline }
-        val localCovers = covers.takeIf { loaded.offline }
         AlbumGrid {
             loaded.notice?.let { message ->
                 fullWidth("offline-notice") { OfflineLibraryNotice(message, model.detail::retry) }
@@ -155,8 +154,9 @@ internal fun LibraryDetailScreen(
                             }
                         } else {
                             trackList(
-                                playback, downloads, trackDownloads, onPlaylistAdd, numbered = false, showAlbum = true,
-                                allowDownload = !loaded.offline, localCovers = localCovers,
+                                playback, downloads, trackDownloads, onPlaylistAdd, covers, loaded.client,
+                                numbered = false, showAlbum = true,
+                                allowDownload = !loaded.offline,
                             )
                         }
                     }
@@ -174,8 +174,8 @@ internal fun LibraryDetailScreen(
                     }
                     fullWidth("album-play-actions") { PlayActions(playback) }
                     trackList(
-                        playback, downloads, trackDownloads, onPlaylistAdd,
-                        allowDownload = !loaded.offline, localCovers = localCovers,
+                        playback, downloads, trackDownloads, onPlaylistAdd, covers, loaded.client,
+                        allowDownload = !loaded.offline,
                     )
                 }
                 null -> {

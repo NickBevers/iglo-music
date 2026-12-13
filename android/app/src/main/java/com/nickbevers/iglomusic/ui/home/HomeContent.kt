@@ -39,8 +39,6 @@ internal sealed interface HomeShelf {
     data class Tiles(override val section: HomeSection, val tiles: List<HomeTile>) : HomeShelf
 }
 
-internal fun useDownloaded(offline: Boolean, selected: Boolean): Boolean = offline || selected
-
 internal fun HomeShelf.songs(): List<PlaybackTrack> = when (this) {
     is HomeShelf.Songs -> tracks
     is HomeShelf.Tiles -> tiles.mapNotNull { it.song }

@@ -3,10 +3,6 @@ package com.nickbevers.iglomusic.ui.library
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.StringRes
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewmodel.initializer
@@ -20,7 +16,6 @@ import com.nickbevers.iglomusic.library.SongSort
 import com.nickbevers.iglomusic.library.model.Album
 import com.nickbevers.iglomusic.library.model.Artist
 import com.nickbevers.iglomusic.library.model.Genre
-import com.nickbevers.iglomusic.library.model.SearchResult
 import com.nickbevers.iglomusic.library.model.Track
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
@@ -61,15 +56,13 @@ internal class LibraryViewModel(
         }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
     private val currentSongSort = MutableStateFlow(SongSort.TITLE)
     val songSort = currentSongSort.asStateFlow()
-    private val songQuery = MutableStateFlow("")
-    val songResults = combine(songIndex, songSort, songQuery) { state, sort, query ->
-        state.mapLoaded { index -> withContext(Dispatchers.Default) { index.filter(sort, query) } }
+    val songResults = combine(songIndex, songSort) { state, sort ->
+        state.mapLoaded { index -> withContext(Dispatchers.Default) { index.sortedTracks(sort) } }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
 
     val artists = LibraryLoad<List<Artist>>(viewModelScope, offline) { artists() }
     val albums = LibraryLoad<List<Album>>(viewModelScope, offline) { albums() }
     val genres = LibraryLoad<List<Genre>>(viewModelScope, offline) { genres() }
-    val search = LibraryLoad<SearchResult>(viewModelScope, offline) { search(it) }
 
     private val currentCategory = MutableStateFlow(
         preferences.getString(CATEGORY, null).let { saved ->
@@ -77,8 +70,6 @@ internal class LibraryViewModel(
         },
     )
     val category = currentCategory.asStateFlow()
-    var query by mutableStateOf(TextFieldValue())
-        private set
     private var source: LibrarySource? = null
 
     private var activeLoad: LibraryLoad<*>? = null
@@ -103,7 +94,6 @@ internal class LibraryViewModel(
             artists.reset()
             albums.reset()
             genres.reset()
-            search.reset()
         }
         loadSelection(revalidate = true)
     }
@@ -127,20 +117,12 @@ internal class LibraryViewModel(
 
     fun retrySongs() = songs.retry()
 
-    fun updateQuery(value: TextFieldValue) {
-        val previous = query.text.trim()
-        query = if (value.text.length <= 200) value else value.copy(text = value.text.take(200))
-        val text = query.text.trim()
-        if (text == previous) return
-        if (category.value == LibraryCategory.SONGS) songQuery.value = text else loadSelection()
-    }
-
     fun refreshOffline() {
         activeLoad?.refreshOffline()
     }
 
     private fun selectedLoad(): LibraryLoad<*>? =
-        if (category.value.usesLibrarySearch(query.text.trim())) search else when (category.value) {
+        when (category.value) {
             LibraryCategory.SONGS -> songs
             LibraryCategory.ARTISTS -> artists
             LibraryCategory.ALBUMS -> albums
@@ -150,20 +132,13 @@ internal class LibraryViewModel(
 
     private fun loadSelection(revalidate: Boolean = false) {
         if (!visible) return
-        val text = query.text.trim()
         val load = selectedLoad()
         if (activeLoad !== load) {
             activeLoad?.hide()
             activeLoad = load
         }
-        if (load !== search) search.reset()
-        if (load === songs) songQuery.value = text
         val reconnect = load != null && networkChanged
-        if (load === search) {
-            search.show(source, text, debounceMs = 300, filterOffline = true, revalidate = revalidate, reconnect = reconnect)
-        } else {
-            load?.show(source, revalidate = revalidate, reconnect = reconnect)
-        }
+        load?.show(source, revalidate = revalidate, reconnect = reconnect)
         if (reconnect) networkChanged = false
     }
 
@@ -182,9 +157,6 @@ internal class LibraryViewModel(
         }
     }
 }
-
-internal fun LibraryCategory.usesLibrarySearch(query: String): Boolean =
-    this != LibraryCategory.SONGS && this != LibraryCategory.PLAYLISTS && query.isNotBlank()
 
 private inline fun <T, R> LibraryState<T>.mapLoaded(map: (T) -> R): LibraryState<R> = when (this) {
     is LibraryState.Loaded -> LibraryState.Loaded(map(data), client)

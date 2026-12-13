@@ -1,12 +1,13 @@
 package com.nickbevers.iglomusic.ui.library.songcontrols
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -15,8 +16,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.SongSort
 
@@ -26,25 +31,26 @@ internal fun SongControls(
     onSort: (SongSort) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Box {
-            TextButton(onClick = {
-                focus.clearFocus()
-                expanded = true
-            }) {
-                Text(stringResource(R.string.library_song_sort, stringResource(sort.label)))
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                SongSort.entries.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(option.label)) },
-                        onClick = {
-                            expanded = false
-                            onSort(option)
-                        },
-                    )
-                }
+    val label = stringResource(sort.label)
+    val description = stringResource(R.string.library_song_sort, label)
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = description },
+        ) {
+            Icon(painterResource(R.drawable.ic_library_sort), null, Modifier.size(18.dp))
+            Spacer(Modifier.size(6.dp))
+            Text(label, Modifier.clearAndSetSemantics {})
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            SongSort.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(option.label)) },
+                    onClick = {
+                        expanded = false
+                        onSort(option)
+                    },
+                )
             }
         }
     }

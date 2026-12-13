@@ -29,6 +29,7 @@ internal fun BrowseRow(
     tracks: Int,
     albums: Int? = null,
     enabled: Boolean = true,
+    subtitle: String? = null,
     onClick: () -> Unit,
 ) {
     val colors = LocalIgloColors.current
@@ -50,6 +51,7 @@ internal fun BrowseRow(
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val details = listOfNotNull(
+                    subtitle?.takeIf(String::isNotBlank),
                     pluralStringResource(R.plurals.library_track_count, tracks, tracks),
                     albums?.let { pluralStringResource(R.plurals.library_album_count, it, it) },
                 )

@@ -15,6 +15,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.library.LibraryClient
+import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.db.StoredPlaylist
@@ -46,6 +48,8 @@ internal fun PlaylistDetailScreen(
     id: String,
     model: PlaylistViewModel,
     downloads: DownloadsViewModel,
+    covers: CoverLoader,
+    client: LibraryClient?,
     savedPin: PinEntity?,
     controller: PlaybackController,
     onQueueAdd: (QueueAddResult) -> Unit,
@@ -105,7 +109,7 @@ internal fun PlaylistDetailScreen(
 
         fullWidth("playlist-play-actions") { PlayActions(playback) }
         if (copy == null) {
-            trackList(playback, downloads, trackDownloads, model::add, showAlbum = true)
+            trackList(playback, downloads, trackDownloads, model::add, covers, client, showAlbum = true)
         } else {
             if (entries.isEmpty()) emptyMessage(R.string.library_no_tracks)
             val unavailable = entries.count { it.unavailable }
@@ -120,7 +124,7 @@ internal fun PlaylistDetailScreen(
             }
             fullWidthItems(entries, key = { it.entryId }) { entry ->
                 PlaylistTrackRow(
-                    entry, entries.size, playback, downloads, trackDownloads, model, editable,
+                    entry, entries.size, playback, downloads, covers, client, trackDownloads, model, editable,
                     onMove = { down -> model.move(copy, entry.position, down) },
                     onRemove = { model.remove(copy, entry.position) },
                 )

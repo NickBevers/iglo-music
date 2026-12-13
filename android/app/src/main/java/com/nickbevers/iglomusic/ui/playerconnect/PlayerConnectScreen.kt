@@ -45,7 +45,12 @@ import com.nickbevers.iglomusic.ui.playerconnect.playertrustdialog.PlayerTrustDi
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 @Composable
-internal fun PlayerConnectScreen(model: PlayerConnectViewModel, links: PairingLinks, onPaired: () -> Unit) {
+internal fun PlayerConnectScreen(
+    model: PlayerConnectViewModel,
+    links: PairingLinks,
+    scanOnOpen: Boolean,
+    onPaired: (librarySaved: Boolean) -> Unit,
+) {
     val loaded by model.settings.collectAsStateWithLifecycle()
     val settings = loaded ?: return
     val state by model.state.collectAsStateWithLifecycle()
@@ -55,6 +60,7 @@ internal fun PlayerConnectScreen(model: PlayerConnectViewModel, links: PairingLi
     val focus = LocalFocusManager.current
     val context = LocalContext.current
     val pendingDelivery by links.pendingDelivery.collectAsStateWithLifecycle()
+    var openScanner by rememberSaveable { mutableStateOf(scanOnOpen) }
     var scanning by rememberSaveable { mutableStateOf(false) }
     var explainCamera by rememberSaveable { mutableStateOf(false) }
     var cameraError by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -66,10 +72,24 @@ internal fun PlayerConnectScreen(model: PlayerConnectViewModel, links: PairingLi
         PackageManager.PERMISSION_GRANTED
     val enabled = state == PlayerConnectViewModel.State.Ready || state is PlayerConnectViewModel.State.Error
 
+    fun startScan() {
+        focus.clearFocus()
+        model.clearError()
+        cameraError = null
+        if (cameraGranted) scanning = true else explainCamera = true
+    }
+
+    LaunchedEffect(openScanner) {
+        if (openScanner) {
+            openScanner = false
+            startScan()
+        }
+    }
+
     LaunchedEffect(state) {
-        if (state == PlayerConnectViewModel.State.Saved) {
+        if (state == PlayerConnectViewModel.State.Saved || state == PlayerConnectViewModel.State.SavedWithLibrary) {
             token = ""
-            onPaired()
+            onPaired(state == PlayerConnectViewModel.State.SavedWithLibrary)
         }
     }
 
@@ -105,9 +125,7 @@ internal fun PlayerConnectScreen(model: PlayerConnectViewModel, links: PairingLi
 
     (state as? PlayerConnectViewModel.State.ConfirmQr)?.let { pairing ->
         QrConfirmSheet(
-            pairing.hostPort,
-            pairing.pin,
-            pairing.replacesHost,
+            pairing,
             onPair = {
                 if (model.state.value === pairing) links.take()
                 model.pairQr(pairing)
@@ -135,12 +153,7 @@ internal fun PlayerConnectScreen(model: PlayerConnectViewModel, links: PairingLi
             icon = R.drawable.ic_scan_qr,
             label = R.string.remote_scan_qr,
             enabled = enabled,
-            onClick = {
-                focus.clearFocus()
-                model.clearError()
-                cameraError = null
-                if (cameraGranted) scanning = true else explainCamera = true
-            },
+            onClick = ::startScan,
         )
         cameraError?.let {
             Text(

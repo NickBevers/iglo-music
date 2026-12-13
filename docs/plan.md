@@ -430,6 +430,9 @@ the phone early and keeps the risky parts small.
     remove one. The main token stays for Iglo Home and manual pairing. The
     player, the app and Iglo Home each change, in their own PRs. Old phones
     keep working with the main token.
+    The library gets its own one-time pairing codes and a QR on the
+    Iglo-OS admin page. A phone can pair with the library without the TV.
+    Each phone gets a library token that can be revoked on its own.
 
 ## Choices
 

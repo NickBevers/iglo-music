@@ -1,5 +1,7 @@
 package com.nickbevers.iglomusic.playback.remote
 
+import com.nickbevers.iglomusic.connection.PairedLibrary
+import com.nickbevers.iglomusic.connection.PairingReply
 import com.nickbevers.iglomusic.connection.PlayerOrigin
 import com.nickbevers.iglomusic.library.tls.PeerKeyChanged
 import com.nickbevers.iglomusic.library.tls.PinnedTls
@@ -52,16 +54,16 @@ internal class HttpPlayerTransport(
         }
     }
 
-    suspend fun exchangePairingCode(code: String): String = request("api/pair", method = "POST") { connection, _ ->
+    suspend fun exchangePairingCode(code: String): PairingReply = request("api/pair", method = "POST") { connection, _ ->
         connection.writeJson(JSONObject().put("code", code))
         connection.requireSuccess()
         connection.inputStream.bufferedReader().use { reader ->
             val input = JSONTokener(reader.readText())
             try {
-                val response = input.nextValue() as? JSONObject
-                val token = response?.opt("token") as? String
+                val response = input.nextValue() as? JSONObject ?: throw PlayerPairingResponseError()
+                val token = response.opt("token") as? String
                 if (token == null || input.nextClean() != '\u0000') throw PlayerPairingResponseError()
-                token
+                PairingReply(token, response.optJSONObject("library")?.let(PairedLibrary::parseOrNull))
             } catch (_: JSONException) {
                 throw PlayerPairingResponseError()
             }

@@ -21,6 +21,10 @@
     <string name="remote_camera_unavailable">Could not open the camera.</string>
     <string name="remote_invalid_qr">This isn\'t an Iglo Pi code</string>
     <string name="remote_confirm_qr">Pair with the Iglo Pi at %1$s?</string>
+    <string name="remote_pair_continue">Continue</string>
+    <string name="remote_pair_library">This also sets up your library at %1$s.</string>
+    <string name="remote_replace_library_warning">This replaces your library connection at %1$s.</string>
+    <string name="remote_library_save_failed">The Pi was saved. Could not save the library connection. Try again.</string>
     <string name="remote_pair">Pair</string>
     <string name="remote_pair_again">Pair again</string>
     <string name="remote_replace_pairing">Replace</string>

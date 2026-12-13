@@ -34,11 +34,13 @@ var pairEncoding = base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
 
 // PairingOptions describes the HTTPS listener. An empty fingerprint disables pairing.
 type PairingOptions struct {
-	Fingerprint string
-	Host        string
-	Port        int
-	BoundIP     netip.Addr
-	Now         func() time.Time
+	Fingerprint        string
+	Host               string
+	Port               int
+	BoundIP            netip.Addr
+	Now                func() time.Time
+	LibraryFingerprint string
+	ReadLibraryToken   func() (string, error)
 }
 
 type pairing struct {
@@ -245,7 +247,22 @@ func (s *Server) redeemPairCode(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "the pairing code is invalid or expired")
 		return
 	}
-	send(w, api.PairToken{Token: s.opts.Token})
+	send(w, api.PairToken{Token: s.opts.Token, Library: s.libraryForPairing()})
+}
+
+func (s *Server) libraryForPairing() *api.PairLibrary {
+	if s.pairLibraryOrigin == "" {
+		return nil
+	}
+	library := &api.PairLibrary{Origin: s.pairLibraryOrigin, Fingerprint: s.opts.Pairing.LibraryFingerprint}
+	if read := s.opts.Pairing.ReadLibraryToken; read != nil {
+		token, err := read()
+		if err != nil {
+			return nil
+		}
+		library.Token = token
+	}
+	return library
 }
 
 var pairDNSName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)

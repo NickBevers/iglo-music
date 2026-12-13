@@ -798,8 +798,11 @@ class LibraryViewModelsTest {
                         when (editMethod) {
                             "putString" -> changes[editArgs[0] as String] = editArgs[1] as String?
                             "remove" -> changes[editArgs[0] as String] = null
-                            "apply" -> changes.forEach { (key, value) ->
-                                if (value == null) settings.remove(key) else settings[key] = value
+                            "apply", "commit" -> {
+                                changes.forEach { (key, value) ->
+                                    if (value == null) settings.remove(key) else settings[key] = value
+                                }
+                                true
                             }
                             else -> error("Unexpected editor method $editMethod")
                         }

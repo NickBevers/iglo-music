@@ -109,6 +109,8 @@ func TestRunHTTPS(t *testing.T) {
 		state: filepath.Join(dir, "state.json"), pairHost: "player.example",
 	}
 	const token = "test-player-token"
+	const originalLibraryToken = "original-test-library-token"
+	const rotatedLibraryToken = "rotated-test-library-token"
 	tokenFile := filepath.Join(dir, "player.token")
 	if err := os.WriteFile(tokenFile, []byte(token), 0o600); err != nil {
 		t.Fatal(err)
@@ -123,6 +125,12 @@ func TestRunHTTPS(t *testing.T) {
 		logs.Reset()
 		if withToken {
 			cfg.tokenFile = tokenFile
+			cfg.library = "https://library.invalid:8792"
+			cfg.libraryFingerprint = strings.Repeat("1234", 16)
+			cfg.libraryTokenFile = filepath.Join(dir, "library.token")
+			if err := os.WriteFile(cfg.libraryTokenFile, []byte(originalLibraryToken), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		httpAddr, httpsAddr, stop := startPlayer(t, cfg)
 		if httpsAddr == nil {
@@ -177,10 +185,24 @@ func TestRunHTTPS(t *testing.T) {
 			t.Fatal(err)
 		}
 		playerPairPost(t, client, httpBase+"/api/pair", "", string(bodyJSON), http.StatusNotFound, nil)
+		if withToken {
+			if err := os.WriteFile(cfg.libraryTokenFile, []byte(rotatedLibraryToken+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		var paired api.PairToken
 		playerPairPost(t, client, base+"/api/pair", "", string(bodyJSON), http.StatusOK, &paired)
 		if paired.Token != bearer {
 			t.Fatal("wrong pairing token")
+		}
+		if withToken {
+			want := api.PairLibrary{Origin: cfg.library, Fingerprint: cfg.libraryFingerprint, Token: rotatedLibraryToken}
+			if paired.Library == nil || *paired.Library != want {
+				t.Fatal("wrong library pairing details")
+			}
+			checkPairingWithInvalidLibraryTokenFile(t, client, base, bearer, cfg.libraryTokenFile)
+		} else if paired.Library != nil {
+			t.Fatal("HTTP library appeared in the pairing response")
 		}
 		status := requestPlayer(t, client, http.MethodGet, httpBase+"/api/pair/status/"+code.Status, bearer, http.StatusOK)
 		statusBody, err := io.ReadAll(status.Body)
@@ -188,7 +210,7 @@ func TestRunHTTPS(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, secret := range []string{token, code.Code, code.URI} {
+		for _, secret := range []string{token, rotatedLibraryToken, code.Code, code.URI} {
 			if bytes.Contains(statusBody, []byte(secret)) {
 				t.Fatal("pairing status exposed pairing details")
 			}
@@ -196,7 +218,7 @@ func TestRunHTTPS(t *testing.T) {
 		phone := requestPlayer(t, client, http.MethodGet, base+"/", "", http.StatusOK)
 		body, err := io.ReadAll(phone.Body)
 		phone.Body.Close()
-		if err != nil || bytes.Contains(body, []byte(token)) {
+		if err != nil || bytes.Contains(body, []byte(token)) || bytes.Contains(body, []byte(rotatedLibraryToken)) {
 			t.Fatal("could not read the phone page or it exposed the token")
 		}
 		events := requestPlayer(t, client, http.MethodGet, base+"/api/events", bearer, http.StatusOK)
@@ -209,9 +231,51 @@ func TestRunHTTPS(t *testing.T) {
 		events.Body.Close()
 		line := fmt.Sprintf("TLS on %s, fingerprint %s\n", httpsAddr, fingerprint)
 		if got := logs.String(); !strings.Contains(got, line) || strings.Contains(got, dir) ||
-			strings.Contains(got, token) || strings.Contains(got, code.Code) || strings.Contains(got, code.Status) {
+			strings.Contains(got, token) || strings.Contains(got, code.Code) || strings.Contains(got, code.Status) ||
+			strings.Contains(got, originalLibraryToken) || strings.Contains(got, rotatedLibraryToken) {
 			t.Fatal("unexpected player log")
 		}
+	}
+}
+
+func checkPairingWithInvalidLibraryTokenFile(t *testing.T, client *http.Client, base, bearer, path string) {
+	t.Helper()
+	tests := []struct {
+		name     string
+		setToken func() error
+	}{
+		{"missing file", func() error { return os.Remove(path) }},
+		{"short token", func() error { return os.WriteFile(path, []byte("short"), 0o600) }},
+		{"oversized file", func() error {
+			return os.WriteFile(path, bytes.Repeat([]byte("a"), maxTokenFileSize+1), 0o600)
+		}},
+		{"nonprintable token", func() error {
+			return os.WriteFile(path, []byte("invalid\ttest_library_token"), 0o600)
+		}},
+		{"FIFO", func() error {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+			return syscall.Mkfifo(path, 0o600)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.setToken(); err != nil {
+				t.Fatal(err)
+			}
+			var code api.PairCode
+			playerPairPost(t, client, base+"/api/pair/code", bearer, "", http.StatusOK, &code)
+			body, err := json.Marshal(api.PairRequest{Code: code.Code})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var paired api.PairToken
+			playerPairPost(t, client, base+"/api/pair", "", string(body), http.StatusOK, &paired)
+			if paired.Token != bearer || paired.Library != nil {
+				t.Fatal("expected only the player token")
+			}
+		})
 	}
 }
 
@@ -400,6 +464,8 @@ func TestReadToken(t *testing.T) {
 		{"short", false},
 		{"", false},
 		{"abcdef0123456789\nsecond", false},
+		{"\tabcdef0123456789", false},
+		{"abcdef0123456789é", false},
 	} {
 		if err := os.WriteFile(path, []byte(tt.contents), 0o600); err != nil {
 			t.Fatal(err)
@@ -411,6 +477,12 @@ func TestReadToken(t *testing.T) {
 		if tt.valid && token != "abcdef0123456789" {
 			t.Fatalf("untrimmed token %q", token)
 		}
+	}
+	if err := os.WriteFile(path, bytes.Repeat([]byte("a"), maxTokenFileSize), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if token, err := readToken(path); err != nil || len(token) != maxTokenFileSize {
+		t.Fatal("a token at the file size limit was rejected")
 	}
 	if _, err := readToken(filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Fatal("missing token file was accepted")

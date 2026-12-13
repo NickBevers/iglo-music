@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="library_scan_tv_code">Scan the TV\'s code</string>
     <string name="library_home_address">Home address</string>
     <string name="library_away_address">Away address (optional)</string>
     <string name="library_invalid_address">Enter a valid library address.</string>

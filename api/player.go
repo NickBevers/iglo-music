@@ -130,7 +130,15 @@ type PairRequest struct {
 
 // PairToken is the answer to POST /api/pair. Token is empty if the player has none.
 type PairToken struct {
-	Token string `json:"token"`
+	Token   string       `json:"token"`
+	Library *PairLibrary `json:"library,omitempty"`
+}
+
+// PairLibrary holds the pinned HTTPS connection offered during pairing.
+type PairLibrary struct {
+	Origin      string `json:"origin"`
+	Fingerprint string `json:"fingerprint"`
+	Token       string `json:"token,omitempty"`
 }
 
 // The event stream GET /api/events sends only this name when the state

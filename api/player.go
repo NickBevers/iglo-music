@@ -98,10 +98,28 @@ type VolumeRequest struct {
 // PairCode is the answer to POST /api/pair/code.
 type PairCode struct {
 	Code        string    `json:"code"`
+	Status      string    `json:"status"`
 	ExpiresAt   time.Time `json:"expiresAt"`
 	Fingerprint string    `json:"fingerprint"`
 	Origins     []string  `json:"origins"`
 	URI         string    `json:"uri"`
+}
+
+// PairState describes the state of an issued pairing code.
+type PairState string
+
+const (
+	PairWaiting  PairState = "waiting"
+	PairPaired   PairState = "paired"
+	PairExpired  PairState = "expired"
+	PairReplaced PairState = "replaced"
+)
+
+// PairStatus is the answer to GET /api/pair/status/{status}.
+type PairStatus struct {
+	State     PairState  `json:"state"`
+	ExpiresAt time.Time  `json:"expiresAt"`
+	PairedAt  *time.Time `json:"pairedAt,omitempty"`
 }
 
 // PairRequest is the JSON body of POST /api/pair. The body is at most 256 bytes.

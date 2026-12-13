@@ -177,6 +177,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, https bool) {
 		s.makePairCode(w, r)
 		return
 	}
+	if id, ok := strings.CutPrefix(r.URL.Path, "/api/pair/status/"); ok {
+		s.pairStatus(w, r, id)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/library/") {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete:

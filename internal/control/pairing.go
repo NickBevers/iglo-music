@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base32"
+	"encoding/base64"
 	"net"
 	"net/http"
 	"net/netip"
@@ -25,6 +26,8 @@ const (
 	pairTryLimit     = 10
 	pairCodeLength   = 16
 	pairBodyLimit    = 256
+	pairStatusTTL    = 10 * time.Minute
+	pairStatusLimit  = 8
 )
 
 var pairEncoding = base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
@@ -43,9 +46,17 @@ type pairing struct {
 
 	mu       sync.Mutex
 	code     string
-	expires  time.Time
 	wrong    int
 	attempts []time.Time
+	// The latest entry is the active code while code is set.
+	statuses []pairStatusEntry
+}
+
+type pairStatusEntry struct {
+	id        string
+	state     api.PairState
+	expiresAt time.Time
+	endedAt   time.Time
 }
 
 func newPairing(opts PairingOptions) *pairing {
@@ -55,15 +66,69 @@ func newPairing(opts PairingOptions) *pairing {
 	return &pairing{opts: opts}
 }
 
-func (p *pairing) issue() (string, time.Time) {
+func (p *pairing) issue() api.PairCode {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
+	now := p.opts.Now()
+	p.pruneStatuses(now)
+	if p.code != "" {
+		p.finishCode(api.PairReplaced, now)
+	}
+	if p.statuses == nil {
+		p.statuses = make([]pairStatusEntry, 0, pairStatusLimit)
+	}
+	if len(p.statuses) == pairStatusLimit {
+		p.statuses = slices.Delete(p.statuses, 0, 1)
+	}
+
 	var raw [10]byte
 	rand.Read(raw[:])
+	var statusRaw [16]byte
+	rand.Read(statusRaw[:])
+	id := base64.RawURLEncoding.EncodeToString(statusRaw[:])
+	expires := now.Add(pairCodeLifetime)
+	p.statuses = append(p.statuses, pairStatusEntry{id: id, state: api.PairWaiting, expiresAt: expires})
 	p.code = pairEncoding.EncodeToString(raw[:])
-	p.expires = p.opts.Now().Add(pairCodeLifetime)
 	p.wrong = 0
-	return p.code, p.expires.UTC()
+	return api.PairCode{Code: p.code, Status: id, ExpiresAt: expires.UTC()}
+}
+
+func (p *pairing) finishCode(state api.PairState, now time.Time) {
+	entry := &p.statuses[len(p.statuses)-1]
+	entry.state = state
+	entry.endedAt = now
+	p.code = ""
+}
+
+func (p *pairing) pruneStatuses(now time.Time) {
+	if p.code != "" {
+		expires := p.statuses[len(p.statuses)-1].expiresAt
+		if !now.Before(expires) {
+			p.finishCode(api.PairExpired, expires)
+		}
+	}
+	p.statuses = slices.DeleteFunc(p.statuses, func(entry pairStatusEntry) bool {
+		return entry.state != api.PairWaiting && !now.Before(entry.endedAt.Add(pairStatusTTL))
+	})
+}
+
+func (p *pairing) status(id string) (api.PairStatus, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.pruneStatuses(p.opts.Now())
+	for _, entry := range p.statuses {
+		if entry.id == id {
+			result := api.PairStatus{State: entry.state, ExpiresAt: entry.expiresAt.UTC()}
+			if entry.state == api.PairPaired {
+				pairedAt := entry.endedAt.UTC()
+				result.PairedAt = &pairedAt
+			}
+			return result, true
+		}
+	}
+	return api.PairStatus{}, false
 }
 
 func (p *pairing) redeem(code string) (bool, time.Duration) {
@@ -80,17 +145,17 @@ func (p *pairing) redeem(code string) (bool, time.Duration) {
 	}
 	p.attempts = append(p.attempts, now)
 
-	if p.code == "" || !now.Before(p.expires) {
-		p.code = ""
+	p.pruneStatuses(now)
+	if p.code == "" {
 		return false, 0
 	}
 	if matchPairCode(code, p.code) {
-		p.code = ""
+		p.finishCode(api.PairPaired, now)
 		return true, 0
 	}
 	p.wrong++
 	if p.wrong == pairWrongLimit {
-		p.code = ""
+		p.finishCode(api.PairExpired, now)
 	}
 	return false, 0
 }
@@ -128,15 +193,32 @@ func (s *Server) makePairCode(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "no address is available for pairing. Set -pair-host")
 		return
 	}
-	code, expires := p.issue()
+	code := p.issue()
 	query := url.Values{
 		"v":      {"1"},
 		"origin": {origins[0]},
 		"fp":     {strings.ReplaceAll(p.opts.Fingerprint, " ", "")},
-		"code":   {code},
+		"code":   {code.Code},
 	}
 	uri := url.URL{Scheme: "iglomusic", Host: "pair", RawQuery: query.Encode()}
-	send(w, api.PairCode{Code: code, ExpiresAt: expires, Fingerprint: p.opts.Fingerprint, Origins: origins, URI: uri.String()})
+	code.Fingerprint = p.opts.Fingerprint
+	code.Origins = origins
+	code.URI = uri.String()
+	send(w, code)
+}
+
+func (s *Server) pairStatus(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodGet {
+		methodError(w, "GET")
+		return
+	}
+	if s.pair != nil {
+		if status, ok := s.pair.status(id); ok {
+			send(w, status)
+			return
+		}
+	}
+	fail(w, http.StatusNotFound, "unknown pairing status")
 }
 
 func (s *Server) redeemPairCode(w http.ResponseWriter, r *http.Request) {

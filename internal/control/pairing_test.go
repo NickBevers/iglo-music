@@ -1,6 +1,7 @@
 package control
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -42,6 +43,9 @@ func TestPairing(t *testing.T) {
 		if len(code.Code) != 16 || strings.Trim(code.Code, "0123456789ABCDEFGHJKMNPQRSTVWXYZ") != "" {
 			t.Fatal("wrong code format")
 		}
+		if raw, err := base64.RawURLEncoding.Strict().DecodeString(code.Status); err != nil || len(raw) != 16 {
+			t.Fatal("wrong status ID format")
+		}
 		const origin = "https://player.example:8793"
 		if len(code.Origins) == 0 || code.Origins[0] != origin {
 			t.Fatal("wrong first origin")
@@ -55,17 +59,28 @@ func TestPairing(t *testing.T) {
 			q.Get("fp") != strings.Repeat("1234", 16) || q.Get("code") != code.Code {
 			t.Fatal("wrong pairing URI values")
 		}
+		pairStatusRequest(t, s.Handler(), code.Status, "", 401)
+		pairStatusRequest(t, s.HTTPSHandler(), code.Status, "wrong", 401)
+		pairStatusRequest(t, s.Handler(), code.Code, token, 404)
+		pairStatusRequest(t, disabled.Handler(), code.Status, token, 404)
+		checkPairStatus(t, s, token, code, api.PairWaiting, time.Time{})
+		redeemPairCode(t, s, code.Status, 403)
+		checkPairStatus(t, s, token, code, api.PairWaiting, time.Time{})
 	})
 
 	t.Run("single use and case", func(t *testing.T) {
 		s := newServer(t, opts)
 		code := issuePairCode(t, s.Handler(), token)
+		checkPairStatus(t, s, token, code, api.PairWaiting, time.Time{})
+		now = now.Add(time.Second)
 		w := redeemPairCode(t, s, strings.ToLower(code.Code), 200)
 		var got api.PairToken
 		if json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Token != token {
 			t.Fatal("wrong pairing token")
 		}
+		checkPairStatus(t, s, token, code, api.PairPaired, now)
 		redeemPairCode(t, s, code.Code, 403)
+		checkPairStatus(t, s, token, code, api.PairPaired, now)
 	})
 
 	t.Run("parallel redemptions", func(t *testing.T) {
@@ -79,6 +94,11 @@ func TestPairing(t *testing.T) {
 		const clients = 10
 		begin := make(chan struct{})
 		statuses := make(chan int, clients)
+		poll := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			<-begin
+			poll <- readPairStatus(s.Handler(), code.Status, token)
+		}()
 		for range clients {
 			go func() {
 				r := httptest.NewRequest("POST", "/api/pair", strings.NewReader(string(body)))
@@ -104,6 +124,13 @@ func TestPairing(t *testing.T) {
 		if ok != 1 {
 			t.Fatalf("%d successful redemptions, want 1", ok)
 		}
+		w := <-poll
+		var got api.PairStatus
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil ||
+			(got.State != api.PairWaiting && got.State != api.PairPaired) {
+			t.Fatal("concurrent read did not return waiting or paired")
+		}
+		checkPairStatus(t, s, token, code, api.PairPaired, now)
 	})
 
 	t.Run("body size and media type", func(t *testing.T) {
@@ -133,6 +160,7 @@ func TestPairing(t *testing.T) {
 		noToken.Token = ""
 		s := newServer(t, noToken)
 		code := issuePairCode(t, s.Handler(), "")
+		checkPairStatus(t, s, "", code, api.PairWaiting, time.Time{})
 		w := redeemPairCode(t, s, code.Code, 200)
 		var got map[string]string
 		if json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got) != 1 {
@@ -147,6 +175,7 @@ func TestPairing(t *testing.T) {
 		s := newServer(t, opts)
 		code := issuePairCode(t, s.Handler(), token)
 		now = now.Add(5 * time.Minute)
+		checkPairStatus(t, s, token, code, api.PairExpired, time.Time{})
 		redeemPairCode(t, s, code.Code, 403)
 	})
 
@@ -154,16 +183,26 @@ func TestPairing(t *testing.T) {
 		s := newServer(t, opts)
 		old := issuePairCode(t, s.Handler(), token)
 		code := issuePairCode(t, s.Handler(), token)
+		if old.Status == code.Status {
+			t.Fatal("new code reused the status ID")
+		}
+		checkPairStatus(t, s, token, old, api.PairReplaced, time.Time{})
 		redeemPairCode(t, s, old.Code, 403)
+		checkPairStatus(t, s, token, code, api.PairWaiting, time.Time{})
 		redeemPairCode(t, s, code.Code, 200)
+		checkPairStatus(t, s, token, code, api.PairPaired, now)
+		checkPairStatus(t, s, token, old, api.PairReplaced, time.Time{})
 	})
 
 	t.Run("five wrong tries", func(t *testing.T) {
 		s := newServer(t, opts)
 		code := issuePairCode(t, s.Handler(), token)
-		for range 5 {
+		for range 4 {
 			redeemPairCode(t, s, "wrong", 403)
+			checkPairStatus(t, s, token, code, api.PairWaiting, time.Time{})
 		}
+		redeemPairCode(t, s, "wrong", 403)
+		checkPairStatus(t, s, token, code, api.PairExpired, time.Time{})
 		redeemPairCode(t, s, code.Code, 403)
 		fresh := issuePairCode(t, s.Handler(), token)
 		redeemPairCode(t, s, fresh.Code, 200)
@@ -186,6 +225,7 @@ func TestPairing(t *testing.T) {
 		}
 		code := issuePairCode(t, s.Handler(), token)
 		w := redeemPairCode(t, s, code.Code, 429)
+		checkPairStatus(t, s, token, code, api.PairWaiting, time.Time{})
 		if got := w.Header().Get("Retry-After"); got != "30" {
 			t.Fatalf("Retry-After = %q, want 30", got)
 		}
@@ -195,6 +235,54 @@ func TestPairing(t *testing.T) {
 		if got := w.Header().Get("Retry-After"); got != "30" {
 			t.Fatalf("Retry-After = %q, want 30", got)
 		}
+		checkPairStatus(t, s, token, code, api.PairPaired, now)
+	})
+
+	t.Run("outcome retention", func(t *testing.T) {
+		for _, reason := range []string{"redeemed", "cancelled", "timeout", "replaced"} {
+			t.Run(reason, func(t *testing.T) {
+				now = start
+				s := newServer(t, opts)
+				code := issuePairCode(t, s.Handler(), token)
+				now = now.Add(time.Minute)
+				var pairedAt time.Time
+				var state api.PairState
+				switch reason {
+				case "redeemed":
+					redeemPairCode(t, s, code.Code, 200)
+					pairedAt = now
+					state = api.PairPaired
+				case "cancelled":
+					for range 5 {
+						redeemPairCode(t, s, "wrong", 403)
+					}
+					state = api.PairExpired
+				case "timeout":
+					now = code.ExpiresAt
+					state = api.PairExpired
+				case "replaced":
+					issuePairCode(t, s.Handler(), token)
+					state = api.PairReplaced
+				}
+				now = now.Add(10*time.Minute - time.Nanosecond)
+				checkPairStatus(t, s, token, code, state, pairedAt)
+				now = now.Add(time.Nanosecond)
+				pairStatusRequest(t, s.Handler(), code.Status, token, 404)
+			})
+		}
+	})
+
+	t.Run("entry cap", func(t *testing.T) {
+		s := newServer(t, opts)
+		var codes []api.PairCode
+		for range 9 {
+			codes = append(codes, issuePairCode(t, s.Handler(), token))
+		}
+		pairStatusRequest(t, s.Handler(), codes[0].Status, token, 404)
+		for _, code := range codes[1:8] {
+			checkPairStatus(t, s, token, code, api.PairReplaced, time.Time{})
+		}
+		checkPairStatus(t, s, token, codes[8], api.PairWaiting, time.Time{})
 	})
 }
 
@@ -309,4 +397,46 @@ func redeemPairCode(t *testing.T, s *Server, code string, status int) *httptest.
 		t.Fatal(err)
 	}
 	return pairPost(t, s.HTTPSHandler(), "/api/pair", "", "1", string(body), status)
+}
+
+func readPairStatus(handler http.Handler, id, token string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, "/api/pair/status/"+id, nil)
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	return w
+}
+
+func pairStatusRequest(t *testing.T, handler http.Handler, id, token string, want int) *httptest.ResponseRecorder {
+	t.Helper()
+	w := readPairStatus(handler, id, token)
+	if w.Code != want {
+		t.Fatalf("pairing status returned %d, want %d", w.Code, want)
+	}
+	return w
+}
+
+func checkPairStatus(t *testing.T, s *Server, token string, code api.PairCode, state api.PairState, pairedAt time.Time) {
+	t.Helper()
+	w := pairStatusRequest(t, s.Handler(), code.Status, token, 200)
+	var got api.PairStatus
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal("invalid pairing status response")
+	}
+	if got.State != state || !got.ExpiresAt.Equal(code.ExpiresAt) {
+		t.Fatalf("got state %q and expiry %s, want %q and %s", got.State, got.ExpiresAt, state, code.ExpiresAt)
+	}
+	if !pairedAt.IsZero() && (got.PairedAt == nil || !got.PairedAt.Equal(pairedAt)) {
+		t.Fatalf("got pairedAt %v, want %s", got.PairedAt, pairedAt)
+	}
+	wantFields := 2
+	if !pairedAt.IsZero() {
+		wantFields++
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != wantFields {
+		t.Fatal("unexpected fields in pairing status")
+	}
 }

@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 internal class OutputViewModel(
@@ -28,6 +30,7 @@ internal class OutputViewModel(
         val error: Handoff.Result? = null,
     )
 
+    val hasPairing = player.targets.map { it != null }.distinctUntilChanged()
     val mode = router.mode
     val connection = remote.connection
     val volume = remote.volume
@@ -84,6 +87,10 @@ internal class OutputViewModel(
                 current.value = current.value.copy(busy = false)
             }
         }
+    }
+
+    fun pairAgain() {
+        if (!current.value.busy) retryPairing()
     }
 
     fun retryPairing() { current.value = Sheet(pairing = true) }

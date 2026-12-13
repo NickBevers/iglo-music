@@ -242,7 +242,7 @@ class PlayerConnectionTest {
         )
     }
 
-    private class MemoryPreferences(
+    internal class MemoryPreferences(
         vararg initial: Pair<String, Any>,
         private val commitSucceeds: Boolean = true,
         private val onCommit: () -> Unit = {},

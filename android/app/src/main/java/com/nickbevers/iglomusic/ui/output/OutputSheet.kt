@@ -42,6 +42,7 @@ import com.nickbevers.iglomusic.playback.PlaybackMode
 import com.nickbevers.iglomusic.playback.remote.RemotePlaybackController.Connection
 import com.nickbevers.iglomusic.ui.choicetile.ChoiceTile
 import com.nickbevers.iglomusic.ui.output.volumekeys.BindPiVolumeKeys
+import com.nickbevers.iglomusic.ui.sheetactionrow.SheetActionRow
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 import kotlin.math.roundToInt
@@ -50,6 +51,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun OutputSheet(model: OutputViewModel, state: OutputViewModel.Sheet) {
     val mode by model.mode.collectAsStateWithLifecycle()
+    val hasPairing by model.hasPairing.collectAsStateWithLifecycle(initialValue = false)
     val busy by rememberUpdatedState(state.busy)
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = {
         it != SheetValue.Hidden || !busy
@@ -137,6 +139,16 @@ internal fun OutputSheet(model: OutputViewModel, state: OutputViewModel.Sheet) {
                 }
             }
             if (target == null && mode == PlaybackMode.REMOTE) item("pi") { PiControls(model, state.busy) }
+            if (hasPairing) item("pair_again") {
+                val label = stringResource(R.string.remote_pair_again)
+                SheetActionRow(
+                    icon = R.drawable.ic_scan_qr,
+                    label = label,
+                    description = label,
+                    onClick = model::pairAgain,
+                    enabled = !state.busy,
+                )
+            }
         }
     }
 }

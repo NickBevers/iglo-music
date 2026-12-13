@@ -86,19 +86,31 @@ aplay -L
 ## Personal releases
 
 Create a release key once and keep it outside this repository. Use the same
-key for every update.
+key for every update: Android only accepts an update signed with the same
+key.
+
+Use the `keytool` of a full JDK. On macOS without a Java install, the one in
+`/usr/bin` fails; use the JDK Gradle downloaded, which
+`find ~/.gradle/jdks -name keytool` shows.
 
 ```sh
-keytool -genkeypair -keystore "$HOME/iglo-music-release.jks" -storetype JKS -alias iglo-music -keyalg RSA -keysize 3072 -validity 10000
+mkdir -p ~/.iglo-keys && chmod 700 ~/.iglo-keys
+keytool -genkeypair -v -storetype PKCS12 -keystore ~/.iglo-keys/iglo-music-release.p12 \
+  -alias iglo-music -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Iglo Music"
+chmod 600 ~/.iglo-keys/iglo-music-release.p12
 ```
 
-Set these properties in `~/.gradle/gradle.properties` or use environment
-variables with the `ORG_GRADLE_PROJECT_` prefix.
+PKCS12 uses one password for the store and the key. Don't put a backslash in
+it, because Gradle's properties file treats a backslash as special. Back up
+the key file and its password, for example in a password manager.
 
-- `igloReleaseStoreFile` is the absolute path to the keystore.
-- `igloReleaseStorePassword` is the keystore password.
-- `igloReleaseKeyAlias` is the key alias, `iglo-music` in the command above.
-- `igloReleaseKeyPassword` is the key password.
+Set these properties in `~/.gradle/gradle.properties` (`chmod 600`), or use
+environment variables with the `ORG_GRADLE_PROJECT_` prefix.
+
+- `igloReleaseStoreFile`: the absolute path to the key file.
+- `igloReleaseStorePassword`: its password.
+- `igloReleaseKeyAlias`: `iglo-music`.
+- `igloReleaseKeyPassword`: the same password.
 
 From this folder, build the release and check its signature.
 
@@ -113,4 +125,4 @@ If any signing property is missing, the build produces
 The release app (`com.nickbevers.iglomusic`) installs next to the debug app
 (`com.nickbevers.iglomusic.debug`). Each app has its own data.
 
-Hosting is decided in milestone 11's follow-up
+The private F-Droid repository runs in an Iglo-OS container.

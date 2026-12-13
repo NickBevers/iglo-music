@@ -2,12 +2,13 @@ package com.nickbevers.iglomusic.ui.playerconnect.qrscanner
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.core.SurfaceRequest
+import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.google.zxing.BinaryBitmap
@@ -24,6 +25,7 @@ internal class QrCamera(private val context: Context) {
     fun start(
         owner: LifecycleOwner,
         onSurfaceRequest: (SurfaceRequest?) -> Unit,
+        onCameraBound: (Camera?) -> Unit,
         onPairing: (QrPairing) -> Unit,
         onInvalidCode: () -> Unit,
         onFailure: () -> Unit,
@@ -57,6 +59,7 @@ internal class QrCamera(private val context: Context) {
                 provider.unbind(preview, analysis)
                 worker.shutdown()
                 onSurfaceRequest(null)
+                onCameraBound(null)
             }
             analysis.setAnalyzer(worker) { image ->
                 val now = SystemClock.elapsedRealtimeNanos()
@@ -89,10 +92,13 @@ internal class QrCamera(private val context: Context) {
                 } else CameraSelector.DEFAULT_FRONT_CAMERA
                 provider.bindToLifecycle(owner, selector, preview, analysis)
             }
-            if (bound.isFailure) {
-                stop()
-                onFailure()
-            }
+            bound.fold(
+                onSuccess = onCameraBound,
+                onFailure = {
+                    stop()
+                    onFailure()
+                },
+            )
         }, main)
     }
 

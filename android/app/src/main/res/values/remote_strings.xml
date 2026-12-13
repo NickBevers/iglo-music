@@ -26,6 +26,7 @@
     <string name="remote_replace_pairing">Replace</string>
     <string name="remote_replace_pairing_warning">This replaces the pairing with %1$s</string>
     <string name="remote_camera_viewfinder">Camera viewfinder</string>
+    <string name="remote_camera_zoom">Zoom %1$s</string>
     <string name="remote_expired_code">This code expired or was used. Show a new one on the TV.</string>
     <string name="remote_too_many_tries">Too many tries. Wait a minute and scan again.</string>
     <string name="remote_pair_title">Pair with Iglo Pi</string>

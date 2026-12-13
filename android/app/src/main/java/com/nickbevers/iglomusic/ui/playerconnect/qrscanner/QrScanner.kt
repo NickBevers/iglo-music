@@ -1,7 +1,7 @@
 package com.nickbevers.iglomusic.ui.playerconnect.qrscanner
 
 import androidx.activity.compose.BackHandler
-import androidx.camera.compose.CameraXViewfinder
+import androidx.camera.core.Camera
 import androidx.camera.core.SurfaceRequest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.connection.QrPairing
+import com.nickbevers.iglomusic.ui.playerconnect.qrscanner.qrviewfinder.QrViewfinder
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import kotlinx.coroutines.delay
 
@@ -47,15 +47,16 @@ internal fun QrScanner(onPairing: (QrPairing) -> Unit, onCancel: () -> Unit) {
     val camera = remember(context) { QrCamera(context) }
     val currentOnPairing by rememberUpdatedState(onPairing)
     var surfaceRequest by remember { mutableStateOf<SurfaceRequest?>(null) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var error by remember { mutableStateOf<Int?>(null) }
     var invalidScan by remember { mutableIntStateOf(0) }
     val instruction = stringResource(R.string.remote_scan_instruction)
-    val viewfinderDescription = stringResource(R.string.remote_camera_viewfinder)
 
     DisposableEffect(camera, owner) {
         camera.start(
             owner,
             onSurfaceRequest = { surfaceRequest = it },
+            onCameraBound = { boundCamera = it },
             onPairing = { currentOnPairing(it) },
             onInvalidCode = {
                 error = R.string.remote_invalid_qr
@@ -98,9 +99,10 @@ internal fun QrScanner(onPairing: (QrPairing) -> Unit, onCancel: () -> Unit) {
             }
         }
         surfaceRequest?.let { request ->
-            CameraXViewfinder(
+            QrViewfinder(
                 surfaceRequest = request,
-                modifier = Modifier.fillMaxWidth().weight(1f).semantics { contentDescription = viewfinderDescription },
+                camera = boundCamera,
+                modifier = Modifier.fillMaxWidth().weight(1f),
             )
         }
         Text(

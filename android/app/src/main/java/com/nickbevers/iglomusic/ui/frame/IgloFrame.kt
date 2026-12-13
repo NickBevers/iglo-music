@@ -67,6 +67,7 @@ import com.nickbevers.iglomusic.ui.nowplaying.NowPlaying
 import com.nickbevers.iglomusic.ui.output.OutputSheet
 import com.nickbevers.iglomusic.ui.output.OutputViewModel
 import com.nickbevers.iglomusic.ui.output.notice
+import com.nickbevers.iglomusic.ui.playerconnect.PairingLinks
 import com.nickbevers.iglomusic.ui.playerconnect.PlayerConnectScreen
 import com.nickbevers.iglomusic.ui.playerconnect.PlayerConnectViewModel
 import com.nickbevers.iglomusic.ui.playback.PlaybackViewModel
@@ -99,8 +100,9 @@ internal enum class Tab(val graph: String, val root: String, val label: Int, val
 private enum class FrameDialog { SETTINGS, HELP }
 
 @Composable
-fun IgloFrame(
+internal fun IgloFrame(
     appearance: Appearance,
+    pairingLinks: PairingLinks,
     onAppearanceChange: (Appearance) -> Unit,
 ) {
     val model: FrameViewModel = viewModel()
@@ -199,6 +201,14 @@ fun IgloFrame(
     val initialRoute = rememberSaveable { route }
     val notice by model.notice.collectAsStateWithLifecycle()
     val entry by navController.currentBackStackEntryAsState()
+    val pendingPairLink by pairingLinks.pendingDelivery.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingPairLink, entry) {
+        if (pendingPairLink != 0L && entry != null && entry?.destination?.route != Routes.PLAYER_CONNECT) {
+            output.close()
+            nowPlaying = false
+            navController.navigate(Routes.PLAYER_CONNECT) { launchSingleTop = true }
+        }
+    }
     val destination = entry?.destination
     val currentTab = Tab.entries.firstOrNull { tab ->
         destination?.hierarchy?.any { it.route == tab.graph } == true
@@ -389,7 +399,7 @@ fun IgloFrame(
             }
             composable(Routes.PLAYER_CONNECT) {
                 val playerModel = viewModel { PlayerConnectViewModel(app.playerConnection) }
-                PlayerConnectScreen(playerModel) {
+                PlayerConnectScreen(playerModel, pairingLinks) {
                     navController.popBackStack()
                     output.paired()
                 }

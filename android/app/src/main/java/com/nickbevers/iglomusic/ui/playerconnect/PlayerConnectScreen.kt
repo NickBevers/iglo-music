@@ -1,5 +1,9 @@
 package com.nickbevers.iglomusic.ui.playerconnect
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -28,14 +33,19 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.choicetile.ChoiceTile
+import com.nickbevers.iglomusic.ui.dialog.IgloDialog
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
+import com.nickbevers.iglomusic.ui.playerconnect.qrconfirmsheet.QrConfirmSheet
+import com.nickbevers.iglomusic.ui.playerconnect.qrscanner.QrScanner
 import com.nickbevers.iglomusic.ui.playerconnect.playertrustdialog.PlayerTrustDialog
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 @Composable
-internal fun PlayerConnectScreen(model: PlayerConnectViewModel, onPaired: () -> Unit) {
+internal fun PlayerConnectScreen(model: PlayerConnectViewModel, links: PairingLinks, onPaired: () -> Unit) {
     val loaded by model.settings.collectAsStateWithLifecycle()
     val settings = loaded ?: return
     val state by model.state.collectAsStateWithLifecycle()
@@ -43,6 +53,17 @@ internal fun PlayerConnectScreen(model: PlayerConnectViewModel, onPaired: () -> 
     var token by remember { mutableStateOf("") }
     var pin by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
+    val context = LocalContext.current
+    val pendingDelivery by links.pendingDelivery.collectAsStateWithLifecycle()
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    var explainCamera by rememberSaveable { mutableStateOf(false) }
+    var cameraError by rememberSaveable { mutableStateOf<Int?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        scanning = granted && model.state.value == PlayerConnectViewModel.State.Ready
+        cameraError = if (granted) null else R.string.remote_camera_denied
+    }
+    val cameraGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+        PackageManager.PERMISSION_GRANTED
     val enabled = state == PlayerConnectViewModel.State.Ready || state is PlayerConnectViewModel.State.Error
 
     LaunchedEffect(state) {
@@ -50,6 +71,52 @@ internal fun PlayerConnectScreen(model: PlayerConnectViewModel, onPaired: () -> 
             token = ""
             onPaired()
         }
+    }
+
+    LaunchedEffect(pendingDelivery, state) {
+        if (pendingDelivery != 0L && model.receiveLink(links)) {
+            focus.clearFocus()
+            scanning = false
+            explainCamera = false
+            cameraError = null
+        }
+    }
+
+    if (scanning && cameraGranted && state == PlayerConnectViewModel.State.Ready) {
+        QrScanner(onPairing = {
+            scanning = false
+            model.confirmQr(it)
+        }, onCancel = { scanning = false })
+        return
+    }
+
+    if (explainCamera) {
+        IgloDialog(
+            title = R.string.remote_scan_qr,
+            onDismiss = { explainCamera = false },
+            confirmLabel = R.string.remote_camera_allow,
+            dismissLabel = android.R.string.cancel,
+            onConfirm = {
+                explainCamera = false
+                permission.launch(Manifest.permission.CAMERA)
+            },
+        ) { Text(stringResource(R.string.remote_camera_reason)) }
+    }
+
+    (state as? PlayerConnectViewModel.State.ConfirmQr)?.let { pairing ->
+        QrConfirmSheet(
+            pairing.hostPort,
+            pairing.pin,
+            pairing.replacesHost,
+            onPair = {
+                if (model.state.value === pairing) links.take()
+                model.pairQr(pairing)
+            },
+            onCancel = {
+                if (model.state.value === pairing) links.take()
+                model.cancelQr(pairing)
+            },
+        )
     }
 
     (state as? PlayerConnectViewModel.State.NeedsTrust)?.let { key ->
@@ -64,6 +131,24 @@ internal fun PlayerConnectScreen(model: PlayerConnectViewModel, onPaired: () -> 
         verticalArrangement = Arrangement.spacedBy(IgloSpacing.md),
     ) {
         ScreenHeading(stringResource(R.string.remote_pair_title))
+        ChoiceTile(
+            icon = R.drawable.ic_scan_qr,
+            label = R.string.remote_scan_qr,
+            enabled = enabled,
+            onClick = {
+                focus.clearFocus()
+                model.clearError()
+                cameraError = null
+                if (cameraGranted) scanning = true else explainCamera = true
+            },
+        )
+        cameraError?.let {
+            Text(
+                stringResource(it),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         OutlinedTextField(
             address, {
                 address = it
@@ -129,4 +214,8 @@ private fun PlayerConnectViewModel.Problem.stringRes(): Int = when (this) {
     PlayerConnectViewModel.Problem.UNREACHABLE -> R.string.remote_unreachable
     PlayerConnectViewModel.Problem.STORAGE -> R.string.remote_save_failed
     PlayerConnectViewModel.Problem.RESPONSE -> R.string.remote_bad_response
+    PlayerConnectViewModel.Problem.INVALID_QR -> R.string.remote_invalid_qr
+    PlayerConnectViewModel.Problem.EXPIRED_CODE -> R.string.remote_expired_code
+    PlayerConnectViewModel.Problem.TOO_MANY_TRIES -> R.string.remote_too_many_tries
+    PlayerConnectViewModel.Problem.QR_UNREACHABLE -> R.string.remote_not_answering
 }

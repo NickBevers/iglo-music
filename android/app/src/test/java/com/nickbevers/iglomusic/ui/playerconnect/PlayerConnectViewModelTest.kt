@@ -101,7 +101,7 @@ class PlayerConnectViewModelTest {
         val tests = mutableListOf<String?>()
         val model = PlayerConnectViewModel(
             { settings }, { presented }, { _, _, pin -> tests.add(pin); result },
-            { origin, _, pin -> saved.add(origin.url to pin) }, scope.backgroundScope,
+            { origin, _, pin -> saved.add(origin.url to pin) }, scope.backgroundScope, exchangeCode = { _, _, _ -> error("Unexpected QR exchange") },
         )
 
         fun test(pin: String = LIBRARY_PIN) {

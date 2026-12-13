@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityManager
@@ -7,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -19,9 +21,11 @@ import com.nickbevers.iglomusic.ui.Appearance
 import com.nickbevers.iglomusic.ui.frame.IgloFrame
 import com.nickbevers.iglomusic.ui.output.volumekeys.installPiVolumeKeys
 import com.nickbevers.iglomusic.ui.output.volumekeys.shouldHandlePiVolumeKeys
+import com.nickbevers.iglomusic.ui.playerconnect.PairingLinks
 import com.nickbevers.iglomusic.ui.theme.IgloTheme
 
 class MainActivity : ComponentActivity() {
+    private val pairingLinks: PairingLinks by viewModels()
     private val appearancePreference by lazy { AppearancePreference(this) }
     private var appearance by mutableStateOf(Appearance.SYSTEM)
     private var volumeNotice: Toast? = null
@@ -29,6 +33,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        readPairingIntent(intent, restoring = savedInstanceState != null)
         enableEdgeToEdge()
         releaseVolumeKeys = installPiVolumeKeys(window, ::handlePiVolumeKey)
         appearance = appearancePreference.read()
@@ -46,6 +51,7 @@ class MainActivity : ComponentActivity() {
             IgloTheme(dark = dark) {
                 IgloFrame(
                     appearance = appearance,
+                    pairingLinks = pairingLinks,
                     onAppearanceChange = { theme ->
                         appearancePreference.write(theme)
                         appearance = theme
@@ -53,6 +59,18 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readPairingIntent(intent)
+    }
+
+    private fun readPairingIntent(intent: Intent, restoring: Boolean = false) {
+        if (intent.action != Intent.ACTION_VIEW || intent.scheme != "iglomusic") return
+        val link = intent.dataString
+        intent.data = null
+        if (link != null && shouldAcceptPairingIntent(intent.flags, restoring)) pairingLinks.offer(link)
     }
 
     internal fun handlePiVolumeKey(event: KeyEvent): Boolean {
@@ -92,3 +110,6 @@ class MainActivity : ComponentActivity() {
         appearance = appearancePreference.read()
     }
 }
+
+internal fun shouldAcceptPairingIntent(flags: Int, restoring: Boolean): Boolean =
+    !restoring && (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0

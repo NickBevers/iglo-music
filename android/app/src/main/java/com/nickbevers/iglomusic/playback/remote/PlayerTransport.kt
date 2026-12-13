@@ -1,6 +1,7 @@
 package com.nickbevers.iglomusic.playback.remote
 
 import com.nickbevers.iglomusic.connection.PlayerOrigin
+import com.nickbevers.iglomusic.library.tls.PeerKeyChanged
 import com.nickbevers.iglomusic.library.tls.PinnedTls
 import java.io.BufferedReader
 import java.io.FilterInputStream
@@ -15,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -26,6 +28,10 @@ internal interface PlayerTransport {
 }
 
 internal class PlayerHttpError(val code: Int) : IOException("The player returned HTTP $code.")
+
+internal class PlayerPairingResponseError : IOException("The player returned an invalid pairing response.")
+
+internal class PlayerPinMismatch : IOException("The player key did not match.")
 
 internal class HttpPlayerTransport(
     private val origin: PlayerOrigin,
@@ -46,16 +52,38 @@ internal class HttpPlayerTransport(
         }
     }
 
+    suspend fun exchangePairingCode(code: String): String = request("api/pair", method = "POST") { connection, _ ->
+        connection.writeJson(JSONObject().put("code", code))
+        connection.requireSuccess()
+        connection.inputStream.bufferedReader().use { reader ->
+            val input = JSONTokener(reader.readText())
+            try {
+                val response = input.nextValue() as? JSONObject
+                val token = response?.opt("token") as? String
+                if (token == null || input.nextClean() != '\u0000') throw PlayerPairingResponseError()
+                token
+            } catch (_: JSONException) {
+                throw PlayerPairingResponseError()
+            }
+        }
+    }
+
     override suspend fun post(path: String, body: JSONObject?) {
         request(path, method = "POST") { connection, _ ->
-            if (body != null) {
-                val bytes = body.toString().toByteArray(Charsets.UTF_8)
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.doOutput = true
-                connection.setFixedLengthStreamingMode(bytes.size)
-                connection.outputStream.use { it.write(bytes) }
-            }
+            if (body != null) connection.writeJson(body)
             connection.requireSuccess()
+        }
+    }
+
+    private fun HttpURLConnection.writeJson(body: JSONObject) {
+        val bytes = body.toString().toByteArray(Charsets.UTF_8)
+        try {
+            setRequestProperty("Content-Type", "application/json")
+            doOutput = true
+            setFixedLengthStreamingMode(bytes.size)
+            outputStream.use { it.write(bytes) }
+        } finally {
+            bytes.fill(0)
         }
     }
 
@@ -130,10 +158,15 @@ internal class HttpPlayerTransport(
                 result.resume(read(connection) { result.isActive })
             } catch (error: PlayerHttpError) {
                 result.resumeWithException(error)
+            } catch (error: PlayerPairingResponseError) {
+                result.resumeWithException(error)
             } catch (_: JSONException) {
                 result.resumeWithException(IOException("The player returned an invalid state."))
-            } catch (_: Exception) {
-                result.resumeWithException(IOException("Could not read from the player."))
+            } catch (error: Exception) {
+                val keyChanged = generateSequence<Throwable>(error) { it.cause }.any { it is PeerKeyChanged }
+                result.resumeWithException(
+                    if (keyChanged) PlayerPinMismatch() else IOException("Could not read from the player."),
+                )
             } finally {
                 connection.disconnect()
             }

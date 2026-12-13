@@ -26,4 +26,8 @@
     <string name="library_not_a_library">This address did not return Iglo Music library data.</string>
     <string name="library_wrong_token">The library requires a valid token. Check your token and try again.</string>
     <string name="library_server_error">The library returned an error. Try again.</string>
+    <string name="clear_history">Clear listening history</string>
+    <string name="clear_history_message">Delete all listening history stored on this phone?</string>
+    <string name="clear_history_description">Delete all saved plays and skips.</string>
+    <string name="clear_history_error">Could not clear listening history. Try again.</string>
 </resources>

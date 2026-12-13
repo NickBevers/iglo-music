@@ -42,8 +42,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 internal val queueCommand = SessionCommand("iglo.queue", Bundle.EMPTY)
+internal const val EXTRA_HANDOFF = "iglo.handoff"
+internal const val EXTRA_PLAY_CONTEXT = "iglo.playContext"
+internal const val EXTRA_PLAY_KEY = "iglo.playKey"
 internal const val EXTRA_EDIT = "iglo.edit"
 internal const val EXTRA_TRACKS = "iglo.tracks"
 internal const val EXTRA_INDEX = "iglo.index"
@@ -92,6 +96,8 @@ class PlaybackService : MediaSessionService() {
     private var restoring: Job? = null
 
     private val store get() = (application as IgloMusicApplication).queueStore
+    private lateinit var history: PhonePlayHistory
+    private var context: PlayContext? = null
     private var checkpoint: QueueCheckpoint? = null
     private var entries: List<QueueEntry>? = null
     private var explicitlyStopping = false
@@ -131,6 +137,10 @@ class PlaybackService : MediaSessionService() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         playbackScope = scope
         val app = application as IgloMusicApplication
+        history = PhonePlayHistory(
+            PlayRecorder(PlayOutput.PHONE, System::currentTimeMillis, app.listeningHistory::record),
+            SystemClock::elapsedRealtime,
+        )
         val resolver = TrackSourceResolver(
             downloadedFile = { id ->
                 app.offlineRepository.downloadedFile(id) ?: trackMoves?.replacementSource(id)?.let {
@@ -222,8 +232,25 @@ class PlaybackService : MediaSessionService() {
             }
         }
         player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (session !== active || editingQueue) return
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+                ) history.finish(PlayEnd.COMPLETED)
+            }
+
             override fun onEvents(player: Player, events: Player.Events) {
                 if (session !== active || editingQueue) return
+                val priorKey = history.key
+                val ended = player.playbackState == Player.STATE_ENDED
+                if (ended) history.finish(PlayEnd.COMPLETED)
+                if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) &&
+                    player.playbackState == Player.STATE_IDLE && player.playerError == null
+                ) history.finish(PlayEnd.STOPPED)
+                observeHistory()
+                if (priorKey != history.key || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                    publishQueueDetails()
+                }
                 if (trackMoves?.readyToReplace() == true) remapQueueTracks(emptyMap())
                 if (player.isPlaying) failedSlots.clear()
                 if (player.playbackState == Player.STATE_ENDED && player.playWhenReady) {
@@ -290,23 +317,38 @@ class PlaybackService : MediaSessionService() {
             emptyList()
         }
         val snapshot = saved.takeIf { restored.size == saved.entries.size } ?: QueueSnapshot.empty
+        context = snapshot.context
         order.restore(snapshot.shuffle, snapshot.original, snapshot.entries.map(QueueEntry::slot))
         skippedSlots.clear()
         failedSlots.clear()
         stopped = snapshot.entries.isEmpty()
-        snapshot.restorePaused(
-            pause = player::pause,
-            setQueue = { _, index, position -> player.setMediaItems(restored, index, position) },
-            setRepeat = { player.repeatMode = it.mediaRepeat() },
-        )
+        editingQueue = true
+        try {
+            snapshot.restorePaused(
+                pause = player::pause,
+                setQueue = { _, index, position -> player.setMediaItems(restored, index, position) },
+                setRepeat = { player.repeatMode = it.mediaRepeat() },
+            )
+        } finally {
+            editingQueue = false
+        }
+        val key = snapshot.playKey?.let { (application as IgloMusicApplication).listeningHistory.restore(it) }
+        history.restore(snapshot.entries.getOrNull(snapshot.index)?.slot, key)
+        observeHistory()
         entries = snapshot.entries
         checkpoint = QueueCheckpoint(snapshot)
         store.onTracksRemapped = ::remapQueueTracks
         updateIdleTimeout()
     }
 
+    private fun observeHistory(end: PlayEnd = PlayEnd.MOVED_ON) {
+        val item = player.currentMediaItem
+        history.observe(item?.queueSlot(), item?.playbackTrack(), context, player.isPlaying, end)
+    }
+
     private fun saveQueue(forcePosition: Boolean = false) {
         val checkpoint = checkpoint ?: return
+        history.checkpoint(force = forcePosition && !player.isPlaying)
         val queue = entries ?: List(player.mediaItemCount) { index ->
             val item = player.getMediaItemAt(index)
             val slot = item.queueSlot()
@@ -316,7 +358,7 @@ class PlaybackService : MediaSessionService() {
         val snapshot = QueueSnapshot(
             queue, order.original, player.currentMediaItemIndex.takeIf { queue.isNotEmpty() } ?: -1,
             if (queue.isEmpty() || stopped) 0 else player.currentPosition,
-            order.shuffled, player.playbackRepeat(),
+            order.shuffled, player.playbackRepeat(), context, history.key,
         )
         checkpoint.update(snapshot, player.playWhenReady, forcePosition, SystemClock.elapsedRealtime())?.let(store::save)
     }
@@ -364,6 +406,7 @@ class PlaybackService : MediaSessionService() {
         // The removed session takes Media3's synchronous removal path.
         super.onUpdateNotificationAsync(active, false)
         saveQueue(forcePosition = true)
+        history.finish(PlayEnd.STOPPED)
         checkpoint = null
         store.onTracksRemapped = null
         trackMoves = null
@@ -387,6 +430,7 @@ class PlaybackService : MediaSessionService() {
     private fun nextTrack() {
         if (player.mediaItemCount == 0) return
         val next = nextIndex(player.currentMediaItemIndex, player.mediaItemCount, player.repeatMode == Player.REPEAT_MODE_ALL)
+        if (next == null || next == player.currentMediaItemIndex) history.finish(PlayEnd.MOVED_ON)
         if (next == null) stopAtCurrentTrack() else playAt(next)
     }
 
@@ -413,6 +457,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun skipFailedTrack() {
         val slot = player.currentMediaItem?.queueSlot() ?: return
+        history.finish(PlayEnd.STOPPED)
         failedSlots.add(slot)
         skippedSlots.add(slot)
         publishQueueDetails()
@@ -436,6 +481,8 @@ class PlaybackService : MediaSessionService() {
 
     private fun queueDetails(): Bundle = Bundle().apply {
         putBoolean(EXTRA_SHUFFLE, order.shuffled)
+        putString(EXTRA_PLAY_CONTEXT, context?.encode()?.toString())
+        putString(EXTRA_PLAY_KEY, history.key?.encode()?.toString())
         putBoolean(EXTRA_STOPPED, stopped)
         putIntArray(EXTRA_SKIPPED, skippedSlots.toIntArray())
         player.currentMediaItem?.let { item ->
@@ -477,6 +524,10 @@ class PlaybackService : MediaSessionService() {
                     val selected = slots.indexOf(firstSlot + start)
                     skippedSlots.clear()
                     failedSlots.clear()
+                    history.finish(if (args.getBoolean(EXTRA_HANDOFF)) PlayEnd.STOPPED else PlayEnd.MOVED_ON)
+                    context = args.getString(EXTRA_PLAY_CONTEXT)?.let { PlayContext.decode(JSONObject(it)) }
+                    val key = args.getString(EXTRA_PLAY_KEY)?.let { PlayKey.decode(JSONObject(it)) }
+                    history.restore(slots[selected], key)
                     val paused = args.getBoolean(EXTRA_PAUSED)
                     if (paused) player.pause()
                     player.setMediaItems(items, selected, args.getLong(EXTRA_POSITION).coerceAtLeast(0))
@@ -500,15 +551,24 @@ class PlaybackService : MediaSessionService() {
                 // The Pi only moves the entry in playback order.
                 if (index != to) player.moveMediaItem(index, to)
             }
-            QueueEdit.CLEAR -> checkNotNull(queueEditor).clear()
+            QueueEdit.CLEAR -> {
+                history.finish(PlayEnd.STOPPED)
+                context = null
+                checkNotNull(queueEditor).clear()
+            }
             QueueEdit.JUMP -> {
                 require(index in 0 until count)
                 playAt(index)
             }
             QueueEdit.SHUFFLE -> shuffle(args.getBoolean(EXTRA_SHUFFLE))
-            QueueEdit.PAUSE -> player.pause()
+            QueueEdit.PAUSE -> {
+                player.pause()
+                observeHistory()
+                history.checkpoint(force = true)
+            }
             QueueEdit.RESUME -> if (count > 0) startPlayback() else Unit
             QueueEdit.STOP -> {
+                history.finish(PlayEnd.STOPPED)
                 explicitlyStopping = true
                 stopAtCurrentTrack()
             }
@@ -570,6 +630,7 @@ class PlaybackService : MediaSessionService() {
             } finally {
                 editingQueue = false
             }
+            observeHistory()
             if (edit != QueueEdit.JUMP) entries = null
             if (trackMoves?.readyToReplace() == true) remapQueueTracks(emptyMap())
             publishQueueDetails()
@@ -582,7 +643,8 @@ class PlaybackService : MediaSessionService() {
                     completion?.completed?.complete(Unit)
                 }
             }
-            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            val extras = if (edit == QueueEdit.PAUSE) queueDetails() else Bundle.EMPTY
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, extras))
         }
     }
 }

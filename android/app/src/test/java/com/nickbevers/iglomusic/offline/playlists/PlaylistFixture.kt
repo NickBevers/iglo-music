@@ -12,6 +12,7 @@ import com.nickbevers.iglomusic.offline.db.PlaylistDao
 import com.nickbevers.iglomusic.offline.db.PlaylistEntity
 import com.nickbevers.iglomusic.offline.db.PlaylistEntryEntity
 import com.nickbevers.iglomusic.offline.db.PlaylistRemoteEntity
+import com.nickbevers.iglomusic.offline.db.PlaylistPreview
 import com.nickbevers.iglomusic.offline.db.PlaylistSummary
 import com.nickbevers.iglomusic.offline.db.StoredPlaylist
 import com.nickbevers.iglomusic.offline.download.DownloadScheduler
@@ -133,6 +134,16 @@ internal class FakePlaylistDao : PlaylistDao {
     override fun observeSummaries() = observeAll().map { playlists ->
         playlists.filter { !it.deleted || it.conflict != null }.map { playlist ->
             PlaylistSummary(playlist, entries(playlist.localId).count { !it.unavailable })
+        }
+    }
+
+    override fun observePreviews() = observeAll().map { playlists ->
+        playlists.filterNot { it.deleted }.map { playlist ->
+            val available = entries(playlist.localId).filterNot { it.unavailable }
+            PlaylistPreview(
+                playlist.localId, playlist.serverId, playlist.name, playlist.updatedAt,
+                available.firstOrNull()?.albumId, null, available.joinToString(",") { it.trackId },
+            )
         }
     }
 

@@ -7,6 +7,13 @@ import com.nickbevers.iglomusic.connection.PlayerOrigin
 import com.nickbevers.iglomusic.connection.PlayerTarget
 import com.nickbevers.iglomusic.connection.defaultPlayerNetworkChanges
 import com.nickbevers.iglomusic.playback.Handoff
+import com.nickbevers.iglomusic.playback.PLAY_CHECKPOINT_MS
+import com.nickbevers.iglomusic.playback.PlayContext
+import com.nickbevers.iglomusic.playback.PlayEnd
+import com.nickbevers.iglomusic.playback.PlayKey
+import com.nickbevers.iglomusic.playback.PlayOutput
+import com.nickbevers.iglomusic.playback.PlayRecorder
+import com.nickbevers.iglomusic.offline.history.ListeningHistory
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackRepeat
 import com.nickbevers.iglomusic.playback.PlaybackState
@@ -53,15 +60,24 @@ internal class RemotePlaybackController(
     private val now: () -> Long,
     private val retryDelay: (Long) -> Long = { Random.nextLong(it * 8 / 10, it + 1) },
     private val libraryTrackIds: suspend (Set<String>) -> Set<String>? = { null },
+    private val history: PiPlayHistory? = null,
+    private val savedContext: PiQueueContext? = null,
 ) : PlaybackController {
     constructor(
         scope: CoroutineScope,
         player: PlayerConnection,
         connectivity: ConnectivityManager,
         streamingAccess: StreamingAccess,
+        listeningHistory: ListeningHistory,
+        savedContext: PiQueueContext,
     ) : this(
         scope, player.targets, { it.transport() }, defaultPlayerNetworkChanges(connectivity),
         SystemClock::elapsedRealtime, libraryTrackIds = streamingAccess::libraryTrackIds,
+        history = PiPlayHistory(
+            PlayRecorder(PlayOutput.PI, System::currentTimeMillis, listeningHistory::record),
+            SystemClock::elapsedRealtime,
+        ),
+        savedContext = savedContext,
     )
 
     enum class Connection { Connecting, Live, Stale, Unauthorized, Unreachable }
@@ -78,6 +94,13 @@ internal class RemotePlaybackController(
     private val stateLock = Any()
     private var snapshot = playback.value
     private var sampledAt = 0L
+    private var queueContext: PlayContext? = null
+    private var contextQueue: List<String>? = null
+    private var expectedQueue: List<String>? = null
+    private var editedQueue = false
+    private var historyVersion = 0L
+    private var writingHistory = 0
+    private var persistedQueue: PiQueueContext.Saved? = null
     private val slots = PlayerQueueSlots()
     private var lastOrigin: PlayerOrigin? = null
     private val active = AtomicReference<Session?>()
@@ -101,12 +124,15 @@ internal class RemotePlaybackController(
         }
     }
 
-    override fun play(tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean, startPositionMs: Long?) {
+    override fun play(
+        tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean, startPositionMs: Long?, context: PlayContext?,
+    ) {
         if (tracks.isEmpty()) return clear()
         val duration = tracks.getOrNull(startIndex)?.durationMs
         val body = playBody(tracks, startIndex, shuffle)
         enqueue {
             transport.post("api/play", body)
+            replaceQueueContext(tracks, context, end = PlayEnd.MOVED_ON)
             if (startPositionMs != null) transport.post("api/seek", seekBody(startPositionMs, duration))
         }
     }
@@ -116,18 +142,43 @@ internal class RemotePlaybackController(
         val body = json("tracks" to trackIds(tracks), "next" to next)
         enqueue {
             transport.post("api/queue/add", body)
+            synchronized(stateLock) { editedQueue = true }
             onAdded()
         }
     }
 
-    override fun removeAt(index: Int) = post("api/queue/remove", json("index" to index))
+    override fun removeAt(index: Int) = enqueue {
+        transport.post("api/queue/remove", json("index" to index))
+        synchronized(stateLock) { editedQueue = true }
+    }
     override fun move(from: Int, to: Int) = post("api/queue/move", json("from" to from, "to" to to))
-    override fun clear() = post("api/queue/clear")
-    override fun jumpTo(index: Int) = post("api/jump", json("index" to index))
+    override fun clear() = enqueue {
+        transport.post("api/queue/clear", null)
+        replaceQueueContext(emptyList(), null, end = PlayEnd.STOPPED)
+    }
+    override fun jumpTo(index: Int) = enqueue {
+        transport.post("api/jump", json("index" to index))
+        synchronized(stateLock) {
+            if (snapshot.currentIndex != index) history?.finish(PlayEnd.MOVED_ON) else history?.seek(0)
+        }
+    }
     override fun playPause() = post("api/toggle")
-    override fun next() = post("api/next")
-    override fun previous() = post("api/previous")
-    override fun stop() = post("api/stop")
+    override fun next() = enqueue {
+        transport.post("api/next", null)
+        finishHistory(PlayEnd.MOVED_ON)
+    }
+    override fun previous() = enqueue {
+        transport.post("api/previous", null)
+        synchronized(stateLock) {
+            val position = snapshot.positionMs + if (snapshot.status == PlaybackStatus.PLAYING) now() - sampledAt else 0
+            if (snapshot.currentIndex > 0 && position <= 3_000) history?.finish(PlayEnd.MOVED_ON)
+            else history?.seek(0)
+        }
+    }
+    override fun stop() = enqueue {
+        transport.post("api/stop", null)
+        finishHistory(PlayEnd.STOPPED)
+    }
     fun pause() = post("api/pause")
     override fun setShuffle(enabled: Boolean) = post("api/shuffle", json("on" to enabled))
     override fun setRepeat(repeat: PlaybackRepeat) = post("api/repeat", json("mode" to repeat.name.lowercase()))
@@ -141,11 +192,14 @@ internal class RemotePlaybackController(
             else -> return@enqueue
         }
         transport.post("api/jump", json("index" to index))
+        finishHistory(PlayEnd.MOVED_ON)
     }
 
     override fun seekTo(positionMs: Long) = enqueue {
         val duration = synchronized(stateLock) { snapshot.currentTrack?.durationMs }
-        transport.post("api/seek", seekBody(positionMs, duration))
+        val position = positionMs.coerceAtLeast(0).cappedAtDuration(duration)
+        transport.post("api/seek", seekBody(position, duration))
+        synchronized(stateLock) { history?.seek(position) }
     }
 
     fun setVolume(volume: Int) {
@@ -167,21 +221,35 @@ internal class RemotePlaybackController(
         val transport = transportFor(target)
         val pi = object : Handoff.Pi {
             override suspend fun freshState(): PlaybackState = try {
-                transport.getState().playback
+                val state = transport.getState().playback
+                synchronized(stateLock) {
+                    if (target.origin != lastOrigin) resetOrigin(target.origin)
+                    observeHistory(state.copy(queueSlots = slots.update(state.queue)), target.origin)
+                }
             } catch (error: IOException) {
                 val problem = if (error is PlayerHttpError && error.code == 401) Handoff.Problem.PI_TOKEN
                     else Handoff.Problem.PI_UNREACHABLE
                 throw Handoff.Failed(problem)
             }
 
-            override suspend fun pause() = command("api/pause")
-            override suspend fun play(queue: Handoff.Queue) =
+            override suspend fun pause() {
+                command("api/pause")
+                synchronized(stateLock) { history?.pause() }
+            }
+            override suspend fun play(queue: Handoff.Queue) {
                 command("api/play", playBody(queue.tracks, queue.index, false))
+                replaceQueueContext(
+                    queue.tracks, queue.context, key = queue.playKey, index = queue.index, end = PlayEnd.STOPPED,
+                )
+            }
             override suspend fun seek(positionMs: Long) = command("api/seek", seekBody(positionMs, null))
             override suspend fun repeat(repeat: PlaybackRepeat) =
                 command("api/repeat", json("mode" to repeat.name.lowercase()))
             override suspend fun resume() = command("api/resume")
-            override suspend fun stop() = command("api/stop")
+            override suspend fun stop() {
+                command("api/stop")
+                finishHistory(PlayEnd.STOPPED)
+            }
 
             private suspend fun command(path: String, body: JSONObject? = null) {
                 try {
@@ -198,7 +266,7 @@ internal class RemotePlaybackController(
             }
         }
         try {
-            block(pi)
+            historyWrite { block(pi) }
         } finally {
             active.get()?.requestState()
         }
@@ -219,14 +287,8 @@ internal class RemotePlaybackController(
 
     private suspend fun connect(target: PlayerTarget?) {
         val origin = target?.origin
-        if (origin != lastOrigin) {
-            lastOrigin = origin
-            synchronized(stateLock) {
-                slots.update(emptyList())
-                snapshot = PlaybackState()
-                playback.value = snapshot
-            }
-            playerVolume.value = 100
+        synchronized(stateLock) {
+            if (origin != lastOrigin) resetOrigin(origin)
         }
         if (target == null) {
             connectionState.value = Connection.Unreachable
@@ -249,6 +311,10 @@ internal class RemotePlaybackController(
             errors.tryEmit("The player token was rejected.")
         } finally {
             session.deactivate()
+            synchronized(stateLock) {
+                history?.disconnect()
+                persistQueue(snapshot)
+            }
         }
     }
 
@@ -290,6 +356,15 @@ internal class RemotePlaybackController(
                     }
                 }
             }
+            if (history != null) launch {
+                playback.map { it.status }.distinctUntilChanged().collectLatest { status ->
+                    if (status != PlaybackStatus.PLAYING) return@collectLatest
+                    while (true) {
+                        delay(PLAY_CHECKPOINT_MS)
+                        requestState()
+                    }
+                }
+            }
             launch {
                 lastRead.collectLatest { readAt ->
                     delay((readAt + 90_000 - now()).coerceAtLeast(0))
@@ -320,7 +395,7 @@ internal class RemotePlaybackController(
 
         suspend fun execute(command: suspend Session.() -> Unit) {
             try {
-                writes.withLock { command(this) }
+                writes.withLock { historyWrite { command(this) } }
             } catch (error: IOException) {
                 if (error is PlayerHttpError && error.code == 401) throw Unauthorized()
                 reportCommandFailure(error)
@@ -390,11 +465,16 @@ internal class RemotePlaybackController(
 
         private suspend fun fetch(): Boolean =
             try {
+                val version = synchronized(stateLock) { historyVersion }
                 val received = transport.getState()
                 currentCoroutineContext().ensureActive()
                 val state = received.playback
                 synchronized(stateLock) {
-                    snapshot = state.copy(queueSlots = slots.update(state.queue))
+                    val observed = state.copy(queueSlots = slots.update(state.queue))
+                    val origin = lastOrigin
+                    snapshot = if (writingHistory == 0 && historyVersion == version && origin != null) {
+                        observeHistory(observed, origin)
+                    } else observed.copy(context = queueContext, playKey = history?.key)
                     sampledAt = now()
                     playback.value = snapshot
                 }
@@ -421,9 +501,101 @@ internal class RemotePlaybackController(
 
         private fun updateHealth() {
             if (active.get() !== this) return
-            if (now() - lastRead.value >= 90_000) connectionState.value = Connection.Stale
-            else if (failed) connectionState.value = Connection.Unreachable
+            if (now() - lastRead.value >= 90_000) {
+                if (connectionState.value != Connection.Stale) synchronized(stateLock) {
+                    history?.disconnect()
+                    persistQueue(snapshot)
+                }
+                connectionState.value = Connection.Stale
+            } else if (failed) connectionState.value = Connection.Unreachable
         }
+    }
+
+    private suspend fun <T> historyWrite(command: suspend () -> T): T {
+        synchronized(stateLock) { writingHistory++ }
+        try {
+            return command()
+        } finally {
+            synchronized(stateLock) {
+                writingHistory--
+                historyVersion++
+            }
+        }
+    }
+
+    private fun finishHistory(end: PlayEnd) {
+        synchronized(stateLock) {
+            history?.finish(end)
+            persistQueue(snapshot)
+        }
+    }
+
+    private fun resetOrigin(origin: PlayerOrigin?) {
+        history?.replace(end = PlayEnd.STOPPED)
+        lastOrigin = origin
+        queueContext = null
+        persistedQueue = null
+        contextQueue = null
+        expectedQueue = null
+        editedQueue = false
+        slots.update(emptyList())
+        snapshot = PlaybackState()
+        playback.value = snapshot
+        playerVolume.value = 100
+    }
+
+    private fun replaceQueueContext(
+        tracks: List<PlaybackTrack>,
+        context: PlayContext?,
+        key: PlayKey? = null,
+        index: Int = -1,
+        end: PlayEnd,
+    ) = synchronized(stateLock) {
+        val trackId = tracks.getOrNull(index)?.id
+        history?.replace(key, trackId, end)
+        val ids = tracks.map { it.id }.sorted()
+        contextQueue = ids
+        expectedQueue = ids
+        editedQueue = false
+        queueContext = context
+        persistedQueue = null
+        lastOrigin?.let { savedContext?.save(it, ids, PiQueueContext.Saved(context, key, trackId, index)) }
+    }
+
+    private fun observeHistory(state: PlaybackState, origin: PlayerOrigin): PlaybackState {
+        val ids = state.queue.map { it.id }.sorted()
+        val expected = expectedQueue
+        expectedQueue = null
+        if (expected != null && ids != expected) history?.replace(end = PlayEnd.STOPPED)
+        if (contextQueue != ids) {
+            if (!editedQueue) {
+                val saved = savedContext?.load(origin, ids)
+                queueContext = saved?.context
+                if (contextQueue == null && saved?.playKey != null && state.currentIndex == saved.index &&
+                    state.currentTrack?.id == saved.trackId &&
+                    (state.repeat == PlaybackRepeat.OFF || state.positionMs >= saved.positionMs)
+                ) history?.replace(saved.playKey, saved.trackId, PlayEnd.STOPPED)
+            }
+            contextQueue = ids
+            persistedQueue = null
+        }
+        editedQueue = false
+        history?.observe(state, queueContext)
+        persistQueue(state)
+        return state.copy(context = queueContext, playKey = history?.key)
+    }
+
+    private fun persistQueue(state: PlaybackState) {
+        val origin = lastOrigin ?: return
+        val ids = contextQueue ?: return
+        val key = history?.key
+        val prior = persistedQueue
+        if (prior != null && prior.context == queueContext && prior.playKey == key &&
+            prior.trackId == state.currentTrack?.id && prior.index == state.currentIndex
+        ) return
+        val value = PiQueueContext.Saved(queueContext, key, state.currentTrack?.id, state.currentIndex, state.positionMs)
+        savedContext?.save(origin, ids, value)
+        persistedQueue = value
     }
 
     private fun reportCommandFailure(error: IOException) {

@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 @OptIn(UnstableApi::class)
 internal class LocalPlaybackController(
@@ -110,10 +111,12 @@ internal class LocalPlaybackController(
         startIndex: Int,
         shuffle: Boolean,
         startPositionMs: Long?,
+        context: PlayContext?,
     ) {
         if (tracks.isEmpty()) clear() else editTracks(QueueEdit.PLAY, tracks) {
             putInt(EXTRA_INDEX, startIndex)
             putBoolean(EXTRA_SHUFFLE, shuffle)
+            putString(EXTRA_PLAY_CONTEXT, context?.encode()?.toString())
             if (startPositionMs != null) putLong(EXTRA_POSITION, startPositionMs)
         }
     }
@@ -193,8 +196,11 @@ internal class LocalPlaybackController(
     override suspend fun pauseForHandoff(): PlaybackState = handoffController { controller ->
         readState(controller)
         val before = state.value
-        controller.handoffEdit(QueueEdit.PAUSE)
-        before
+        val extras = controller.handoffEdit(QueueEdit.PAUSE)
+        before.copy(
+            context = extras.getString(EXTRA_PLAY_CONTEXT)?.let { PlayContext.decode(JSONObject(it)) },
+            playKey = extras.getString(EXTRA_PLAY_KEY)?.let { PlayKey.decode(JSONObject(it)) },
+        )
     }
 
     override suspend fun playForHandoff(queue: Handoff.Queue, repeat: PlaybackRepeat, paused: Boolean) =
@@ -205,10 +211,16 @@ internal class LocalPlaybackController(
                 putLong(EXTRA_POSITION, queue.positionMs)
                 putInt(EXTRA_REPEAT, repeat.mediaRepeat())
                 putBoolean(EXTRA_PAUSED, paused)
+                putBoolean(EXTRA_HANDOFF, true)
+                putString(EXTRA_PLAY_CONTEXT, queue.context?.encode()?.toString())
+                putString(EXTRA_PLAY_KEY, queue.playKey?.encode()?.toString())
             }
+            Unit
         }
 
-    override suspend fun resumeForHandoff() = handoffController { it.handoffEdit(QueueEdit.RESUME) }
+    override suspend fun resumeForHandoff() {
+        handoffController { it.handoffEdit(QueueEdit.RESUME) }
+    }
 
     override suspend fun stopForHandoff() = handoffController { controller ->
         val stop = QueueStop()
@@ -240,22 +252,21 @@ internal class LocalPlaybackController(
             }
         }
 
-    private suspend fun MediaController.handoffEdit(edit: QueueEdit, arguments: Bundle.() -> Unit = {}) {
+    private suspend fun MediaController.handoffEdit(edit: QueueEdit, arguments: Bundle.() -> Unit = {}): Bundle {
         val result = sendCustomCommand(queueCommand, Bundle().apply {
             putString(EXTRA_EDIT, edit.name)
             arguments()
         })
-        val ok = suspendCancellableCoroutine<Boolean> { ready ->
+        return suspendCancellableCoroutine<Bundle?> { ready ->
             result.addListener({
-                val success = try {
-                    !result.isCancelled && Futures.getDone(result).resultCode == SessionResult.RESULT_SUCCESS
+                val response = try {
+                    if (result.isCancelled) null else Futures.getDone(result)
                 } catch (_: ExecutionException) {
-                    false
+                    null
                 }
-                ready.resume(success)
+                ready.resume(response?.takeIf { it.resultCode == SessionResult.RESULT_SUCCESS }?.extras)
             }, ContextCompat.getMainExecutor(context))
-        }
-        if (!ok) throw Handoff.Failed(Handoff.Problem.PHONE)
+        } ?: throw Handoff.Failed(Handoff.Problem.PHONE)
     }
 
     override fun next() = command(action = MediaController::seekToNext)
@@ -388,6 +399,8 @@ internal class LocalPlaybackController(
         }
         mutableState.value = PlaybackState(
             status = status,
+            context = extras.getString(EXTRA_PLAY_CONTEXT)?.let { PlayContext.decode(JSONObject(it)) },
+            playKey = extras.getString(EXTRA_PLAY_KEY)?.let { PlayKey.decode(JSONObject(it)) },
             positionMs = if (status == PlaybackStatus.STOPPED) 0 else controller.currentPosition,
             queue = displayQueue,
             queueSlots = queueSlots,

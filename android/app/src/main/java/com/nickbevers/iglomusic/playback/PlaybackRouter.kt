@@ -40,8 +40,9 @@ internal class PlaybackRouter(
     override val queueErrors = active.flatMapLatest { it.queueErrors }
 
     override fun playableTracks(tracks: List<PlaybackTrack>) = active.flatMapLatest { it.playableTracks(tracks) }
-    override fun play(tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean, startPositionMs: Long?) =
-        active.value.play(tracks, startIndex, shuffle, startPositionMs)
+    override fun play(
+        tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean, startPositionMs: Long?, context: PlayContext?,
+    ) = active.value.play(tracks, startIndex, shuffle, startPositionMs, context)
     override fun stop() = active.value.stop()
     override fun addToQueue(tracks: List<PlaybackTrack>, next: Boolean, onAdded: () -> Unit) =
         active.value.addToQueue(tracks, next, onAdded)

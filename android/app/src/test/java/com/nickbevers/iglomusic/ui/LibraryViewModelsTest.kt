@@ -22,12 +22,15 @@ import com.nickbevers.iglomusic.offline.db.DownloadEntity
 import com.nickbevers.iglomusic.offline.db.DownloadState
 import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.download.NoOpDownloadScheduler
+import com.nickbevers.iglomusic.offline.history.ListeningHistory
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.secure.FakeTokenStore
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.connect.ConnectState
 import com.nickbevers.iglomusic.ui.connect.ConnectViewModel
+import com.nickbevers.iglomusic.ui.home.HomeShelf
+import com.nickbevers.iglomusic.offline.history.MemoryPlayEventDao
 import com.nickbevers.iglomusic.ui.home.HomeViewModel
 import com.nickbevers.iglomusic.ui.library.LibraryCategory
 import com.nickbevers.iglomusic.ui.library.LibraryViewModel
@@ -42,9 +45,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -85,7 +90,7 @@ class LibraryViewModelsTest {
     }
 
     @Test
-    fun homeOffersConnectionAndRetriesAnErrorWithoutReloadingAfterSuccess() = runTest {
+    fun homeOffersConnectionAndRetriesAnErrorWithoutReloadingTheCatalogOnFilterChanges() = runTest {
         val token = FakeTokenStore("test-token")
         val responseCode = AtomicInteger(503)
         val requests = ConcurrentLinkedQueue<String>()
@@ -95,29 +100,59 @@ class LibraryViewModelsTest {
             when {
                 request.header("Authorization") != "Bearer ${token.read()}" -> request.reply(401, "{}")
                 path == "/api/status" -> request.reply(200, STATUS_JSON)
-                path == "/api/albums" && responseCode.get() == 200 -> request.reply(200, "[]")
-                path == "/api/albums" -> request.reply(responseCode.get(), """{"error":"unavailable"}""")
+                path == "/api/tracks" && responseCode.get() == 200 -> request.reply(200, "[]")
+                path == "/api/tracks" -> request.reply(responseCode.get(), """{"error":"unavailable"}""")
                 else -> request.reply(404, "{}")
             }
         }).use { server ->
-            val home = HomeViewModel()
-            home.albums.show(null)
-            assertSame(LibraryState.NeedsConnection, home.albums.state.value)
+            val home = homeModel()
+            home.show(null)
+            assertSame(LibraryState.NeedsConnection, home.state.awaitResult())
 
             val source = LibrarySource(connection(server.address, token))
-            home.albums.show(source)
-            assertSame(LibraryState.Loading, home.albums.state.value)
-            assertEquals(LibraryState.Error(R.string.library_server_error), home.albums.state.awaitResult())
+            home.show(source)
+            assertEquals(LibraryState.Error(R.string.library_server_error), home.state.awaitResult())
 
             responseCode.set(200)
-            home.albums.retry()
-            assertSame(LibraryState.Loading, home.albums.state.value)
-            val loaded = home.albums.state.awaitResult() as LibraryState.Loaded
-            assertEquals(emptyList<Any>(), loaded.data)
-            home.albums.show(source)
-            assertSame(loaded, home.albums.state.value)
-            assertEquals(listOf("/api/status", "/api/albums", "/api/status", "/api/albums"), requests.toList())
+            home.retry()
+            val loaded = home.state.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
+            assertTrue(loaded.data.shelves.isEmpty())
+            home.selectDownloaded(true)
+            val filtered = home.state.awaitValue { it is LibraryState.Loaded && it.data.downloaded } as LibraryState.Loaded
+            assertEquals(listOf("saved"), (filtered.data.shelves.single() as HomeShelf.Songs).tracks.map { it.id })
+            home.hide()
+            home.show(source)
+            assertSame(filtered, home.state.value)
+            advanceTimeBy(600)
+            runCurrent()
+            home.hide()
+            assertEquals(listOf("/api/status", "/api/tracks", "/api/status", "/api/tracks"), requests.toList())
         }
+    }
+
+    @Test
+    fun homeForcesDownloadedWhenTheLibraryIsUnreachableAndStopsReadingWhenHidden() = runTest {
+        val port = ServerSocket().use {
+            it.bind(InetSocketAddress("127.0.0.1", 0))
+            it.localPort
+        }
+        val selection = MutableStateFlow(false)
+        val changes = MutableStateFlow(0)
+        val dao = MemoryPlayEventDao()
+        val home = homeModel(selection, changes, dao)
+        val connection = connection(LibraryAddress.parse("http://127.0.0.1:$port"), FakeTokenStore())
+
+        home.show(LibrarySource(connection))
+        val loaded = home.state.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
+        assertTrue(loaded.offline)
+        assertTrue(loaded.data.downloaded)
+        assertEquals(false, selection.value)
+        assertEquals(listOf("saved"), (loaded.data.shelves.single() as HomeShelf.Songs).tracks.map { it.id })
+
+        home.hide()
+        changes.value++
+        runCurrent()
+        assertEquals(1, dao.scoreReads)
     }
 
     @Test
@@ -690,9 +725,10 @@ class LibraryViewModelsTest {
         FakeLibrary({ it.reply(401, "{}") }).use { home ->
             TestTlsLibrary("other-library").use { away ->
                 connection.save(home.address, away.address, fingerprint = LIBRARY_PIN)
-                val browse = HomeViewModel()
-                browse.albums.show(LibrarySource(connection))
-                assertEquals(LibraryState.Error(R.string.library_key_changed), browse.albums.state.awaitResult())
+                val browse = homeModel()
+                browse.show(LibrarySource(connection))
+                assertEquals(LibraryState.Error(R.string.library_key_changed), browse.state.awaitResult())
+                browse.hide()
 
                 val model = ConnectViewModel(connection, token, onTokenRemoved = {})
                 assertEquals(true, model.hasToken.awaitValue { it != null })
@@ -709,6 +745,21 @@ class LibraryViewModelsTest {
                 assertEquals(1, connection.client(away.address).status().tracks)
             }
         }
+    }
+
+    private suspend fun TestScope.homeModel(
+        selection: MutableStateFlow<Boolean> = MutableStateFlow(false),
+        changes: StateFlow<Int> = MutableStateFlow(0),
+        dao: MemoryPlayEventDao = MemoryPlayEventDao(),
+    ): HomeViewModel {
+        val history = ListeningHistory(
+            dao, { it() }, backgroundScope, { 1000L }, { 1000L }, {},
+            io = StandardTestDispatcher(testScheduler),
+        )
+        return HomeViewModel(
+            offlineRepository(backgroundScope).downloadedLibrary,
+            flowOf(emptyList()), changes, history, emptyFlow<Unit>(), selection,
+        )
     }
 
     private suspend fun offlineRepository(scope: CoroutineScope): OfflineRepository {

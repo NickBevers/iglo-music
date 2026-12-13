@@ -58,7 +58,8 @@ import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.frame.bottomnavigation.BottomNavigation
 import com.nickbevers.iglomusic.ui.frame.topbar.FrameTopBar
 import com.nickbevers.iglomusic.ui.help.HelpDialog
-import com.nickbevers.iglomusic.ui.home.HomeScreen
+import com.nickbevers.iglomusic.ui.home.HomeViewModel
+import com.nickbevers.iglomusic.ui.home.homescreen.HomeScreen
 import com.nickbevers.iglomusic.ui.library.LibraryScreen
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.library.detail.LibraryDetailScreen
@@ -72,7 +73,7 @@ import com.nickbevers.iglomusic.ui.playerconnect.PlayerConnectScreen
 import com.nickbevers.iglomusic.ui.playerconnect.PlayerConnectViewModel
 import com.nickbevers.iglomusic.ui.playback.PlaybackViewModel
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult
-import com.nickbevers.iglomusic.ui.settings.SettingsDialog
+import com.nickbevers.iglomusic.ui.settings.settingsdialog.SettingsDialog
 import com.nickbevers.iglomusic.ui.playlists.PlaylistEvent
 import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
 import com.nickbevers.iglomusic.ui.playlists.playlistdetail.PlaylistDetailScreen
@@ -361,10 +362,16 @@ internal fun IgloFrame(
                         model.covers,
                         connectFromContent,
                         scrollToTop.getValue(Tab.HOME),
-                        onAlbum = { id ->
+                        downloads = downloads,
+                        controller = playback.controller,
+                        onQueueAdd = onQueueAdd,
+                        onPlaylistAdd = playlists::add,
+                        onOpen = { kind, id ->
                             switchTab(Tab.HOME, Tab.LIBRARY)
-                            openDetail(DetailKind.ALBUM, id)
+                            openDetail(kind, id)
                         },
+                        model = viewModel { HomeViewModel(app) },
+                        visible = destination?.route == Routes.HOME,
                     )
                 }
             }

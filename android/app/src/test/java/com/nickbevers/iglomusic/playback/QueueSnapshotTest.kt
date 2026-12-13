@@ -50,6 +50,22 @@ class QueueSnapshotTest {
     }
 
     @Test
+    fun contextAndTheCurrentPlaySurviveAStoreRestart() = runBlocking {
+        val file = folder.root.resolve("queue.json")
+        val withContext = saved.copy(
+            context = PlayContext(PlayContextKind.PLAYLIST, "mix"),
+            playKey = PlayKey("event", 500L, PlayOutput.PI),
+        )
+        QueueFile(file).write(withContext)
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            assertEquals(withContext, QueueStore(file, scope).load())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun movedIdsAreWrittenToTheSavedQueueWithoutChangingItsOrderOrPosition() = runBlocking {
         val file = folder.root.resolve("queue.json")
         QueueFile(file).write(saved)
@@ -156,12 +172,14 @@ class QueueSnapshotTest {
         file.writeText(JSONObject(saved.contents.encode("unused")).apply {
             remove("version")
             remove("revision")
+            remove("context")
             put("index", saved.index)
             put("positionMs", saved.positionMs)
             put("repeat", saved.repeat.name)
         }.toString())
         val disk = QueueFile(file)
         assertEquals(saved, disk.read())
+        assertNull(disk.read().context)
         val advanced = saved.copy(positionMs = 20_000)
         disk.write(advanced)
         assertEquals(advanced, QueueFile(file).read())

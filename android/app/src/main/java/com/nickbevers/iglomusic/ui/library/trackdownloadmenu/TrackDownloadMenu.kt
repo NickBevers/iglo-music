@@ -43,6 +43,7 @@ internal fun TrackDownloadMenu(
     showDownloadActions: Boolean = true,
     allowDownload: Boolean = true,
     menuState: MutableState<Boolean> = remember(id) { mutableStateOf(false) },
+    anchor: (@Composable () -> Unit)? = null,
     extraItems: @Composable ColumnScope.() -> Unit = {},
 ) {
     var expanded by menuState
@@ -50,15 +51,17 @@ internal fun TrackDownloadMenu(
     val item = PinEntity(PinKind.SONG, id, title, artist, 0, null)
     val action = if (showDownloadActions) state?.actionFor(id) else null
     Box {
-        IconButton(
-            onClick = { expanded = true },
-            modifier = Modifier.size(48.dp),
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_download_more),
-                stringResource(R.string.download_song_more, title),
-            )
-        }
+        if (anchor == null) {
+            IconButton(
+                onClick = { expanded = true },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_download_more),
+                    stringResource(R.string.download_song_more, title),
+                )
+            }
+        } else anchor()
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             if (onOpenAlbum != null) {
                 DropdownMenuItem(

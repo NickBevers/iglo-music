@@ -19,6 +19,8 @@ import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.db.StoredPlaylist
 import com.nickbevers.iglomusic.offline.playlists.playbackTrack
+import com.nickbevers.iglomusic.playback.PlayContext
+import com.nickbevers.iglomusic.playback.PlayContextKind
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
@@ -63,7 +65,7 @@ internal fun PlaylistDetailScreen(
     val tracks = if (copy == null) pinned else remember(entries, playlist?.deleted) {
         if (playlist?.deleted == true) emptyList() else entries.map { it.playbackTrack() }
     }
-    val playback = rememberPlaybackList(controller, tracks, onQueueAdd)
+    val playback = rememberPlaybackList(controller, tracks, onQueueAdd, PlayContext(PlayContextKind.PLAYLIST, localId))
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
     val editable = playlist != null && playlist.conflict == null && !playlist.deleted
     val title = playlist?.name ?: savedPin?.title

@@ -17,6 +17,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.playback.PlayContext
+import com.nickbevers.iglomusic.playback.PlayContextKind
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult
@@ -87,6 +89,7 @@ internal fun LibraryScreen(
         val tracks = (search as? LibraryState.Loaded)?.data?.tracks.orEmpty()
         val playback = rememberPlaybackList(
             playbackController, remember(tracks) { tracks.map(PlaybackTrack::from) }, onQueueAdd,
+            PlayContext(PlayContextKind.SONGS),
         )
         search.gridContent(onConnect, model.search::retry) { loaded ->
             val (artists, albums, tracks) = loaded.data
@@ -118,6 +121,7 @@ internal fun LibraryScreen(
                 val tracks = (songs as? LibraryState.Loaded)?.data.orEmpty()
                 val playback = rememberPlaybackList(
                     playbackController, remember(tracks) { tracks.map(PlaybackTrack::from) }, onQueueAdd,
+                    PlayContext(PlayContextKind.SONGS),
                 )
                 songs.gridContent(onConnect, model::retrySongs) { loaded ->
                     fullWidth("song-controls") {

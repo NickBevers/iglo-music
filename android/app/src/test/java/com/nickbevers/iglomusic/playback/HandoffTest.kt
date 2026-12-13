@@ -38,6 +38,25 @@ class HandoffTest {
     }
 
     @Test
+    fun keepsContextInBothDirectionsAndOnlyTransfersTheCurrentPlayIfItIsKept() = runTest {
+        val context = PlayContext(PlayContextKind.PLAYLIST, "mix")
+        val key = PlayKey("event", 500L, PlayOutput.PHONE)
+        val away = Rig(context = context, playKey = key)
+        val back = Rig(context = context, playKey = key)
+        val missing = Rig(confirmed = setOf("a", "c"), context = context, playKey = key)
+
+        assertNull(away.handoff.move(PlaybackMode.REMOTE).problem)
+        assertNull(back.handoff.move(PlaybackMode.LOCAL).problem)
+        assertNull(missing.handoff.move(PlaybackMode.REMOTE).problem)
+        assertEquals(context, away.piQueue?.context)
+        assertEquals(context, back.phoneQueue?.context)
+        assertEquals(context, missing.piQueue?.context)
+        assertEquals(key, away.piQueue?.playKey)
+        assertEquals(key, back.phoneQueue?.playKey)
+        assertNull(missing.piQueue?.playKey)
+    }
+
+    @Test
     fun nothingPlayableLeavesTheModeAloneInEitherDirection() = runTest {
         val away = Rig(confirmed = emptySet())
         val phoneResult = away.handoff.move(PlaybackMode.REMOTE)
@@ -185,6 +204,8 @@ class HandoffTest {
 
     private class Rig(
         confirmed: Set<String>? = setOf("a", "b", "c"),
+        context: PlayContext? = null,
+        playKey: PlayKey? = null,
         phoneIds: Set<String> = setOf("a", "b", "c"),
         status: PlaybackStatus = PlaybackStatus.PLAYING,
         readDelay: Long = 0,
@@ -202,7 +223,7 @@ class HandoffTest {
         val calls = mutableListOf<String>()
         val source = PlaybackState(
             status, 9_000, listOf("a", "b", "c").map(::handoffTrack),
-            currentIndex = 1, shuffle = true, repeat = PlaybackRepeat.ALL,
+            currentIndex = 1, shuffle = true, repeat = PlaybackRepeat.ALL, context = context, playKey = playKey,
         )
         var mode: PlaybackMode? = null
         private var piPaused = false

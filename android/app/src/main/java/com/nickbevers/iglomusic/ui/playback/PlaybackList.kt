@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.playback.PlayContext
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.playback.supportsPlaybackFormat
@@ -36,8 +37,12 @@ internal class PlaybackList(
     val tracks: List<PlaybackTrack?>,
     private val playableIds: Set<String>,
     private val currentId: String?,
+    private val context: PlayContext? = null,
     private val onQueueAdd: (QueueAddResult) -> Unit = {},
 ) {
+    fun withTracks(newTracks: List<PlaybackTrack>, context: PlayContext): PlaybackList =
+        PlaybackList(controller, newTracks, playableIds, currentId, context, onQueueAdd)
+
     private fun canPlay(track: PlaybackTrack?) = track != null && track.id in playableIds
 
     val canStart: Boolean = tracks.any(::canPlay)
@@ -78,7 +83,7 @@ internal class PlaybackList(
         if (!canPlay(tracks[index])) return
         val queue = tracks.filterNotNull()
         val start = (0 until index).count { tracks[it] != null }
-        controller.play(queue, start, shuffle)
+        controller.play(queue, start, shuffle, context = context)
     }
 }
 
@@ -87,6 +92,7 @@ internal fun rememberPlaybackList(
     controller: PlaybackController,
     tracks: List<PlaybackTrack?>,
     onQueueAdd: (QueueAddResult) -> Unit,
+    context: PlayContext? = null,
 ): PlaybackList {
     val availability = remember(controller, tracks) { controller.playableTracks(tracks.filterNotNull()) }
     val playable by availability.collectAsStateWithLifecycle(emptySet())
@@ -94,7 +100,7 @@ internal fun rememberPlaybackList(
         controller.state.map { it.currentTrack?.id }.distinctUntilChanged()
     }
     val currentId by current.collectAsStateWithLifecycle(null)
-    return remember(controller, tracks, playable, currentId, onQueueAdd) {
-        PlaybackList(controller, tracks, playable, currentId, onQueueAdd)
+    return remember(controller, tracks, playable, currentId, onQueueAdd, context) {
+        PlaybackList(controller, tracks, playable, currentId, context, onQueueAdd)
     }
 }

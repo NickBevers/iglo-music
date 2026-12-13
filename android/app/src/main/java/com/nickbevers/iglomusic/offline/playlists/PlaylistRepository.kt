@@ -51,6 +51,7 @@ internal class PlaylistRepository(
     }.distinctUntilChanged()
 
     val summaries = dao.observeSummaries().distinctUntilChanged()
+    val previews = dao.observePreviews().distinctUntilChanged()
 
     fun observe(id: String) = dao.observe(id).distinctUntilChanged()
 

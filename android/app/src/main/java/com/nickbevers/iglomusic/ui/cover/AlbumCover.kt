@@ -16,6 +16,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -36,12 +37,13 @@ internal fun AlbumCover(
     description: String?,
     modifier: Modifier = Modifier,
     offline: OfflineRepository? = null,
+    shape: Shape = RoundedCornerShape(IgloRadii.sm),
 ) {
     val label = if (description == null) Modifier else Modifier.semantics {
         contentDescription = description
     }
     BoxWithConstraints(
-        modifier.aspectRatio(1f).clip(RoundedCornerShape(IgloRadii.sm))
+        modifier.aspectRatio(1f).clip(shape)
             .background(LocalIgloColors.current.raised).then(label),
         contentAlignment = Alignment.Center,
     ) {

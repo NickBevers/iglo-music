@@ -25,6 +25,16 @@ data class PlaylistSummary(
     val trackCount: Int,
 )
 
+data class PlaylistPreview(
+    val localId: String,
+    val serverId: String?,
+    val name: String,
+    val updatedAt: Long,
+    val albumId: String?,
+    val downloadedAlbumId: String?,
+    val artworkTrackIds: String? = null,
+)
+
 @Dao
 interface PlaylistDao {
     @Query("SELECT * FROM playlist ORDER BY name COLLATE NOCASE, localId")
@@ -39,6 +49,25 @@ interface PlaylistDao {
         ORDER BY name COLLATE NOCASE, localId
     """)
     fun observeSummaries(): Flow<List<PlaylistSummary>>
+
+    @Query("""
+        SELECT localId, serverId, name, updatedAt,
+            (SELECT entry.albumId FROM playlist_entry AS entry
+             WHERE entry.localId = playlist.localId AND NOT entry.remote AND NOT entry.unavailable
+             ORDER BY entry.position LIMIT 1) AS albumId,
+            (SELECT entry.albumId FROM playlist_entry AS entry
+             JOIN download ON download.trackId = entry.trackId
+             WHERE entry.localId = playlist.localId AND NOT entry.remote AND download.state = 'DONE'
+             ORDER BY entry.position LIMIT 1) AS downloadedAlbumId,
+            (SELECT GROUP_CONCAT(trackId) FROM (
+                SELECT entry.trackId FROM playlist_entry AS entry
+                WHERE entry.localId = playlist.localId AND NOT entry.remote AND NOT entry.unavailable
+                ORDER BY entry.position
+            )) AS artworkTrackIds
+        FROM playlist WHERE NOT deleted
+        ORDER BY updatedAt DESC, localId
+    """)
+    fun observePreviews(): Flow<List<PlaylistPreview>>
 
     @Transaction
     @Query("SELECT * FROM playlist WHERE localId = :id")

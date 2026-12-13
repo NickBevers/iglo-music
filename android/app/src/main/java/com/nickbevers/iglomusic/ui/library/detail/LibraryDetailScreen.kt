@@ -25,6 +25,8 @@ import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.model.AlbumView
+import com.nickbevers.iglomusic.playback.PlayContext
+import com.nickbevers.iglomusic.playback.PlayContextKind
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.library.detail.playactions.PlayActions
@@ -89,6 +91,11 @@ internal fun LibraryDetailScreen(
     val playback = rememberPlaybackList(
         playbackController, if (tracks == null) localTracks else remember(tracks) { tracks.map(PlaybackTrack::from) },
         onQueueAdd,
+        when (kind) {
+            DetailKind.ALBUM -> PlayContext(PlayContextKind.ALBUM, id)
+            DetailKind.ARTIST -> PlayContext(PlayContextKind.ARTIST, id)
+            else -> null
+        },
     )
 
     if (fallback != null) {

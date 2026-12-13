@@ -33,7 +33,13 @@ internal class Handoff(
         suspend fun stop()
     }
 
-    data class Queue(val tracks: List<PlaybackTrack>, val index: Int, val positionMs: Long)
+    data class Queue(
+        val tracks: List<PlaybackTrack>,
+        val index: Int,
+        val positionMs: Long,
+        val context: PlayContext? = null,
+        val playKey: PlayKey? = null,
+    )
 
     enum class Problem { PI_UNREACHABLE, PI_TOKEN, PI_QUEUE, NOTHING_PLAYABLE, AVAILABILITY_TIMEOUT, PHONE, TRANSFER }
     class Failed(val problem: Problem) : IOException()
@@ -132,7 +138,8 @@ internal class Handoff(
         val (kept, dropped) = queue.withIndex().partition { it.value.id in ids }
         val index = kept.indexOfFirst { it.index >= currentIndex }.coerceAtLeast(0)
         val position = positionMs.takeIf { kept.getOrNull(index)?.index == currentIndex } ?: 0
-        return Selection(Queue(kept.map { it.value }, index, position), dropped.map { it.value.title })
+        val key = playKey.takeIf { kept.getOrNull(index)?.index == currentIndex }
+        return Selection(Queue(kept.map { it.value }, index, position, context, key), dropped.map { it.value.title })
     }
 
     private fun problem(error: IOException) = (error as? Failed)?.problem ?: Problem.TRANSFER

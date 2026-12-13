@@ -7,6 +7,11 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val releaseStoreFile = providers.gradleProperty("igloReleaseStoreFile").orNull
+val releaseStorePassword = providers.gradleProperty("igloReleaseStorePassword").orNull
+val releaseKeyAlias = providers.gradleProperty("igloReleaseKeyAlias").orNull
+val releaseKeyPassword = providers.gradleProperty("igloReleaseKeyPassword").orNull
+
 android {
     namespace = "com.nickbevers.iglomusic"
     compileSdk = 36
@@ -16,8 +21,8 @@ android {
         applicationId = "com.nickbevers.iglomusic"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "0.3.0"
         testInstrumentationRunner = "com.nickbevers.iglomusic.IsolatedTestRunner"
     }
 
@@ -27,9 +32,36 @@ android {
         compose = true
     }
 
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    val releaseSigning = if (
+        !releaseStoreFile.isNullOrBlank() && !releaseStorePassword.isNullOrEmpty() &&
+        !releaseKeyAlias.isNullOrBlank() && !releaseKeyPassword.isNullOrEmpty()
+    ) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseStoreFile)
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    } else {
+        null
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+        }
+        release {
+            signingConfig = releaseSigning
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // AGP 8.13.2 exposes VCS metadata settings per build type. Checked 2026-12-13.
+            vcsInfo.include = false
         }
     }
 

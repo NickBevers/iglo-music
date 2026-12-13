@@ -85,7 +85,32 @@ aplay -L
 
 ## Personal releases
 
-The test APK uses application ID `com.nickbevers.iglomusic.debug` and a debug
-key. Use application ID `com.nickbevers.iglomusic` and a dedicated release
-signing key for the private F-Droid repository. Keep the key outside this
-repository and use it to sign each update.
+Create a release key once and keep it outside this repository. Use the same
+key for every update.
+
+```sh
+keytool -genkeypair -keystore "$HOME/iglo-music-release.jks" -storetype JKS -alias iglo-music -keyalg RSA -keysize 3072 -validity 10000
+```
+
+Set these properties in `~/.gradle/gradle.properties` or use environment
+variables with the `ORG_GRADLE_PROJECT_` prefix.
+
+- `igloReleaseStoreFile` is the absolute path to the keystore.
+- `igloReleaseStorePassword` is the keystore password.
+- `igloReleaseKeyAlias` is the key alias, `iglo-music` in the command above.
+- `igloReleaseKeyPassword` is the key password.
+
+From this folder, build the release and check its signature.
+
+```sh
+./gradlew :app:assembleRelease
+"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+```
+
+If any signing property is missing, the build produces
+`app/build/outputs/apk/release/app-release-unsigned.apk`.
+
+The release app (`com.nickbevers.iglomusic`) installs next to the debug app
+(`com.nickbevers.iglomusic.debug`). Each app has its own data.
+
+Hosting is decided in milestone 11's follow-up

@@ -1,5 +1,7 @@
 package api
 
+import "time"
+
 // The control API of iglo-music-player. docs/player-api.md describes the
 // calls; these are their bodies. iglo-home imports them for its Music screen.
 
@@ -91,6 +93,26 @@ type RepeatRequest struct {
 // VolumeRequest is POST /api/volume.
 type VolumeRequest struct {
 	Volume int `json:"volume"`
+}
+
+// PairCode is the answer to POST /api/pair/code.
+type PairCode struct {
+	Code        string    `json:"code"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+	Fingerprint string    `json:"fingerprint"`
+	Origins     []string  `json:"origins"`
+	URI         string    `json:"uri"`
+}
+
+// PairRequest is the JSON body of POST /api/pair. The body is at most 256 bytes.
+type PairRequest struct {
+	// Code has 16 ASCII characters. Letters a to z match their uppercase forms.
+	Code string `json:"code"`
+}
+
+// PairToken is the answer to POST /api/pair. Token is empty if the player has none.
+type PairToken struct {
+	Token string `json:"token"`
 }
 
 // The event stream GET /api/events sends only this name when the state

@@ -6,17 +6,17 @@ iglo-home's Music screen. The bodies are Go types in [api/player.go](../api/play
 so iglo-home imports them instead of copying.
 
 JSON over HTTP, on port 8791 by default. With `-token-file`, every request
-needs `Authorization: Bearer TOKEN`, except the phone page and its files.
+needs `Authorization: Bearer TOKEN`, except the phone page, its files and
+`POST /api/pair`.
 Every request that changes something needs the header `X-Iglo-Request: 1`, so
 another web page can't send one from the phone's browser. Errors are
 `{"error": "..."}` with a fitting status.
 
 ## HTTPS
 
-The same API, event stream and phone page are available over HTTPS on port
-8793. The same token and request header rules apply. Port 8791 still serves
-HTTP. Set `-listen-tls` to change the HTTPS address. Pass `-listen-tls=`
-to turn HTTPS off.
+HTTPS on port 8793 serves the API, event stream and phone page. Only HTTPS
+accepts `POST /api/pair`. Port 8791 serves HTTP. Set `-listen-tls` to change
+the HTTPS address. Pass `-listen-tls=` to turn HTTPS off.
 
 Start the player with HTTPS enabled once to create the key. Run
 `iglo-music-player -fingerprint` with the same `-state` setting and user
@@ -25,6 +25,50 @@ encoded SubjectPublicKeyInfo as 16 groups of 4 uppercase hex digits.
 Clients compare that fingerprint when pairing and pin the public key before
 sending the player token. The key pair lives in `tls/` beside the state file.
 If state saves are disabled, the key pair uses the default state folder.
+
+## Pairing
+
+`POST /api/pair/code` works on either listener. Send `X-Iglo-Request: 1` and
+the usual Bearer token if one is set. No body is needed. A new code replaces
+the previous code and expires after 5 minutes. The call returns 409 if HTTPS
+is off. It also returns 409 if no address is available and `-pair-host` is
+unset.
+
+A 200 response contains a `PairCode` with these fields.
+
+| Field | Value |
+| --- | --- |
+| `code` | 16 random characters from Crockford base32. The alphabet uses digits and uppercase letters other than I, L, O and U. |
+| `expiresAt` | Expiry time in UTC, in RFC 3339 format. |
+| `fingerprint` | The player's SPKI SHA-256 fingerprint, in 16 groups of 4 uppercase hex digits. |
+| `origins` | HTTPS origins in the order below. Each uses the TLS listener's port. |
+| `uri` | The QR payload. It uses `iglomusic://pair` with URL encoded query values. |
+
+The `-pair-host` value comes first if set. Use a plain DNS name or an IP
+address without a zone. The player refuses to start with an invalid host.
+If HTTPS is bound to a specific IP, that IP is the only other address.
+For a wildcard listener, the RFC 1918 IPv4 address used by the default route
+comes next if available. Then come the other RFC 1918 IPv4 addresses from
+interfaces that are up and running, in numeric order. The player skips
+loopback, link-local and interfaces named `docker*`, `br-*`, `veth*` or `virbr*`.
+
+The query holds `v=1`, `origin` set to the first origin, `fp` set to the 64
+uppercase hex digits of the fingerprint without spaces, and `code` set to
+the pairing code.
+
+`POST /api/pair` returns 404 on HTTP. Over HTTPS, send `X-Iglo-Request: 1`
+and `Content-Type: application/json`. Send a JSON `PairRequest` of at most
+256 bytes with the `code` field. No Authorization header is needed. The
+player accepts 16 ASCII characters, folds lowercase letters a to z to
+uppercase and compares codes in constant time. A match uses up the code
+and returns 200 with a `PairToken` containing the player's `token`, or an
+empty string if no token is set.
+
+A wrong, used or expired code returns 403. Five wrong tries cancel the
+active code. The player allows 10 tries in any minute across all clients.
+Further tries return 429 with `Retry-After` in seconds. If pairing is
+blocked, show a new code on the TV and allow any `Retry-After` delay to pass.
+The player never logs the code or token.
 
 ## State
 

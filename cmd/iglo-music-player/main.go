@@ -29,7 +29,7 @@ const defaultStateFile = "/var/lib/iglo-music-player/state.json"
 
 type config struct {
 	library, libraryTokenFile, device, listen, listenTLS, state, tokenFile string
-	libraryFingerprint                                                     string
+	libraryFingerprint, pairHost                                           string
 }
 
 func main() {
@@ -40,6 +40,7 @@ func main() {
 	flag.StringVar(&cfg.device, "device", output.DefaultDevice, "ALSA output device")
 	flag.StringVar(&cfg.listen, "listen", ":8791", "address of the player's API")
 	flag.StringVar(&cfg.listenTLS, "listen-tls", ":8793", "HTTPS address of the player's API, empty to turn off TLS")
+	flag.StringVar(&cfg.pairHost, "pair-host", "", "preferred host name for QR pairing")
 	flag.StringVar(&cfg.state, "state", defaultStateFile, "file for the saved player state")
 	flag.StringVar(&cfg.tokenFile, "token-file", "", "file with the player token (optional)")
 	fingerprint := flag.Bool("fingerprint", false, "print the TLS fingerprint and exit")
@@ -71,6 +72,9 @@ func tlsDir(state string) string {
 }
 
 func run(ctx context.Context, cfg config, onListen func(httpAddr, httpsAddr net.Addr)) (result error) {
+	if !control.ValidPairHost(cfg.pairHost) {
+		return errors.New("-pair-host must be a DNS name or an IP address without a zone")
+	}
 	if cfg.library == "" {
 		return errors.New("set -library to the library service address")
 	}
@@ -107,26 +111,7 @@ func run(ctx context.Context, cfg config, onListen func(httpAddr, httpsAddr net.
 	defer func() { result = errors.Join(result, p.Close()) }()
 	proxyTransport := lib.ProxyTransport()
 	defer proxyTransport.CloseIdleConnections()
-	api, err := control.New(control.Options{
-		Player: p, LibraryURL: cfg.library, LibraryToken: libraryToken,
-		Token: token, Phone: phone.Handler(), Transport: proxyTransport,
-		ErrorStatus: func(err error) int {
-			switch {
-			case errors.Is(err, player.ErrInvalid):
-				return http.StatusBadRequest
-			case errors.Is(err, player.ErrClosed):
-				return http.StatusServiceUnavailable
-			default:
-				return http.StatusBadGateway
-			}
-		},
-	})
-	if err != nil {
-		return err
-	}
-	defer api.Close()
 	httpServer := &http.Server{
-		Handler:           api.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
@@ -142,7 +127,7 @@ func run(ctx context.Context, cfg config, onListen func(httpAddr, httpsAddr net.
 	var tlsListener net.Listener
 	var tlsAddr net.Addr
 	var httpsServer *http.Server
-	var fingerprint string
+	pairing := control.PairingOptions{Host: cfg.pairHost}
 	if cfg.listenTLS != "" {
 		tlsListener, err = net.Listen("tcp", cfg.listenTLS)
 		if err != nil {
@@ -154,9 +139,11 @@ func run(ctx context.Context, cfg config, onListen func(httpAddr, httpsAddr net.
 		if err != nil {
 			return err
 		}
-		fingerprint = fp
+		pairing.Fingerprint = fp
+		bound := tlsAddr.(*net.TCPAddr).AddrPort()
+		pairing.Port = int(bound.Port())
+		pairing.BoundIP = bound.Addr().Unmap()
 		httpsServer = &http.Server{
-			Handler:           httpServer.Handler,
 			ReadHeaderTimeout: httpServer.ReadHeaderTimeout,
 			IdleTimeout:       httpServer.IdleTimeout,
 			TLSConfig: &tls.Config{
@@ -166,12 +153,34 @@ func run(ctx context.Context, cfg config, onListen func(httpAddr, httpsAddr net.
 		}
 		servers = append(servers, httpsServer)
 	}
+	api, err := control.New(control.Options{
+		Player: p, LibraryURL: cfg.library, LibraryToken: libraryToken,
+		Token: token, Phone: phone.Handler(), Transport: proxyTransport, Pairing: pairing,
+		ErrorStatus: func(err error) int {
+			switch {
+			case errors.Is(err, player.ErrInvalid):
+				return http.StatusBadRequest
+			case errors.Is(err, player.ErrClosed):
+				return http.StatusServiceUnavailable
+			default:
+				return http.StatusBadGateway
+			}
+		},
+	})
+	if err != nil {
+		return err
+	}
+	defer api.Close()
+	httpServer.Handler = api.Handler()
+	if httpsServer != nil {
+		httpsServer.Handler = api.HTTPSHandler()
+	}
 
 	served := make(chan error, len(servers))
 	log.Printf("serving the player on %s", cfg.listen)
 	go func() { served <- httpServer.Serve(httpListener) }()
 	if tlsListener != nil {
-		log.Printf("TLS on %s, fingerprint %s", tlsAddr, fingerprint)
+		log.Printf("TLS on %s, fingerprint %s", tlsAddr, pairing.Fingerprint)
 		go func() { served <- httpsServer.ServeTLS(tlsListener, "", "") }()
 	}
 	if onListen != nil {

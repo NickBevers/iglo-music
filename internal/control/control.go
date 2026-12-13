@@ -50,6 +50,7 @@ type Options struct {
 	Token        string
 	Phone        http.Handler
 	Transport    http.RoundTripper
+	Pairing      PairingOptions
 	// ErrorStatus maps core errors to HTTP status codes. Unknown errors are 502.
 	ErrorStatus func(error) int
 	// KeepAlive defaults to the contract's 30 seconds.
@@ -62,6 +63,7 @@ type Server struct {
 	proxy  http.Handler
 	ctx    context.Context
 	cancel context.CancelFunc
+	pair   *pairing
 }
 
 // New validates the fixed upstream address. Request paths never choose a host.
@@ -78,6 +80,9 @@ func New(opts Options) (*Server, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{opts: opts, ctx: ctx, cancel: cancel}
+	if opts.Pairing.Fingerprint != "" {
+		s.pair = newPairing(opts.Pairing)
+	}
 	s.proxy = &httputil.ReverseProxy{
 		Transport: opts.Transport,
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -124,10 +129,29 @@ func (s *Server) Close() error {
 	return nil
 }
 
-// Handler serves both APIs and the embedded phone page.
-func (s *Server) Handler() http.Handler { return http.HandlerFunc(s.serveHTTP) }
+// Handler serves the HTTP listener.
+func (s *Server) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.serveHTTP(w, r, false)
+	})
+}
 
-func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
+// HTTPSHandler serves the HTTPS listener, including pairing.
+func (s *Server) HTTPSHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.serveHTTP(w, r, true)
+	})
+}
+
+func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, https bool) {
+	if r.URL.Path == "/api/pair" {
+		if !https || s.pair == nil {
+			fail(w, http.StatusNotFound, "no call here")
+			return
+		}
+		s.redeemPairCode(w, r)
+		return
+	}
 	phone := r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/phone/")
 	if phone && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		if s.opts.Phone == nil {
@@ -147,6 +171,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && r.Header.Get("X-Iglo-Request") != "1" {
 		fail(w, http.StatusForbidden, "X-Iglo-Request: 1 is needed")
+		return
+	}
+	if r.URL.Path == "/api/pair/code" {
+		s.makePairCode(w, r)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/library/") {
@@ -265,7 +293,7 @@ func (s *Server) operation(path string) operation {
 func bodyOperation[T any](call func(context.Context, T) error) operation {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		var body T
-		if !receive(w, r, &body) {
+		if !receive(w, r, &body, 1<<20) {
 			return nil
 		}
 		if err := call(r.Context(), body); err != nil {
@@ -276,13 +304,13 @@ func bodyOperation[T any](call func(context.Context, T) error) operation {
 	}
 }
 
-func receive(w http.ResponseWriter, r *http.Request, body any) bool {
+func receive(w http.ResponseWriter, r *http.Request, body any, maxBytes int64) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		fail(w, http.StatusUnsupportedMediaType, "send JSON")
 		return false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
 	dec.DisallowUnknownFields()
 	var raw json.RawMessage
 	if err := dec.Decode(&raw); err != nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {

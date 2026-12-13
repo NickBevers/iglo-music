@@ -58,6 +58,8 @@ import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.nowplaying.queuedrawer.QueueDrawer
 import com.nickbevers.iglomusic.ui.nowplaying.seekbar.PlaybackSeekBar
 import com.nickbevers.iglomusic.ui.nowplaying.upnext.UpNext
+import com.nickbevers.iglomusic.ui.output.outputbutton.OutputButton
+import com.nickbevers.iglomusic.ui.output.volumekeys.BindPiVolumeKeys
 import com.nickbevers.iglomusic.ui.playback.PlaybackUiState
 import com.nickbevers.iglomusic.ui.playback.PlaybackViewModel
 import com.nickbevers.iglomusic.ui.playback.playbackSwipe
@@ -73,6 +75,8 @@ internal fun NowPlaying(
     offline: OfflineRepository,
     snackbar: SnackbarHostState,
     onPlaylistAdd: (PlaybackTrack) -> Unit,
+    remote: Boolean,
+    onOutput: () -> Unit,
     onCollapse: () -> Unit,
     onOpenAlbum: (String) -> Unit,
 ) {
@@ -81,6 +85,7 @@ internal fun NowPlaying(
         onDismissRequest = onCollapse,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        BindPiVolumeKeys()
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
         SideEffect { window?.setPlaybackBars(light) }
@@ -103,9 +108,10 @@ internal fun NowPlaying(
                         )
                         Text(
                             stringResource(R.string.local_now_playing),
-                            modifier = Modifier.semantics { heading() },
+                            modifier = Modifier.weight(1f).semantics { heading() },
                             style = MaterialTheme.typography.titleMedium,
                         )
+                        OutputButton(remote, onOutput)
                     }
                     if (track == null) {
                         Text(

@@ -15,6 +15,11 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.nickbevers.iglomusic.R
 import java.util.concurrent.ExecutionException
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,11 +38,15 @@ internal class LocalPlaybackController(
     private val downloadedIds: Flow<Set<String>>,
     private val streamingReady: Flow<Boolean>,
     libraryTrackIds: suspend (Set<String>) -> Set<String>?,
-) : PlaybackController {
+) : PlaybackController, Handoff.Phone {
     private val mutableState = MutableStateFlow(PlaybackState())
     override val state = mutableState.asStateFlow()
 
-    private val pending = ArrayDeque<(MediaController) -> Unit>()
+    private class Pending(val run: (MediaController) -> Unit, val unavailable: () -> Unit)
+
+    private val pending = ArrayDeque<Pending>()
+    private var handoffUsers = 0
+    private var waitingForUnsubscribe = false
     private var connection: ListenableFuture<MediaController>? = null
     private var client: MediaController? = null
     private var positionSampler: Job? = null
@@ -52,7 +61,7 @@ internal class LocalPlaybackController(
             if (client !== controller) return
             disconnect()
             mutableState.value = PlaybackState()
-            if (pending.isNotEmpty() || mutableState.subscriptionCount.value > 0) connect()
+            if (pending.isNotEmpty() || (mutableState.subscriptionCount.value > 0 && !waitingForUnsubscribe)) connect()
         }
 
         override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
@@ -72,7 +81,12 @@ internal class LocalPlaybackController(
     init {
         scope.launch {
             mutableState.subscriptionCount.map { it > 0 }.distinctUntilChanged().collect { observing ->
-                if (observing) connect() else if (pending.isEmpty()) disconnect()
+                if (observing) {
+                    if (!waitingForUnsubscribe) connect()
+                } else {
+                    waitingForUnsubscribe = false
+                    if (handoffUsers == 0 && pending.isEmpty()) disconnect()
+                }
             }
         }
     }
@@ -91,10 +105,16 @@ internal class LocalPlaybackController(
     private val editErrors = MutableSharedFlow<String>(extraBufferCapacity = 1)
     override val queueErrors: Flow<String> = editErrors
 
-    override fun play(tracks: List<PlaybackTrack>, startIndex: Int, shuffle: Boolean) {
+    override fun play(
+        tracks: List<PlaybackTrack>,
+        startIndex: Int,
+        shuffle: Boolean,
+        startPositionMs: Long?,
+    ) {
         if (tracks.isEmpty()) clear() else editTracks(QueueEdit.PLAY, tracks) {
             putInt(EXTRA_INDEX, startIndex)
             putBoolean(EXTRA_SHUFFLE, shuffle)
+            if (startPositionMs != null) putLong(EXTRA_POSITION, startPositionMs)
         }
     }
 
@@ -168,8 +188,78 @@ internal class LocalPlaybackController(
         }
     }
 
-    override fun next() = command(MediaController::seekToNext)
-    override fun previous() = command(MediaController::seekToPrevious)
+    override fun stop() = editQueue(QueueEdit.STOP)
+
+    override suspend fun pauseForHandoff(): PlaybackState = handoffController { controller ->
+        readState(controller)
+        val before = state.value
+        controller.handoffEdit(QueueEdit.PAUSE)
+        before
+    }
+
+    override suspend fun playForHandoff(queue: Handoff.Queue, repeat: PlaybackRepeat, paused: Boolean) =
+        handoffController { controller ->
+            controller.handoffEdit(QueueEdit.PLAY) {
+                putBinder(EXTRA_TRACKS, QueueTracks(queue.tracks))
+                putInt(EXTRA_INDEX, queue.index)
+                putLong(EXTRA_POSITION, queue.positionMs)
+                putInt(EXTRA_REPEAT, repeat.mediaRepeat())
+                putBoolean(EXTRA_PAUSED, paused)
+            }
+        }
+
+    override suspend fun resumeForHandoff() = handoffController { it.handoffEdit(QueueEdit.RESUME) }
+
+    override suspend fun stopForHandoff() = handoffController { controller ->
+        val stop = QueueStop()
+        waitingForUnsubscribe = mutableState.subscriptionCount.value > 0
+        try {
+            controller.sendCustomCommand(queueCommand, Bundle().apply {
+                putString(EXTRA_EDIT, QueueEdit.STOP.name)
+                putBinder(EXTRA_STOP_COMPLETION, stop)
+            })
+            stop.completed.await()
+        } finally {
+            if (!stop.completed.isCompleted) waitingForUnsubscribe = false
+        }
+    }
+
+    private suspend fun <T : Any> handoffController(action: suspend (MediaController) -> T): T =
+        withContext(Dispatchers.Main.immediate) {
+            handoffUsers++
+            try {
+                withTimeoutOrNull(5_000) {
+                    val controller = suspendCancellableCoroutine<MediaController?> { ready ->
+                        command(onFailure = { ready.resume(null) }) { ready.resume(it) }
+                    } ?: throw Handoff.Failed(Handoff.Problem.PHONE)
+                    action(controller)
+                } ?: throw Handoff.Failed(Handoff.Problem.PHONE)
+            } finally {
+                handoffUsers--
+                if (handoffUsers == 0 && mutableState.subscriptionCount.value == 0 && pending.isEmpty()) disconnect()
+            }
+        }
+
+    private suspend fun MediaController.handoffEdit(edit: QueueEdit, arguments: Bundle.() -> Unit = {}) {
+        val result = sendCustomCommand(queueCommand, Bundle().apply {
+            putString(EXTRA_EDIT, edit.name)
+            arguments()
+        })
+        val ok = suspendCancellableCoroutine<Boolean> { ready ->
+            result.addListener({
+                val success = try {
+                    !result.isCancelled && Futures.getDone(result).resultCode == SessionResult.RESULT_SUCCESS
+                } catch (_: ExecutionException) {
+                    false
+                }
+                ready.resume(success)
+            }, ContextCompat.getMainExecutor(context))
+        }
+        if (!ok) throw Handoff.Failed(Handoff.Problem.PHONE)
+    }
+
+    override fun next() = command(action = MediaController::seekToNext)
+    override fun previous() = command(action = MediaController::seekToPrevious)
     override fun previousTrack() = command { controller ->
         val count = controller.mediaItemCount
         if (count < 2) return@command
@@ -192,13 +282,13 @@ internal class LocalPlaybackController(
 
     override fun setRepeat(repeat: PlaybackRepeat) = command { it.repeatMode = repeat.mediaRepeat() }
 
-    private fun command(action: (MediaController) -> Unit) {
+    private fun command(onFailure: () -> Unit = {}, action: (MediaController) -> Unit) {
         scope.launch {
             val connected = client
             if (connected?.isConnected == true) {
                 action(connected)
             } else {
-                pending.addLast(action)
+                pending.addLast(Pending(action, onFailure))
                 if (connected != null) disconnect()
                 connect()
             }
@@ -224,18 +314,21 @@ internal class LocalPlaybackController(
         if (controller?.isConnected != true) {
             disconnect()
             if (retry) connect(retry = false)
-            else mutableState.value = state.value.copy(error = context.getString(R.string.playback_session_unavailable))
+            else {
+                mutableState.value = state.value.copy(error = context.getString(R.string.playback_session_unavailable))
+                while (pending.isNotEmpty()) pending.removeFirst().unavailable()
+            }
             return
         }
         client = controller
         controller.addListener(playerListener)
         readQueue(controller)
         readState(controller, queueChanged = true)
-        while (controller.isConnected && pending.isNotEmpty()) pending.removeFirst()(controller)
+        while (controller.isConnected && pending.isNotEmpty()) pending.removeFirst().run(controller)
         if (pending.isNotEmpty()) {
             disconnect()
             if (retry) connect(retry = false)
-        } else if (mutableState.subscriptionCount.value == 0) disconnect()
+        } else if (handoffUsers == 0 && mutableState.subscriptionCount.value == 0) disconnect()
     }
 
     private fun disconnect() {

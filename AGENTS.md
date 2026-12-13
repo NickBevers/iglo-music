@@ -23,9 +23,8 @@ that is next.
   the library service), `internal/control` (the player's HTTP API and the
   library proxy), `internal/phone` (the phone page, embedded), `deploy/`
   (the systemd unit and the install script for Raspberry Pi OS Lite).
-- `android/`: Iglo Music for Android. Today a WebView shell around the phone
-  page. It becomes a native offline player with a remote mode for the Pi;
-  see the milestones in [docs/plan.md](docs/plan.md).
+- `android/`: Iglo Music for Android. A native offline player with a remote
+  mode for the Pi. See the milestones in [docs/plan.md](docs/plan.md).
 
 ## The contracts
 

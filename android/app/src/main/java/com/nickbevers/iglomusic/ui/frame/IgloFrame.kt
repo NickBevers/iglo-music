@@ -47,6 +47,7 @@ import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.LibraryConnection
 import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.offline.download.DownloadNotification
+import com.nickbevers.iglomusic.playback.PlaybackMode
 import com.nickbevers.iglomusic.ui.Appearance
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.connect.ConnectScreen
@@ -63,6 +64,11 @@ import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.library.detail.LibraryDetailScreen
 import com.nickbevers.iglomusic.ui.miniplayer.MiniPlayer
 import com.nickbevers.iglomusic.ui.nowplaying.NowPlaying
+import com.nickbevers.iglomusic.ui.output.OutputSheet
+import com.nickbevers.iglomusic.ui.output.OutputViewModel
+import com.nickbevers.iglomusic.ui.output.notice
+import com.nickbevers.iglomusic.ui.playerconnect.PlayerConnectScreen
+import com.nickbevers.iglomusic.ui.playerconnect.PlayerConnectViewModel
 import com.nickbevers.iglomusic.ui.playback.PlaybackViewModel
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.settings.SettingsDialog
@@ -81,6 +87,7 @@ object Routes {
     const val LIBRARY = "library"
     const val DOWNLOADS = "downloads"
     const val CONNECT = "connect"
+    const val PLAYER_CONNECT = "player_connect"
 }
 
 internal enum class Tab(val graph: String, val root: String, val label: Int, val icon: Int) {
@@ -95,7 +102,6 @@ private enum class FrameDialog { SETTINGS, HELP }
 fun IgloFrame(
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit,
-    onPiRemote: () -> Unit,
 ) {
     val model: FrameViewModel = viewModel()
     val startRoute by model.startRoute.collectAsStateWithLifecycle()
@@ -108,6 +114,10 @@ fun IgloFrame(
     }
     val playlists = viewModel { PlaylistViewModel(app.playlistRepository, app.syncScheduler::syncNow) }
     val playback = viewModel { PlaybackViewModel(app.playbackController) }
+    val output = viewModel { OutputViewModel(app.playbackRouter, app.playerConnection, app.handoff, app.remotePlayback) }
+    val outputSheet by output.sheet.collectAsStateWithLifecycle()
+    val mode by output.mode.collectAsStateWithLifecycle()
+    val remote = mode == PlaybackMode.REMOTE
     val playbackState = playback.ui.collectAsStateWithLifecycle(remember(playback) { playback.snapshot() })
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val snackbar = remember { SnackbarHostState() }
@@ -167,11 +177,22 @@ fun IgloFrame(
     }
     var nowPlaying by rememberSaveable { mutableStateOf(false) }
     val hasQueue by remember(playbackState) { derivedStateOf { playbackState.value.hasQueue } }
-    LaunchedEffect(hasQueue) {
-        if (!hasQueue) nowPlaying = false
+    val hasPlayer = hasQueue || remote
+    LaunchedEffect(hasPlayer) {
+        if (!hasPlayer) nowPlaying = false
     }
-    val showNowPlaying = nowPlaying && hasQueue
+    val showNowPlaying = nowPlaying && hasPlayer
     val navController = rememberNavController()
+    LaunchedEffect(outputSheet.pairing) {
+        if (outputSheet.pairing) {
+            output.close()
+            nowPlaying = false
+            navController.navigate(Routes.PLAYER_CONNECT) { launchSingleTop = true }
+        }
+    }
+    LaunchedEffect(output, resources) {
+        output.notices.collect { snackbar.showSnackbar(it.notice(resources)) }
+    }
     val scrollToTop = remember {
         Tab.entries.associateWith { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     }
@@ -221,6 +242,7 @@ fun IgloFrame(
     val showBack = when {
         currentTab != null -> destination?.route != currentTab.root
         destination?.route == Routes.CONNECT -> connectFromMenu && navController.previousBackStackEntry != null
+        destination?.route == Routes.PLAYER_CONNECT -> true
         else -> false
     }
 
@@ -262,17 +284,18 @@ fun IgloFrame(
                 onSettings = { dialog = FrameDialog.SETTINGS },
                 onHelp = { dialog = FrameDialog.HELP },
                 onConnect = { openConnect(fromMenu = true) },
-                onPiRemote = onPiRemote,
+                onOutput = output::open,
             )
         },
         bottomBar = {
             if (currentTab != null) {
                 Column {
                     val state = playbackState.value
-                    if (state.hasQueue) {
-                        MiniPlayer(state, playback.controller, model.covers, coverClient, app.offlineRepository) {
-                            nowPlaying = true
-                        }
+                    if (state.hasQueue || remote) {
+                        MiniPlayer(
+                            state, playback.controller, model.covers, coverClient, app.offlineRepository,
+                            remote = remote, onOutput = output::open, onOpen = { nowPlaying = true },
+                        )
                     }
                     BottomNavigation(currentTab) { nextTab ->
                         if (nextTab != currentTab) {
@@ -364,6 +387,13 @@ fun IgloFrame(
                 }
                 detailPages(Tab.DOWNLOADS)
             }
+            composable(Routes.PLAYER_CONNECT) {
+                val playerModel = viewModel { PlayerConnectViewModel(app.playerConnection) }
+                PlayerConnectScreen(playerModel) {
+                    navController.popBackStack()
+                    output.paired()
+                }
+            }
             composable(Routes.CONNECT) {
                 val connectModel = viewModel {
                     ConnectViewModel(model.connection, model.tokenStore, model::tokenRemoved)
@@ -401,6 +431,8 @@ fun IgloFrame(
             app.offlineRepository,
             snackbar,
             onPlaylistAdd = playlists::add,
+            remote = remote,
+            onOutput = output::open,
             onCollapse = { nowPlaying = false },
             onOpenAlbum = { id ->
                 nowPlaying = false
@@ -413,6 +445,8 @@ fun IgloFrame(
             },
         )
     }
+
+    if (outputSheet.open) OutputSheet(output, outputSheet)
 
     notice?.let { result ->
         IgloDialog(R.string.library_connection_success, model::dismissNotice) {

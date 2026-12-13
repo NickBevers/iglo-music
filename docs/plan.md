@@ -26,7 +26,7 @@ Iglo-OS, Music container                    Raspberry Pi 4, Pi OS Lite
 │   playlists/*.m3u8          │             │                              │
 │   files, PCM, covers        │             └──────────────────────────────┘
 └─────────────────────────────┘                        ▲
-               ▲                                       │ HTTP, remote mode
+               ▲                                       │ HTTPS, remote mode
                │ HTTPS: browse, download,              │
                │ sync playlists                        │
                │ (home Wi-Fi or Tailscale)             │
@@ -60,9 +60,8 @@ Iglo-OS, Music container                    Raspberry Pi 4, Pi OS Lite
   the TV app that replaces Kodi. Its Music screen browses the library and
   drives the player through the control API. Iglo-music draws nothing on the
   TV itself.
-- **Iglo Music for Android** lives in `android/`. Today it is a shell: a
-  WebView that opens the Pi's phone page. It becomes a native app with two
-  modes, described below.
+- **Iglo Music for Android** lives in `android/`. The native app plays
+  music offline and controls the Pi.
 
 ## The Android app
 
@@ -73,9 +72,10 @@ Iglo-OS, Music container                    Raspberry Pi 4, Pi OS Lite
   notification, the lock screen, Bluetooth and headset buttons all control
   it, and it follows audio focus: it pauses for a call and ducks for a
   navigation prompt.
-- **Remote mode** is a switch. The same screens then drive the Pi player
-  through its control API, as the phone page does today. Sound comes from the
-  Pi. Nothing is downloaded for it.
+- **Remote mode** uses the same screens to control the Pi over HTTPS.
+  The phone pairs with the Pi on port 8793 and pins its public key. Sound
+  comes from the Pi. Pi controls stay inside the app. A Pi notification and
+  lock screen controls are outside this milestone.
 
 The screens do not know which mode runs. They talk to one playback interface
 with two implementations: one over the Media3 session, one over the player
@@ -87,11 +87,11 @@ all. So a user sees the same behaviour in both modes.
 The switch sits where the user expects an output picker: in the mini player
 and in Now Playing. When the mode changes, the app offers to move the queue
 and the position: "Continue on the Pi?" or "Continue on this phone?". With
-yes, it reads the queue on one side, plays it on the other at the same place,
-and stops the first side. The player API can do this today. With no, each
-side keeps its own queue. A song the phone has not downloaded can still play
-there when streaming is allowed, see below; otherwise the app says which
-songs it skipped.
+**Move the queue**, the app keeps the current play order and position,
+turns shuffle off, and stops the first player. With **Keep both queues**,
+each player keeps its own queue. The phone can stream a song it has not
+downloaded if streaming is enabled. The app lists any songs it skips.
+In remote mode, the phone's volume keys adjust the Pi from the app.
 
 The Pi keeps serving its own phone page for browsers, so a laptop or a
 guest's phone can still control it. It gets light upkeep, not new features.
@@ -107,7 +107,7 @@ its branding or its exact look:
 - an art led Home: large covers, few words.
 
 The reference for the native screens is the redesign in #11: the Light and
-Dark palettes in `android/app/src/main/java/com/nickbevers/iglomusic/ui/NativeStyle.kt`
+Dark palettes in `android/app/src/main/java/com/nickbevers/iglomusic/ui/theme/IgloTheme.kt`
 and `internal/phone/assets/app/app.css`, the Library grid, the mini player,
 Now Playing with swipes over the cover, the queue drawer with a partial and an
 expanded height, the long press row menu with Move up, Move down and Remove,
@@ -328,11 +328,11 @@ Done:
 - a queue, with shuffle and repeat (one or all);
 - playlists: make, rename, add, remove, reorder and delete;
 - now playing with the cover;
-- the phone page on the Pi, redesigned, and an Android shell around it;
+- the redesigned phone page on the Pi and native remote mode in the Android app;
 - BPM lists: the scan measures each song's tempo once, in Go (package
   `tempo`), and the API lists songs in a range of BPM, in a genre if you like.
 
-Next, on the phone: everything in "The Android app" above.
+Next, on the phone: Home and the release build.
 
 Later: BPM lists on the phone, a library visualiser, gapless playback, replay
 gain from tags, and genres for songs without a genre tag (a MusicBrainz
@@ -350,8 +350,13 @@ means breaking copy protection. Files bought as files (Bandcamp, Qobuz,
   with tempo in #1 and covers in three sizes in #10.
 - **The Pi player**: the core, the ALSA output, the control API, the phone
   page and the install for Raspberry Pi OS Lite (#4 to #8).
-- **The remote redesign**: the phone page around Library as home, and the
-  Android app as a WebView shell around it (#11).
+- **The remote redesign**: the Pi's phone page opens to Library (#11).
+- **Milestone 9: Android remote mode.** The app pairs with the Pi over HTTPS
+  on port 8793 and switches playback from the output button. Handoff keeps
+  the current play order with shuffle off. The phone's volume keys adjust
+  Pi volume in remote mode. A Pi notification and lock screen controls come
+  later. The WebView shell was removed. The Pi still serves its phone page
+  to browsers on port 8791.
 
 Outside this repository: the Iglo-OS change that installs the library service
 in the Music container, and the Music screen in iglo-home.
@@ -397,8 +402,9 @@ the phone early and keeps the risky parts small.
 8. **Playlists offline.** Make and edit playlists on the phone, sync them
    back with `If-Match`, and the dialog that asks which to keep.
 9. **Remote mode.** The switch, the offer to move the queue, the player API
-   client with the event stream and the slow poll, the player token in the
-   Keystore. The WebView shell goes. The Pi's phone page stays for browsers.
+   client with the event stream and the slow poll, and the player token in
+   the Keystore. The native controls replace the WebView shell. Browsers
+   still use the Pi's phone page.
 10. **Home.** The art led Home from what the phone knows: recently played,
     downloads, playlists. Denser than today: smaller cards, more rows on a
     screen, shelves and a grid of quick picks, with YouTube Music's density

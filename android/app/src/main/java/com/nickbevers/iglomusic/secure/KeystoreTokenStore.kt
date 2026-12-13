@@ -14,8 +14,13 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class KeystoreTokenStore(context: Context) : TokenStore {
-    private val preferences = context.getSharedPreferences("library_token", Context.MODE_PRIVATE)
+class KeystoreTokenStore(
+    context: Context,
+    prefsName: String = "library_token",
+    private val keyAlias: String = "iglo_music_library_token",
+    private val tokenDescription: String = "library token",
+) : TokenStore {
+    private val preferences = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     override fun read(): String? = synchronized(lock) {
         if (!preferences.contains(CIPHERTEXT) && !preferences.contains(IV)) return@synchronized null
@@ -28,7 +33,7 @@ class KeystoreTokenStore(context: Context) : TokenStore {
         return try {
             val ciphertext = preferences.getString(CIPHERTEXT, null) ?: return null
             val iv = preferences.getString(IV, null) ?: return null
-            val key = keyStore().getKey(KEY_ALIAS, null) as? SecretKey ?: return null
+            val key = keyStore().getKey(keyAlias, null) as? SecretKey ?: return null
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, decode(iv)))
             cipher.doFinal(decode(ciphertext)).toString(Charsets.UTF_8)
@@ -56,14 +61,14 @@ class KeystoreTokenStore(context: Context) : TokenStore {
                     .commit()
                 check(saved)
             } catch (_: Exception) {
-                throw IllegalStateException("Could not save the library token.")
+                throw IllegalStateException("Could not save the $tokenDescription.")
             }
         }
     }
 
     override fun remove() {
         synchronized(lock) {
-            check(clear()) { "Could not remove the library token." }
+            check(clear()) { "Could not remove the $tokenDescription." }
         }
     }
 
@@ -73,11 +78,11 @@ class KeystoreTokenStore(context: Context) : TokenStore {
 
     private fun encryptionCipher(): Cipher {
         val store = keyStore()
-        val key = store.getKey(KEY_ALIAS, null) as? SecretKey ?: generateKey()
+        val key = store.getKey(keyAlias, null) as? SecretKey ?: generateKey()
         return try {
             Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }
         } catch (_: KeyPermanentlyInvalidatedException) {
-            store.deleteEntry(KEY_ALIAS)
+            store.deleteEntry(keyAlias)
             Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, generateKey()) }
         }
     }
@@ -85,7 +90,7 @@ class KeystoreTokenStore(context: Context) : TokenStore {
     private fun generateKey(): SecretKey {
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
         val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
+            keyAlias,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -102,7 +107,6 @@ class KeystoreTokenStore(context: Context) : TokenStore {
     private companion object {
         val lock = Any()
         const val PROVIDER = "AndroidKeyStore"
-        const val KEY_ALIAS = "iglo_music_library_token"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val CIPHERTEXT = "ciphertext"
         const val IV = "iv"

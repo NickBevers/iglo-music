@@ -33,7 +33,7 @@ internal fun FrameTopBar(
     onSettings: () -> Unit,
     onHelp: () -> Unit,
     onConnect: () -> Unit,
-    onPiRemote: () -> Unit,
+    onOutput: () -> Unit,
 ) {
     val colors = LocalIgloColors.current
     // The app bar already adds 4 dp at each edge.
@@ -56,7 +56,7 @@ internal fun FrameTopBar(
                 }
             }
         },
-        actions = { AvatarMenu(onSettings, onHelp, onConnect, onPiRemote) },
+        actions = { AvatarMenu(onSettings, onHelp, onConnect, onOutput) },
         windowInsets = TopAppBarDefaults.windowInsets.add(WindowInsets(left = edgeInset, right = edgeInset)),
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
     )

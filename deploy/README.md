@@ -87,15 +87,28 @@ Use the service's `STATE` value if you changed it.
 
 Use the Music container address that the Pi can reach. The library indexes
 the songs and serves PCM over HTTPS on port 8792. The Pi plays that PCM and
-serves the queue, phone page, and library proxy on both ports. The phone and
-TV share that single queue. Only the player needs the library token for
-requests through the Pi.
+serves its phone page and library proxy on port 8791. The Android app pairs
+with the Pi over HTTPS on port 8793. Both connections control the same
+queue as the TV. Only the player needs the library token for requests
+through the Pi.
+
+Choose **Play on…**, then **Iglo Pi**, in the Android app. Use the player
+token if you configured one. Compare the fingerprint with the one the
+installer prints after starting the player. To see it again, run:
+
+```sh
+sudo -u iglo-music-player /usr/local/bin/iglo-music-player -fingerprint -state /var/lib/iglo-music-player/state.json
+```
+
+Use the service's state path if you changed it. Browsers can still open
+the phone page at `http://<pi-address>:8791`.
 
 Iglo-OS must expose port 8792 so the Pi and phone can reach the library over
 HTTPS. Existing HTTP settings keep working. If a library token is set, the
 player warns at startup that HTTP sends it in plain text.
 
-To move an existing install to HTTPS, get the fingerprint as described above.
+To move the Pi's library connection to HTTPS, first run
+`iglo-music-library -fingerprint` on the library host.
 Edit `/etc/iglo-music-player/player.conf` and set `LIBRARY="https://<music-container>:8792"`
 using your library host. Add `LIBRARY_FINGERPRINT="..."` with the full
 fingerprint inside the quotes. Restart the player and check its log.

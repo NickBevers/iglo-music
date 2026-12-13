@@ -11,7 +11,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.nickbevers.iglomusic.ui.NativeStyle
 
 @Immutable
 data class IgloColors(
@@ -56,103 +55,118 @@ private val igloShapes = Shapes(
     extraLarge = RoundedCornerShape(IgloRadii.xxl),
 )
 
-private val darkNative = NativeStyle(dark = true)
-private val lightNative = NativeStyle(dark = false)
+private class Palette(dark: Boolean) {
+    val background = if (dark) Color(0xFF0E1514) else Color(0xFFF6F8F7)
+    val foreground = if (dark) Color(0xFFEEF4F1) else Color(0xFF101716)
+    val muted = if (dark) Color(0xFFA5B5AF) else Color(0xFF43524D)
+    val accent = if (dark) Color(0xFF9BE0BF) else Color(0xFF1F6B4E)
+    val surfaceLow = if (dark) Color(0xFF131C1B) else Color(0xFFEEF5F3)
+    val surface = if (dark) Color(0xFF172120) else Color(0xFFE8EFED)
+    val danger = if (dark) Color(0xFFFFB4AB) else Color(0xFFBA1A1A)
+    val outline = if (dark) Color(0xFF7A8A84) else Color(0xFF6E7D78)
+    val dialog = if (dark) Color(0xFF202D2B) else Color.White
+    val ember = if (dark) Color(0xFFE06D3B) else Color(0xFFC4541F)
+    val markTile = if (dark) surface else Color(0xFF101716)
+    val mark = Color(0xFF9BE0BF)
+}
+
+private val darkPalette = Palette(dark = true)
+private val lightPalette = Palette(dark = false)
 
 private val darkIgloColors = IgloColors(
-    ember = Color(darkNative.ember),
-    sheet = Color(darkNative.surfaceLow),
-    card = Color(darkNative.surface),
-    raised = Color(darkNative.dialog),
+    ember = darkPalette.ember,
+    sheet = darkPalette.surfaceLow,
+    card = darkPalette.surface,
+    raised = darkPalette.dialog,
     raisedHover = Color(0xFF2A3835),
-    outline = Color(darkNative.outline),
+    outline = darkPalette.outline,
     outlineVariant = Color(0xFF2A3835),
-    mark = Color(darkNative.mark),
-    markTile = Color(darkNative.markTile),
+    mark = darkPalette.mark,
+    markTile = darkPalette.markTile,
 )
 
 private val lightIgloColors = IgloColors(
-    ember = Color(lightNative.ember),
+    ember = lightPalette.ember,
     sheet = Color.White,
     card = Color.White,
     raised = Color.White,
-    raisedHover = Color(lightNative.surfaceLow),
-    outline = Color(lightNative.outline),
+    raisedHover = lightPalette.surfaceLow,
+    outline = lightPalette.outline,
     outlineVariant = Color(0xFFCBD5D1),
-    mark = Color(lightNative.mark),
-    markTile = Color(lightNative.markTile),
+    mark = lightPalette.mark,
+    markTile = lightPalette.markTile,
 )
 
 private val darkScheme = darkColorScheme(
-    primary = Color(darkNative.accent),
+    primary = darkPalette.accent,
     onPrimary = Color(0xFF0B3B28),
-    primaryContainer = Color(lightNative.accent),
-    onPrimaryContainer = Color(darkNative.foreground),
-    secondary = Color(darkNative.muted),
-    onSecondary = Color(darkNative.background),
+    primaryContainer = lightPalette.accent,
+    onPrimaryContainer = darkPalette.foreground,
+    secondary = darkPalette.muted,
+    onSecondary = darkPalette.background,
     secondaryContainer = darkIgloColors.raised,
-    onSecondaryContainer = Color(darkNative.foreground),
-    tertiary = Color(darkNative.accent),
+    onSecondaryContainer = darkPalette.foreground,
+    tertiary = darkPalette.accent,
     onTertiary = Color(0xFF0B3B28),
     tertiaryContainer = darkIgloColors.raised,
-    onTertiaryContainer = Color(darkNative.foreground),
-    background = Color(darkNative.background),
-    onBackground = Color(darkNative.foreground),
+    onTertiaryContainer = darkPalette.foreground,
+    background = darkPalette.background,
+    onBackground = darkPalette.foreground,
     surface = darkIgloColors.card,
-    onSurface = Color(darkNative.foreground),
+    onSurface = darkPalette.foreground,
     surfaceVariant = darkIgloColors.raised,
-    onSurfaceVariant = Color(darkNative.muted),
-    surfaceContainerLowest = Color(darkNative.background),
+    onSurfaceVariant = darkPalette.muted,
+    surfaceContainerLowest = darkPalette.background,
     surfaceContainerLow = darkIgloColors.sheet,
     surfaceContainer = darkIgloColors.card,
     surfaceContainerHigh = darkIgloColors.raised,
     surfaceContainerHighest = darkIgloColors.raisedHover,
     surfaceBright = darkIgloColors.raisedHover,
-    surfaceDim = Color(darkNative.background),
-    inverseSurface = Color(lightNative.background),
-    inverseOnSurface = Color(lightNative.foreground),
-    inversePrimary = Color(lightNative.accent),
+    surfaceDim = darkPalette.background,
+    inverseSurface = lightPalette.background,
+    inverseOnSurface = lightPalette.foreground,
+    inversePrimary = lightPalette.accent,
     outline = darkIgloColors.outline,
     outlineVariant = darkIgloColors.outlineVariant,
-    error = Color(darkNative.danger),
+    error = darkPalette.danger,
     onError = Color(0xFF561E19),
     errorContainer = Color(0xFF561E19),
-    onErrorContainer = Color(darkNative.danger),
+    onErrorContainer = darkPalette.danger,
     scrim = Color.Black,
 )
 
 private val lightScheme = lightColorScheme(
-    primary = Color(lightNative.accent),
+    primary = lightPalette.accent,
     onPrimary = Color.White,
     primaryContainer = Color(0xFFD6F2E4),
     onPrimaryContainer = Color(0xFF0B3B28),
-    secondary = Color(lightNative.muted),
+    secondary = lightPalette.muted,
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFE3EFE9),
-    onSecondaryContainer = Color(lightNative.foreground),
-    tertiary = Color(lightNative.accent),
+    onSecondaryContainer = lightPalette.foreground,
+    tertiary = lightPalette.accent,
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFE3EFE9),
-    onTertiaryContainer = Color(lightNative.foreground),
+    onTertiaryContainer = lightPalette.foreground,
     background = Color(0xFFE3ECE8),
-    onBackground = Color(lightNative.foreground),
+    onBackground = lightPalette.foreground,
     surface = lightIgloColors.card,
-    onSurface = Color(lightNative.foreground),
-    surfaceVariant = Color(lightNative.surface),
-    onSurfaceVariant = Color(lightNative.muted),
+    onSurface = lightPalette.foreground,
+    surfaceVariant = lightPalette.surface,
+    onSurfaceVariant = lightPalette.muted,
     surfaceContainerLowest = lightIgloColors.sheet,
-    surfaceContainerLow = Color(lightNative.background),
+    surfaceContainerLow = lightPalette.background,
     surfaceContainer = lightIgloColors.raisedHover,
-    surfaceContainerHigh = Color(lightNative.surface),
+    surfaceContainerHigh = lightPalette.surface,
     surfaceContainerHighest = Color(0xFFE3ECE8),
     surfaceBright = Color.White,
     surfaceDim = Color(0xFFE3ECE8),
     inverseSurface = darkIgloColors.card,
-    inverseOnSurface = Color(darkNative.foreground),
-    inversePrimary = Color(darkNative.accent),
+    inverseOnSurface = darkPalette.foreground,
+    inversePrimary = darkPalette.accent,
     outline = lightIgloColors.outline,
     outlineVariant = lightIgloColors.outlineVariant,
-    error = Color(lightNative.danger),
+    error = lightPalette.danger,
     onError = Color.White,
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF561E19),

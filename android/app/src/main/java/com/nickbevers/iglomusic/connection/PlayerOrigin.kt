@@ -11,6 +11,8 @@ data class PlayerOrigin private constructor(val url: String) {
     /** The host alone, without the scheme or the port. */
     val host: String get() = uri.host
 
+    val isHttps: Boolean get() = url.startsWith("https://")
+
     fun contains(address: String): Boolean = runCatching {
         val candidate = URI(address)
         candidate.rawUserInfo == null &&
@@ -20,6 +22,11 @@ data class PlayerOrigin private constructor(val url: String) {
     }.getOrDefault(false)
 
     companion object {
+        fun parseForPairing(input: String): PlayerOrigin =
+            parse(input, bareHostPort = 8793, bareHostScheme = "https").also {
+                require(it.isHttps) { "Use HTTPS to pair with the player." }
+            }
+
         fun parse(input: String, bareHostPort: Int = 8791, bareHostScheme: String = "http"): PlayerOrigin {
             val value = input.trim()
             require(value.isNotEmpty()) { "Enter the address of your player." }

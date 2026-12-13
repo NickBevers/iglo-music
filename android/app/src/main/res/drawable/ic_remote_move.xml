@@ -1,0 +1,7 @@
+<!-- Google Material Symbols Outlined, swap_horiz, Apache 2.0. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="960" android:viewportHeight="960">
+    <path android:fillColor="@android:color/white" android:fillType="evenOdd"
+        android:pathData="M280,800L80,600L280,400L337,457L234,560H600V640H234L337,743ZM680,560L623,503L726,400H360V320H726L623,217L680,160L880,360Z" />
+</vector>

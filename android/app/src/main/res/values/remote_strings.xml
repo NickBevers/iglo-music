@@ -1,0 +1,49 @@
+<resources>
+    <string name="remote_output_action">Play on…</string>
+    <string name="remote_output_pi_action">Play on… Iglo Pi selected</string>
+    <string name="remote_phone">This phone</string>
+    <string name="remote_pi">Iglo Pi</string>
+    <string name="remote_empty">Nothing on the Pi</string>
+    <string name="remote_continue_phone">Continue on this phone?</string>
+    <string name="remote_continue_pi">Continue on the Pi?</string>
+    <string name="remote_handoff_order">The current order moves with shuffle off.</string>
+    <string name="remote_move_queue">Move the queue</string>
+    <string name="remote_keep_queues">Keep both queues</string>
+    <string name="remote_close">Close</string>
+    <string name="remote_retry">Retry</string>
+    <string name="remote_moving">Moving the queue…</string>
+    <string name="remote_pair_title">Pair with Iglo Pi</string>
+    <string name="remote_address">Pi address</string>
+    <string name="remote_address_example" translatable="false">https://iglo.local:8793</string>
+    <string name="remote_token">Player token</string>
+    <string name="remote_fingerprint">Pi key fingerprint</string>
+    <string name="remote_saved_fingerprint_hint">Leave blank to use the saved fingerprint.</string>
+    <string name="remote_pin_mismatch">This isn\'t the key you entered.</string>
+    <string name="remote_fingerprint_hint">Enter the fingerprint from setup or leave it blank to see the key.</string>
+    <string name="remote_check_fingerprint">Check that this matches the fingerprint the Pi printed at setup.</string>
+    <string name="remote_key_changed">The Pi key changed. Only trust it if you recognise the new key.</string>
+    <string name="remote_test">Test</string>
+    <string name="remote_connecting">Connecting to the Pi…</string>
+    <string name="remote_live">Live</string>
+    <string name="remote_unreachable">The Pi isn\'t reachable</string>
+    <string name="remote_not_answering">The Pi isn\'t answering</string>
+    <string name="remote_check_token">Check the token</string>
+    <string name="remote_invalid_address">Enter a valid HTTPS address for the Pi.</string>
+    <string name="remote_invalid_pin">Enter the 64 hex digits of the Pi fingerprint.</string>
+    <string name="remote_save_failed">Could not save the Pi settings.</string>
+    <string name="remote_bad_response">The Pi returned an unexpected response.</string>
+    <string name="remote_pi_queue_error">The Pi could not play this queue. Some songs may be missing from the library.</string>
+    <string name="remote_nothing_playable">Nothing in this queue can play on the other device.</string>
+    <string name="remote_phone_error">The phone could not move playback.</string>
+    <string name="remote_transfer_error">Could not move the queue.</string>
+    <string name="remote_restarted">Started from the beginning</string>
+    <string name="remote_source_left_paused">The source is paused. Check the other player before resuming.</string>
+    <string name="remote_availability_timeout">The phone could not check which songs are playable in time.</string>
+    <plurals name="remote_skipped_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <string name="remote_skipped">Skipped: %1$s</string>
+    <string name="remote_volume">Pi volume</string>
+    <string name="remote_volume_level">Pi volume %1$d%%</string>
+</resources>

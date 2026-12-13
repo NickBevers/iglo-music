@@ -19,8 +19,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.offline.PinState
 import com.nickbevers.iglomusic.offline.db.PinEntity
+import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.downloadmenu.DownloadMenu
 import com.nickbevers.iglomusic.ui.downloads.downloadstatus.DownloadStatusLabel
@@ -31,7 +33,13 @@ import com.nickbevers.iglomusic.ui.theme.IgloRadii
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 @Composable
-internal fun DownloadButton(item: PinEntity, downloads: DownloadsViewModel, allowDownload: Boolean = true) {
+internal fun DownloadButton(
+    item: PinEntity,
+    downloads: DownloadsViewModel,
+    covers: CoverLoader,
+    client: LibraryClient? = null,
+    allowDownload: Boolean = true,
+) {
     val progress = remember(downloads, item.kind, item.key) { downloads.repository.state(item.kind, item.key) }
     val state by progress.collectAsStateWithLifecycle(null)
     val current = state ?: return
@@ -62,7 +70,7 @@ internal fun DownloadButton(item: PinEntity, downloads: DownloadsViewModel, allo
         }
         if (current != PinState.None) {
             DownloadMenu(
-                item, downloads, expanded, { expanded = false },
+                item, downloads, covers, client, current, expanded, { expanded = false },
                 refreshLabel = R.string.retry_action.takeIf { allowDownload && current is PinState.Failed },
             )
         }

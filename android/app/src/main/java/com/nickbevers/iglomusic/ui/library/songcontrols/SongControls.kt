@@ -1,12 +1,9 @@
 package com.nickbevers.iglomusic.ui.library.songcontrols
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,6 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.SongSort
+import com.nickbevers.iglomusic.ui.itemsheet.ItemAction
+import com.nickbevers.iglomusic.ui.itemsheet.ItemSheet
 
 @Composable
 internal fun SongControls(
@@ -33,26 +32,19 @@ internal fun SongControls(
     var expanded by remember { mutableStateOf(false) }
     val label = stringResource(sort.label)
     val description = stringResource(R.string.library_song_sort, label)
-    Box {
-        TextButton(
-            onClick = { expanded = true },
-            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = description },
-        ) {
-            Icon(painterResource(R.drawable.ic_library_sort), null, Modifier.size(18.dp))
-            Spacer(Modifier.size(6.dp))
-            Text(label, Modifier.clearAndSetSemantics {})
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            SongSort.entries.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(option.label)) },
-                    onClick = {
-                        expanded = false
-                        onSort(option)
-                    },
-                )
-            }
-        }
+    TextButton(
+        onClick = { expanded = true },
+        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = description },
+    ) {
+        Icon(painterResource(R.drawable.ic_library_sort), null, Modifier.size(18.dp))
+        Spacer(Modifier.size(6.dp))
+        Text(label, Modifier.clearAndSetSemantics {})
+    }
+    if (expanded) {
+        ItemSheet(
+            stringResource(R.string.item_sort_songs), { expanded = false },
+            tiles = SongSort.entries.map { option -> ItemAction(option.label, option.icon, run = { onSort(option) }) },
+        )
     }
 }
 
@@ -62,4 +54,11 @@ private val SongSort.label: Int
         SongSort.TITLE -> R.string.library_song_sort_title
         SongSort.ARTIST -> R.string.library_song_sort_artist
         SongSort.ALBUM -> R.string.library_song_sort_album
+    }
+
+private val SongSort.icon: Int
+    get() = when (this) {
+        SongSort.TITLE -> R.drawable.ic_library_sort
+        SongSort.ARTIST -> R.drawable.ic_menu_avatar
+        SongSort.ALBUM -> R.drawable.ic_download_album
     }

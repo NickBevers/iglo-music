@@ -59,6 +59,8 @@ import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.confirmationsheet.ConfirmationSheet
 import com.nickbevers.iglomusic.ui.confirmationsheet.rememberConfirmationSheetState
+import com.nickbevers.iglomusic.ui.library.detail.DetailKind
+import com.nickbevers.iglomusic.ui.library.detail.detailAction
 import com.nickbevers.iglomusic.ui.nowplaying.queuedrawer.queuerow.QueueRow
 import com.nickbevers.iglomusic.ui.theme.IgloRadii
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -76,11 +78,13 @@ internal fun QueueDrawer(
     offline: OfflineRepository,
     snackbar: SnackbarHostState,
     onPlaylistAdd: (PlaybackTrack) -> Unit,
+    onDetail: (DetailKind, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val queueFlow = remember(controller) { controller.state.map(QueueDrawerState::from).distinctUntilChanged() }
     val initial = remember(controller) { QueueDrawerState.from(controller.state.value) }
     val queue by queueFlow.collectAsStateWithLifecycle(initial)
+    val downloadedIds by offline.downloadedTrackIds.collectAsStateWithLifecycle(emptySet())
     val unavailable by controller.unavailableQueueIds.collectAsStateWithLifecycle(emptySet())
     val list = rememberLazyListState(initial.currentIndex.coerceAtLeast(0))
     var menu by remember { mutableStateOf<Int?>(null) }
@@ -180,7 +184,10 @@ internal fun QueueDrawer(
                                 val slot = queue.slots[index]
                                 QueueRow(
                                     index, queue.row(index, unavailable), covers, client, offline,
+                                    downloaded = track.id in downloadedIds,
                                     menuOpen = menu == slot,
+                                    onOpenAlbum = detailAction(onDetail, DetailKind.ALBUM, track.albumId),
+                                    onOpenArtist = detailAction(onDetail, DetailKind.ARTIST, track.artistId),
                                     onMenu = { open -> menu = slot.takeIf { open } },
                                     onJump = { controller.jumpTo(index) },
                                     onMove = { target ->

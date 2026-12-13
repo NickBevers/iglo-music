@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.offline.db.DownloadState
@@ -63,7 +64,9 @@ internal fun SavedSongRow(
         },
     ) {
         TrackDownloadMenu(
-            song.id, song.title, song.artist, downloads, trackDownloads,
+            song.id, song.title, song.artist, song.album, downloads, trackDownloads,
+            cover = trackCover(covers, null, song.albumId, downloads.repository, 56.dp),
+            downloaded = song.state == DownloadState.DONE,
             onQueueAdd = onQueueAdd, onPlaylistAdd = onPlaylistAdd, showRefresh = true, onOpenAlbum = onOpenAlbum,
             menuState = menu,
         )

@@ -20,6 +20,7 @@ import com.nickbevers.iglomusic.ui.home.HomeShelf
 import com.nickbevers.iglomusic.ui.home.homesectionheading.HomeSectionHeading
 import com.nickbevers.iglomusic.ui.home.homesongmenu.HomeSongMenu
 import com.nickbevers.iglomusic.ui.home.homesongrow.HomeSongRow
+import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.playback.PlaybackList
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import kotlin.math.roundToInt
@@ -42,7 +43,7 @@ internal fun HomeSongPages(
     client: LibraryClient?,
     downloads: DownloadsViewModel,
     trackDownloads: TrackDownloads?,
-    onOpenAlbum: (String) -> Unit,
+    onDetail: (DetailKind, String) -> Unit,
     onPlaylistAdd: (PlaybackTrack) -> Unit,
 ) {
     val songs = shelf.tracks
@@ -62,7 +63,7 @@ internal fun HomeSongPages(
                     val track = songs[index]
                     key(track.id) {
                         HomeSongMenu(
-                            track, downloads, trackDownloads, client == null, onOpenAlbum, onPlaylistAdd,
+                            track, downloads, trackDownloads, covers, client, onDetail, onPlaylistAdd,
                             onQueueAdd = { playback.add(it, index) },
                         ) { openMenu ->
                             HomeSongRow(track, playback.row(index), covers, client, downloads.repository, openMenu)

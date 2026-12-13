@@ -69,6 +69,7 @@ internal data class QueueContents(
                 .put("artist", track.artist)
                 .put("album", track.album)
                 .put("albumId", track.albumId)
+                .put("artistId", track.artistId)
                 .put("durationMs", track.durationMs)
                 .put("extension", track.extension)
         }))
@@ -86,6 +87,7 @@ internal data class QueueContents(
                     val track = PlaybackTrack(
                         getString("id"), getString("title"), getString("artist"), getString("album"),
                         getString("albumId"), getLong("durationMs"), getString("extension"),
+                        optString("artistId").takeIf(String::isNotBlank),
                     )
                     QueueEntry(getInt("slot"), track)
                 }

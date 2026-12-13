@@ -57,6 +57,25 @@ class LibrarySearchTest {
     }
 
     @Test
+    fun songActionsOpenTheSameSheetFromMoreAndLongPress() = withSearchServer { _ ->
+        searchFor("Mix")
+        val more = context.getString(R.string.download_song_more, "Mix one")
+        val save = context.getString(R.string.item_save_to_playlist)
+        click(more)
+        awaitNode { it.hasLabel("Artist · Record") }
+        awaitNode { it.isClickable && it.hasLabel(save) }
+        assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+        awaitCondition("The song sheet stayed open.") { nodes().none { it.isClickable && it.hasLabel(save) } }
+
+        val row = awaitNode { it.isLongClickable && it.hasLabel("Mix one") }
+        assertTrue(row.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+        awaitNode { it.isClickable && it.hasLabel(save) }
+        awaitNode { it.isClickable && it.hasLabel(context.getString(R.string.item_go_to_artist)) }
+        click(context.getString(R.string.item_go_to_album), allowScroll = true)
+        awaitNode { it.text?.toString() == "Album detail" }
+    }
+
+    @Test
     fun finishingTheLibraryConnectionFromSearchReturnsToTheSameQuery() = withSearchServer { server ->
         server.rejectSearch.set(true)
         searchFor("Mix")

@@ -138,7 +138,7 @@ internal fun SearchScreen(
                                 SearchGroup.SONGS -> trackList(
                                     playback, downloads, trackDownloads, playlists::add, covers, loaded.client,
                                     numbered = false, showAlbum = true, allowDownload = !loaded.offline,
-                                    limit = limit, onPlay = ::finishQuery,
+                                    limit = limit, onPlay = ::finishQuery, onDetail = ::open,
                                 )
                                 SearchGroup.ALBUMS -> fullWidthItems(groups.albums.take(limit), key = { "album:${it.id}" }) {
                                     BrowseRow(

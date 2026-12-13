@@ -91,6 +91,7 @@ internal fun LibraryScreen(
                 trackList(
                     playback, downloads, trackDownloads, playlists::add, covers, loaded.client,
                     numbered = false, showAlbum = true, uniqueIds = true, allowDownload = !loaded.offline,
+                    onDetail = onDetail,
                 )
             }
         }

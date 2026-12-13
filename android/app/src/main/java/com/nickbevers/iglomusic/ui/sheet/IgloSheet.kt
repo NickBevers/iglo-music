@@ -31,6 +31,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -44,6 +45,8 @@ internal fun IgloSheet(
     explanation: String? = null,
     dismissEnabled: Boolean = true,
     footer: (@Composable () -> Unit)? = null,
+    header: (@Composable () -> Unit)? = null,
+    itemSpacing: Dp = IgloSpacing.md,
     content: LazyListScope.() -> Unit,
 ) {
     val canDismiss by rememberUpdatedState(dismissEnabled)
@@ -60,43 +63,47 @@ internal fun IgloSheet(
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         LazyColumn(
-                Modifier.fillMaxWidth().weight(1f, fill = false),
+            Modifier.fillMaxWidth().weight(1f, fill = false),
             contentPadding = PaddingValues(start = IgloSpacing.xl, end = IgloSpacing.xl, bottom = IgloSpacing.xl),
-            verticalArrangement = Arrangement.spacedBy(IgloSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(itemSpacing),
         ) {
             item("heading") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
-                        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                        if (explanation != null) {
-                            Text(
-                                explanation,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                if (header != null) {
+                    header()
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
+                            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                            if (explanation != null) {
+                                Text(
+                                    explanation,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            enabled = dismissEnabled,
+                            modifier = Modifier.size(48.dp).focusRequester(closeFocus),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_sheet_close), stringResource(R.string.playlist_sheet_close))
                         }
                     }
-                    IconButton(
-                        onClick = onDismiss,
-                        enabled = dismissEnabled,
-                        modifier = Modifier.size(48.dp).focusRequester(closeFocus),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_sheet_close), stringResource(R.string.playlist_sheet_close))
-                    }
-                }
-                LaunchedEffect(dismissEnabled) {
-                    if (dismissEnabled && focusClose) {
-                        closeFocus.requestFocus()
-                        focusClose = false
+                    LaunchedEffect(dismissEnabled) {
+                        if (dismissEnabled && focusClose) {
+                            closeFocus.requestFocus()
+                            focusClose = false
+                        }
                     }
                 }
             }
             content()
         }
-            if (footer != null) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = IgloSpacing.xl).padding(bottom = IgloSpacing.xl)) {
-                    footer()
-                }
+        if (footer != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = IgloSpacing.xl).padding(bottom = IgloSpacing.xl)) {
+                footer()
             }
+        }
     }
 }

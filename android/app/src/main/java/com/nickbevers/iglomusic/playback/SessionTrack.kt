@@ -10,6 +10,7 @@ internal const val EXTRA_SHUFFLE = "iglo.shuffle"
 internal const val EXTRA_STOPPED = "iglo.stopped"
 internal const val EXTRA_SKIPPED = "iglo.skipped"
 internal const val EXTRA_ALBUM_ID = "iglo.albumId"
+private const val EXTRA_ARTIST_ID = "iglo.artistId"
 private const val EXTRA_DURATION = "iglo.durationMs"
 private const val EXTRA_EXTENSION = "iglo.extension"
 private const val EXTRA_SLOT = "iglo.slot"
@@ -25,6 +26,7 @@ internal fun MediaItem.playbackTrack(): PlaybackTrack = with(mediaMetadata) {
         extras?.getString(EXTRA_ALBUM_ID).orEmpty(),
         extras?.getLong(EXTRA_DURATION) ?: 0,
         extras?.getString(EXTRA_EXTENSION).orEmpty(),
+        extras?.getString(EXTRA_ARTIST_ID),
     )
 }
 
@@ -48,6 +50,7 @@ internal fun PlaybackTrack.mediaItem(slot: Int): MediaItem {
                 .setAlbumTitle(album)
                 .setExtras(Bundle().apply {
                     putString(EXTRA_ALBUM_ID, albumId)
+                    artistId?.let { putString(EXTRA_ARTIST_ID, it) }
                     putLong(EXTRA_DURATION, durationMs)
                     putString(EXTRA_EXTENSION, extension)
                     putInt(EXTRA_SLOT, slot)

@@ -671,7 +671,7 @@ class LibraryViewModelsTest {
             val songs = library.songResults.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
             assertEquals(R.string.offline_library_notice, songs.notice)
             assertEquals(listOf("unknown", "saved"), songs.data.map { it.id })
-            assertEquals(PlaybackTrack.from(saved), PlaybackTrack.from(songs.data.last()))
+            val savedPlayback = PlaybackTrack.from(songs.data.last())
 
             library.select(LibraryCategory.PLAYLISTS)
             testScope.runCurrent()
@@ -683,6 +683,7 @@ class LibraryViewModelsTest {
             val artist = artists.data.single()
             assertEquals("Band", artist.name)
             assertEquals(2, artist.tracks)
+            assertEquals(PlaybackTrack.from(saved).copy(artistId = artist.id), savedPlayback)
             val artistPage = LibraryDetailViewModel(DetailKind.ARTIST, offline).track()
             artistPage.detail.show(source, artist.id)
             val artistDetail = artistPage.detail.state.awaitResult() as LibraryState.Loaded

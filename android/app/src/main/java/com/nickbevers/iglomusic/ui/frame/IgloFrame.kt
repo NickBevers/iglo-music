@@ -393,6 +393,7 @@ internal fun IgloFrame(
                             }
                             PlaylistDetailScreen(
                                 id, playlists, downloads, model.covers, client, savedPin, playback.controller, onQueueAdd,
+                                onDetail = { target, key -> openDetail(target, key, root) },
                             )
                         } else LibraryDetailScreen(
                             kind = kind,
@@ -400,7 +401,9 @@ internal fun IgloFrame(
                             source = source,
                             covers = model.covers,
                             onConnect = { openConnect(fromMenu = root == Routes.SEARCH) },
-                            onAlbum = { openDetail(DetailKind.ALBUM, it, root) },
+                            onDetail = { target, key ->
+                                if (target != kind || key != id) openDetail(target, key, root)
+                            },
                             downloads = downloads,
                             playbackController = playback.controller,
                             onQueueAdd = onQueueAdd,
@@ -526,7 +529,7 @@ internal fun IgloFrame(
             remote = remote,
             onOutput = output::open,
             onCollapse = { nowPlaying = false },
-            onOpenAlbum = { id ->
+            onDetail = { kind, id ->
                 nowPlaying = false
                 if (currentTab == Tab.HOME) switchTab(Tab.HOME, Tab.LIBRARY)
                 val root = when {
@@ -534,8 +537,8 @@ internal fun IgloFrame(
                     currentTab == Tab.HOME -> Routes.LIBRARY
                     else -> currentTab?.root ?: return@NowPlaying
                 }
-                if (destination?.route != "$root/album/{id}" || entry?.arguments?.getString("id") != id) {
-                    openDetail(DetailKind.ALBUM, id, root)
+                if (destination?.route != "$root/${kind.path}/{id}" || entry?.arguments?.getString("id") != id) {
+                    openDetail(kind, id, root)
                 }
             },
         )

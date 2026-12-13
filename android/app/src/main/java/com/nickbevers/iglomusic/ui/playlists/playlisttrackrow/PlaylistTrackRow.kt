@@ -1,6 +1,5 @@
 package com.nickbevers.iglomusic.ui.playlists.playlisttrackrow
 
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -10,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
@@ -17,6 +17,9 @@ import com.nickbevers.iglomusic.offline.db.PlaylistEntryEntity
 import com.nickbevers.iglomusic.offline.playlists.playbackTrack
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
+import com.nickbevers.iglomusic.ui.itemsheet.ItemAction
+import com.nickbevers.iglomusic.ui.library.detail.DetailKind
+import com.nickbevers.iglomusic.ui.library.detail.detailAction
 import com.nickbevers.iglomusic.ui.library.trackdownloadmenu.TrackDownloadMenu
 import com.nickbevers.iglomusic.ui.library.trackrow.TrackRow
 import com.nickbevers.iglomusic.ui.library.trackrow.trackCover
@@ -38,6 +41,7 @@ internal fun PlaylistTrackRow(
     editable: Boolean,
     onMove: (Boolean) -> Unit,
     onRemove: () -> Unit,
+    onDetail: (DetailKind, String) -> Unit,
 ) {
     val index = entry.position
     val menu = remember(entry) { mutableStateOf(false) }
@@ -78,42 +82,34 @@ internal fun PlaylistTrackRow(
         accessibilityActions = actions,
     ) {
         TrackDownloadMenu(
-            entry.trackId, entry.title, entry.artist, downloads, trackDownloads,
+            entry.trackId, entry.title, entry.artist, entry.album, downloads, trackDownloads,
+            menuState = menu,
+            cover = trackCover(covers, client, entry.albumId, downloads.repository, 56.dp),
             onQueueAdd = if (track != null) ({ next -> playback.add(next, index) }) else null,
             onPlaylistAdd = track?.let { { model.add(it) } },
             showDownloadActions = track != null,
-            menuState = menu,
-        ) {
-            if (editable) {
-                DropdownMenuItem(
-                    text = { Text(moveUp) },
-                    enabled = moves.up != null,
-                    onClick = {
-                        menu.value = false
-                        onMove(false)
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(moveDown) },
-                    enabled = moves.down != null,
-                    onClick = {
-                        menu.value = false
-                        onMove(true)
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(remove, color = MaterialTheme.colorScheme.error) },
-                    onClick = {
-                        menu.value = false
-                        onRemove()
-                    },
-                )
-            }
-        }
+            onOpenAlbum = detailAction(onDetail, DetailKind.ALBUM, entry.albumId),
+            onOpenArtist = detailAction(onDetail, DetailKind.ARTIST, track?.artistId),
+            extraItems = playlistTrackActions(editable, moves, onMove, onRemove),
+        )
     }
 }
 
 private fun playlistAction(label: String, run: () -> Unit) = CustomAccessibilityAction(label) {
     run()
     true
+}
+
+internal fun playlistTrackActions(
+    editable: Boolean,
+    moves: PlaylistMoves,
+    onMove: (Boolean) -> Unit,
+    onRemove: () -> Unit,
+): List<ItemAction> {
+    if (!editable) return emptyList()
+    return listOf(
+        ItemAction(R.string.local_queue_move_up, R.drawable.ic_item_move_up, run = moves.up?.let { { onMove(false) } }),
+        ItemAction(R.string.local_queue_move_down, R.drawable.ic_item_move_down, run = moves.down?.let { { onMove(true) } }),
+        ItemAction(R.string.playlist_remove_track, R.drawable.ic_sheet_delete, destructive = true, run = onRemove),
+    )
 }

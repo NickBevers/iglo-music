@@ -16,11 +16,15 @@ data class PlaybackTrack(
     val albumId: String,
     val durationMs: Long,
     val extension: String,
+    val artistId: String? = null,
 ) {
     companion object {
         /** Converts a library result without retaining its path. */
         fun from(track: Track): PlaybackTrack = with(track) {
-            PlaybackTrack(id, title, artist, album, albumId, (duration * 1000).toLong(), songExtension(path))
+            PlaybackTrack(
+                id, title, artist, album, albumId, (duration * 1000).toLong(), songExtension(path),
+                artistId.takeIf(String::isNotBlank),
+            )
         }
 
         /** Converts a track from the offline index. */

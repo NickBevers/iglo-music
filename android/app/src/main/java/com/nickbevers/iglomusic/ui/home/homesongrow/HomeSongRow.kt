@@ -29,6 +29,7 @@ import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.home.homeItemLabel
+import com.nickbevers.iglomusic.ui.home.hometile.DownloadedMark
 import com.nickbevers.iglomusic.ui.playback.TrackPlayback
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
@@ -40,10 +41,12 @@ internal fun HomeSongRow(
     client: LibraryClient?,
     offline: OfflineRepository,
     openMenu: () -> Unit,
+    downloaded: Boolean = false,
 ) {
     val label = homeItemLabel(track.title, track.artist, stringResource(R.string.home_song))
     val more = stringResource(R.string.download_song_more, track.title)
     val unavailable = playback.unavailable?.let { stringResource(it) }
+    val state = listOfNotNull(stringResource(R.string.download_done).takeIf { downloaded }, unavailable)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp)
             .combinedClickable(
@@ -55,7 +58,7 @@ internal fun HomeSongRow(
             )
             .semantics {
                 contentDescription = label
-                if (unavailable != null) stateDescription = unavailable
+                if (state.isNotEmpty()) stateDescription = state.joinToString(". ")
             },
         horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -66,11 +69,18 @@ internal fun HomeSongRow(
             shape = RoundedCornerShape(6.dp),
         )
         Column(Modifier.weight(1f).clearAndSetSemantics {}) {
-            Text(
-                track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
-                color = if (playback.nowPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                    color = if (playback.nowPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (downloaded) DownloadedMark()
+            }
             Text(
                 track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),

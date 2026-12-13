@@ -137,8 +137,9 @@ class PlaybackService : MediaSessionService() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         playbackScope = scope
         val app = application as IgloMusicApplication
+        val listeningHistory = app.listeningHistory
         history = PhonePlayHistory(
-            PlayRecorder(PlayOutput.PHONE, System::currentTimeMillis, app.listeningHistory::record),
+            PlayRecorder(PlayOutput.PHONE, System::currentTimeMillis, listeningHistory::canResume, listeningHistory::record),
             SystemClock::elapsedRealtime,
         )
         val resolver = TrackSourceResolver(

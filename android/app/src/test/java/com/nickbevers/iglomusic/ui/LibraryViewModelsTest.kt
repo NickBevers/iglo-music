@@ -754,6 +754,7 @@ class LibraryViewModelsTest {
     ): HomeViewModel {
         val history = ListeningHistory(
             dao, { it() }, backgroundScope, { 1000L }, { 1000L }, {},
+            hasTrack = { false },
             io = StandardTestDispatcher(testScheduler),
         )
         return HomeViewModel(

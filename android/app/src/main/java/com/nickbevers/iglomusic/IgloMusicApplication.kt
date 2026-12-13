@@ -40,7 +40,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class IgloMusicApplication : Application() {
+open class IgloMusicApplication : Application() {
     val downloadSettings by lazy { OfflineDownloadSettings(this) }
     val streamingSettings by lazy { StreamingSettings(this) }
 
@@ -89,6 +89,7 @@ class IgloMusicApplication : Application() {
         Handoff(localPlayback, remotePlayback::withHandoff, streamingAccess::libraryTrackIds, playbackRouter::select)
     }
 
+    internal open val offlineDatabaseName: String? get() = "offline.db"
     private val database by lazy { OfflineDatabase.open(this) }
     internal val historyChanges by lazy { database.invalidationTracker.createFlow("play_event") }
     internal val homeDownloaded = MutableStateFlow(false)
@@ -101,6 +102,7 @@ class IgloMusicApplication : Application() {
             lastCleared = { preferences.getLong("cleared_at", -1).takeIf { it >= 0 } },
             markCleared = { preferences.edit().putLong("cleared_at", it).apply() },
             reclaimSpace = database::reclaimHistorySpace,
+            hasTrack = { database.tracks().find(it) != null },
         )
     }
 

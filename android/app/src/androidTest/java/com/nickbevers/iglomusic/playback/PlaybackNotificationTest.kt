@@ -33,6 +33,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +47,7 @@ class PlaybackNotificationTest {
         val id = "notification-${UUID.randomUUID()}"
         val file = OfflineFileStore(app.filesDir).song(id, "wav")
         val database = OfflineDatabase.open(app)
+        assertNull(database.openHelper.databaseName)
         val oldQueue = app.queueStore.load()
         val notifications = app.getSystemService(NotificationManager::class.java)
         val track = TrackEntity(id, "Notification test", "", "", "", 1, 25.0, "wav", null, "", 1)

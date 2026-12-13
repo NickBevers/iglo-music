@@ -68,8 +68,10 @@ internal class PiPlayHistory(private val recorder: PlayRecorder, private val now
         }
         val track = state.currentTrack
         val continued = resume.takeIf { track?.id == resumeTrackId }
-        if (track != null && !stopped && (state.status == PlaybackStatus.PLAYING || continued != null)) {
-            recorder.start(track, context, continued)
+        val playing = state.status == PlaybackStatus.PLAYING
+        if (track != null && !stopped && (playing || continued != null)) {
+            if (playing && old?.status != PlaybackStatus.PLAYING) recorder.discardStale()
+            recorder.start(track, context, continued, playing)
             resume = null
         }
         recorder.checkpoint()

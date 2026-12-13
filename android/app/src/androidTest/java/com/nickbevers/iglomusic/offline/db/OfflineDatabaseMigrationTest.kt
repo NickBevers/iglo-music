@@ -30,7 +30,7 @@ class OfflineDatabaseMigrationTest {
             db.execSQL("INSERT INTO cover VALUES ('album', 320, 'DONE')")
         }
 
-        helper.runMigrationsAndValidate(name, 6, true).use { db ->
+        migrate(name).use { db ->
             db.query("SELECT title, createdAt, lastResolvedAt, missingSince FROM pin WHERE kind = 'ALBUM'").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("Album", it.getString(0))
@@ -107,7 +107,7 @@ class OfflineDatabaseMigrationTest {
             db.execSQL("INSERT INTO download VALUES ('song', 'DONE', 4, 4, NULL, NULL, 21)")
         }
 
-        helper.runMigrationsAndValidate(name, 6, true).use { db ->
+        migrate(name).use { db ->
             db.query("""
                 SELECT track.id, albumArtist, disc, genre, year, bytes
                 FROM track JOIN download ON download.trackId = track.id
@@ -129,7 +129,7 @@ class OfflineDatabaseMigrationTest {
     fun migrationFromVersionFiveAddsHistoryWithoutAConnectionToTheTrackTable() {
         val name = "offline-migration-v5.db"
         helper.createDatabase(name, 5).close()
-        helper.runMigrationsAndValidate(name, 6, true).use { db ->
+        migrate(name).use { db ->
             db.query("PRAGMA index_info('index_play_event_trackId_playedAt')").use {
                 assertTrue(it.moveToNext())
                 assertEquals("trackId", it.getString(2))
@@ -152,4 +152,37 @@ class OfflineDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun bothVersionSixSchemasKeepHistoryAndAllowNewPlays() {
+        for (earlyBuild in listOf(false, true)) {
+            val name = "offline-migration-v6-$earlyBuild.db"
+            helper.createDatabase(name, 6).use { db ->
+                if (earlyBuild) {
+                    db.execSQL("DROP INDEX index_play_event_trackId_playedAt")
+                    db.execSQL("CREATE INDEX index_play_event_trackId ON play_event (trackId)")
+                    db.execSQL("UPDATE room_master_table SET identity_hash = 'ee44fed494395803a55adee036775fd5' WHERE id = 42")
+                }
+                db.execSQL("""
+                    INSERT INTO play_event VALUES
+                       ('old', 'first', 100, 111712, 1, 0, 'PHONE', NULL, NULL, 'First', '', '', '', 111712)
+                """)
+            }
+            migrate(name).use { db ->
+                db.execSQL("""
+                    INSERT INTO play_event VALUES
+                       ('new', 'second', 200, 113000, 1, 0, 'PHONE', NULL, NULL, 'Second', '', '', '', 113000)
+                """)
+                db.query("SELECT listenedMs FROM play_event ORDER BY playedAt").use {
+                    assertTrue(it.moveToNext())
+                    assertEquals(111_712L, it.getLong(0))
+                    assertTrue(it.moveToNext())
+                    assertEquals(113_000L, it.getLong(0))
+                    assertFalse(it.moveToNext())
+                }
+            }
+        }
+    }
+
+    private fun migrate(name: String) =
+        helper.runMigrationsAndValidate(name, 7, true, OfflineDatabase.historyIndexMigration)
 }

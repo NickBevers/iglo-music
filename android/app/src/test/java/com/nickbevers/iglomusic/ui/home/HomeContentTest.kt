@@ -177,6 +177,7 @@ class HomeContentTest {
         val dao = MemoryPlayEventDao(events)
         val history = ListeningHistory(
             dao, { it() }, scope.backgroundScope, HOME_NOW::toEpochMilli, HOME_NOW::toEpochMilli, {},
+            hasTrack = { false },
             io = StandardTestDispatcher(scope.testScheduler),
         )
     }

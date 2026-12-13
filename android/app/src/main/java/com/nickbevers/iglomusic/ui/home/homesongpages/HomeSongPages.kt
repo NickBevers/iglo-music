@@ -1,7 +1,6 @@
 package com.nickbevers.iglomusic.ui.home.homesongpages
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,7 +10,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
@@ -23,8 +22,17 @@ import com.nickbevers.iglomusic.ui.home.homesongmenu.HomeSongMenu
 import com.nickbevers.iglomusic.ui.home.homesongrow.HomeSongRow
 import com.nickbevers.iglomusic.ui.playback.PlaybackList
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
+import kotlin.math.roundToInt
 
 private const val ROWS_PER_PAGE = 4
+private const val PAGE_WIDTH_FRACTION = 0.82
+
+private object PeekPageSize : PageSize {
+    override fun Density.calculateMainAxisPageSize(availableSpace: Int, pageSpacing: Int): Int =
+        (availableSpace * PAGE_WIDTH_FRACTION).roundToInt()
+}
+
+internal fun songPageSize(pageCount: Int): PageSize = if (pageCount > 1) PeekPageSize else PageSize.Fill
 
 @Composable
 internal fun HomeSongPages(
@@ -41,26 +49,23 @@ internal fun HomeSongPages(
     val pagerState = rememberPagerState { (songs.size + ROWS_PER_PAGE - 1) / ROWS_PER_PAGE }
     Column(verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm)) {
         HomeSectionHeading(shelf.section, canPlay = playback.canStart, onPlayAll = { playback.start(shuffle = false) })
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val width = minOf(330.dp, (maxWidth - 48.dp).coerceAtLeast(1.dp))
-            HorizontalPager(
-                state = pagerState,
-                pageSize = PageSize.Fixed(width),
-                pageSpacing = IgloSpacing.lg,
-                contentPadding = PaddingValues(horizontal = IgloSpacing.lg),
-                modifier = Modifier.fillMaxWidth(),
-            ) { page ->
-                Column {
-                    val start = page * ROWS_PER_PAGE
-                    for (index in start until minOf(start + ROWS_PER_PAGE, songs.size)) {
-                        val track = songs[index]
-                        key(track.id) {
-                            HomeSongMenu(
-                                track, downloads, trackDownloads, client == null, onOpenAlbum, onPlaylistAdd,
-                                onQueueAdd = { playback.add(it, index) },
-                            ) { openMenu ->
-                                HomeSongRow(track, playback.row(index), covers, client, downloads.repository, openMenu)
-                            }
+        HorizontalPager(
+            state = pagerState,
+            pageSize = songPageSize(pagerState.pageCount),
+            pageSpacing = IgloSpacing.sm,
+            contentPadding = PaddingValues(horizontal = IgloSpacing.lg),
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            Column {
+                val start = page * ROWS_PER_PAGE
+                for (index in start until minOf(start + ROWS_PER_PAGE, songs.size)) {
+                    val track = songs[index]
+                    key(track.id) {
+                        HomeSongMenu(
+                            track, downloads, trackDownloads, client == null, onOpenAlbum, onPlaylistAdd,
+                            onQueueAdd = { playback.add(it, index) },
+                        ) { openMenu ->
+                            HomeSongRow(track, playback.row(index), covers, client, downloads.repository, openMenu)
                         }
                     }
                 }

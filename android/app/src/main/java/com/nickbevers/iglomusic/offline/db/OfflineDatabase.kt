@@ -8,6 +8,9 @@ import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import androidx.room.useWriterConnection
 import androidx.room.execSQL
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.nickbevers.iglomusic.IgloMusicApplication
 import kotlinx.coroutines.flow.Flow
 
 interface OfflineStorage {
@@ -25,7 +28,7 @@ interface OfflineStorage {
         PinEntity::class, TrackEntity::class, PinTrackEntity::class, DownloadEntity::class, CoverEntity::class,
         PlaylistEntity::class, PlaylistEntryEntity::class, PlaylistRemoteEntity::class, PlayEvent::class,
     ],
-    version = 6,
+    version = 7,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -62,11 +65,21 @@ abstract class OfflineDatabase : RoomDatabase(), OfflineStorage {
         private var instance: OfflineDatabase? = null
 
         fun open(context: Context): OfflineDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(
-                context.applicationContext,
-                OfflineDatabase::class.java,
-                "offline.db",
-            ).build().also { instance = it }
+            instance ?: build(context.applicationContext).also { instance = it }
+        }
+
+        private fun build(context: Context): OfflineDatabase {
+            val name = (context as IgloMusicApplication).offlineDatabaseName
+            val builder = if (name == null) Room.inMemoryDatabaseBuilder(context, OfflineDatabase::class.java)
+                else Room.databaseBuilder(context, OfflineDatabase::class.java, name)
+            return builder.addMigrations(historyIndexMigration).build()
+        }
+
+        internal val historyIndexMigration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS index_play_event_trackId")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_play_event_trackId_playedAt ON play_event (trackId, playedAt)")
+            }
         }
     }
 }

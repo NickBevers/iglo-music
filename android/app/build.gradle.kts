@@ -18,7 +18,7 @@ android {
         targetSdk = 36
         versionCode = 4
         versionName = "0.2.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.nickbevers.iglomusic.IsolatedTestRunner"
     }
 
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")

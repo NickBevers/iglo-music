@@ -150,7 +150,7 @@ class ListeningHistoryTest {
         val history = Fixture(this)
         var elapsed = 0L
         val phone = PhonePlayHistory(
-            PlayRecorder(PlayOutput.PHONE, { history.now }, history.repository::record), { elapsed },
+            history.recorder(), { elapsed },
         )
         val song = track("a")
         val context = PlayContext(PlayContextKind.ALBUM, "album")
@@ -161,7 +161,7 @@ class ListeningHistoryTest {
         phone.finish(PlayEnd.STOPPED)
 
         val restored = PhonePlayHistory(
-            PlayRecorder(PlayOutput.PHONE, { history.now }, history.repository::record), { elapsed },
+            history.recorder(), { elapsed },
         )
         restored.restore(1, key)
         restored.observe(1, song, context, false, PlayEnd.MOVED_ON)
@@ -171,7 +171,7 @@ class ListeningHistoryTest {
         assertEquals(key, restored.key)
         restored.finish(PlayEnd.STOPPED)
 
-        val pi = PlayRecorder(PlayOutput.PI, { history.now }, history.repository::record)
+        val pi = history.recorder(PlayOutput.PI)
         pi.start(song, context, key)
         pi.listen(13_000)
         pi.finish(PlayEnd.MOVED_ON)
@@ -191,7 +191,7 @@ class ListeningHistoryTest {
         val history = Fixture(this)
         var elapsed = 0L
         fun player() = PhonePlayHistory(
-            PlayRecorder(PlayOutput.PHONE, { history.now }, history.repository::record), { elapsed },
+            history.recorder(), { elapsed },
         )
         val track = track("long").copy(durationMs = 240_000)
         val before = player()
@@ -217,6 +217,88 @@ class ListeningHistoryTest {
     }
 
     @Test
+    fun resumingTheSavedPhoneQueueAfterClearRecordsACheckpointAndCompletion() = runTest {
+        val history = Fixture(this)
+        var elapsed = 0L
+        fun player() = PhonePlayHistory(history.recorder()) { elapsed }
+        val song = track("variatio-2").copy(durationMs = 113_000)
+        val before = player()
+        before.observe(1, song, null, true, PlayEnd.MOVED_ON)
+        elapsed += 10_000
+        before.checkpoint()
+        runCurrent()
+        val saved = QueuePosition(0, elapsed, PlaybackRepeat.OFF, before.key).encode("queue")
+
+        history.now += 60_000
+        history.repository.clear()
+        history.now += 60_000
+        val playStartedAt = history.now
+        val after = player()
+        val savedKey = checkNotNull(QueuePosition.decode(JSONObject(saved)).playKey)
+        after.restore(1, history.repository.restore(savedKey))
+        after.observe(1, song, null, false, PlayEnd.MOVED_ON)
+        after.observe(1, song, null, true, PlayEnd.MOVED_ON)
+        elapsed += 10_000
+        after.checkpoint()
+        runCurrent()
+
+        val checkpoint = history.dao.rows.values.singleOrNull()
+        assertEquals(10_000L, checkpoint?.listenedMs)
+        assertEquals(playStartedAt, checkpoint?.playedAt)
+        assertNotEquals(savedKey.id, checkpoint?.id)
+        elapsed += 103_000
+        after.finish(PlayEnd.COMPLETED)
+        runCurrent()
+        val completed = history.dao.rows.values.single()
+        assertEquals(checkpoint?.id, completed.id)
+        assertEquals(113_000L, completed.listenedMs)
+        assertTrue(completed.completed)
+    }
+
+    @Test
+    fun resumingAnAlreadyPausedPhoneQueueAfterClearStartsANewPlay() = runTest {
+        val history = Fixture(this)
+        var elapsed = 0L
+        val phone = PhonePlayHistory(history.recorder()) { elapsed }
+        val song = track("paused")
+        phone.observe(1, song, null, true, PlayEnd.MOVED_ON)
+        elapsed += 20_000
+        phone.observe(1, song, null, false, PlayEnd.MOVED_ON)
+        phone.checkpoint(force = true)
+        runCurrent()
+        val old = history.dao.rows.values.single()
+
+        history.now += 60_000
+        history.repository.clear()
+        history.now += 60_000
+        phone.observe(1, song, null, true, PlayEnd.MOVED_ON)
+        elapsed += 10_000
+        phone.checkpoint()
+        runCurrent()
+
+        val resumed = history.dao.rows.values.single()
+        assertNotEquals(old.id, resumed.id)
+        assertEquals(10_000L, resumed.listenedMs)
+    }
+
+    @Test
+    fun ignoresUnknownSubsecondPlaysAndKeepsShortUpdatesForExistingPlays() = runTest {
+        val history = Fixture(this)
+        history.tracks += "known"
+        val unknown = event("unknown", 0).copy(listenedMs = 999, completed = true)
+        val known = event("known", 0, skipped = true).copy(listenedMs = 999)
+        history.record(unknown)
+        history.record(known)
+        assertEquals(listOf(known), history.dao.rows.values.toList())
+
+        history.record(unknown.copy(listenedMs = 1_000, completed = false))
+        history.record(unknown.copy(listenedMs = 100))
+        val recorded = history.dao.rows.getValue(unknown.id)
+        assertEquals(1_100L, recorded.listenedMs)
+        assertTrue(recorded.completed)
+    }
+
+    @Test
     fun mergedShortSongStopsBeingASkipWhenItBecomesAPlay() = runTest {
         val history = Fixture(this)
         val segment = event("short", 0).copy(durationMs = 40_000, listenedMs = 10_000)
@@ -230,6 +312,7 @@ class ListeningHistoryTest {
 
     private class Fixture(private val scope: TestScope) {
         val dao = MemoryPlayEventDao()
+        val tracks = mutableSetOf<String>()
         var now = NOW
         private var pruned: Long? = null
         private var cleared: Long? = null
@@ -239,9 +322,13 @@ class ListeningHistoryTest {
             lastCleared = { cleared },
             markCleared = { cleared = it },
             reclaimSpace = { reclaims++ },
+            hasTrack = { it in tracks },
             io = StandardTestDispatcher(scope.testScheduler),
             warn = { throw it },
         )
+
+        fun recorder(output: PlayOutput = PlayOutput.PHONE) =
+            PlayRecorder(output, { now }, repository::canResume, repository::record)
 
         fun seed(vararg events: PlayEvent) {
             for (event in events) dao.rows[event.id] = event

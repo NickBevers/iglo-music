@@ -74,7 +74,7 @@ internal class RemotePlaybackController(
         scope, player.targets, { it.transport() }, defaultPlayerNetworkChanges(connectivity),
         SystemClock::elapsedRealtime, libraryTrackIds = streamingAccess::libraryTrackIds,
         history = PiPlayHistory(
-            PlayRecorder(PlayOutput.PI, System::currentTimeMillis, listeningHistory::record),
+            PlayRecorder(PlayOutput.PI, System::currentTimeMillis, listeningHistory::canResume, listeningHistory::record),
             SystemClock::elapsedRealtime,
         ),
         savedContext = savedContext,

@@ -44,6 +44,7 @@ internal class ListeningHistory(
     private val lastCleared: () -> Long? = { null },
     private val markCleared: (Long) -> Unit = {},
     private val reclaimSpace: suspend () -> Unit = {},
+    private val hasTrack: suspend (String) -> Boolean,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val warn: (Exception) -> Unit = { Log.w("ListeningHistory", "Could not update listening history.") },
 ) {
@@ -70,7 +71,10 @@ internal class ListeningHistory(
         }
     }
 
-    suspend fun restore(key: PlayKey): PlayKey = withContext(io) {
+    fun canResume(key: PlayKey): Boolean = accepts(key.playedAt)
+
+    suspend fun restore(key: PlayKey): PlayKey? = withContext(io) {
+        if (!canResume(key)) return@withContext null
         try {
             key.copy(listenedMs = maxOf(key.listenedMs, dao.find(key.id)?.listenedMs ?: 0))
         } catch (error: CancellationException) {
@@ -84,10 +88,12 @@ internal class ListeningHistory(
     fun record(segment: PlayEvent) {
         writes.trySend {
             pruneIfDue()
-            val oldest = maxOf(clock() - 365 * HISTORY_DAY_MS, lastCleared() ?: Long.MIN_VALUE)
-            if (segment.playedAt < oldest) return@trySend
+            if (!accepts(segment.playedAt)) return@trySend
             transaction {
                 val previous = dao.find(segment.id)
+                if (previous == null && segment.listenedMs < 1_000 && !hasTrack(segment.trackId)) {
+                    return@transaction
+                }
                 val completed = segment.completed || previous?.completed == true
                 val listened = segment.listenedMs + (previous?.listenedMs ?: 0)
                 val merged = (previous ?: segment).copy(listenedMs = listened, completed = completed)
@@ -100,6 +106,9 @@ internal class ListeningHistory(
             }
         }
     }
+
+    private fun accepts(playedAt: Long): Boolean =
+        playedAt >= maxOf(clock() - 365 * HISTORY_DAY_MS, lastCleared() ?: Long.MIN_VALUE)
 
     suspend fun clear() {
         val result = CompletableDeferred<Unit>()

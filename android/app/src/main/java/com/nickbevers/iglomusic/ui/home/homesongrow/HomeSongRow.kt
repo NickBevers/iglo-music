@@ -45,7 +45,7 @@ internal fun HomeSongRow(
     val more = stringResource(R.string.download_song_more, track.title)
     val unavailable = playback.unavailable?.let { stringResource(it) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        Modifier.fillMaxWidth().heightIn(min = 52.dp)
             .combinedClickable(
                 onClick = playback.play ?: openMenu,
                 onClickLabel = if (playback.play == null) more else stringResource(R.string.local_play),

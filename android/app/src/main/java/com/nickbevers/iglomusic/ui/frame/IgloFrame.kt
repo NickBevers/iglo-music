@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -33,9 +34,11 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,6 +93,7 @@ import com.nickbevers.iglomusic.ui.playlists.PlaylistEvent
 import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
 import com.nickbevers.iglomusic.ui.playlists.playlistdetail.PlaylistDetailScreen
 import com.nickbevers.iglomusic.ui.playlists.playlistdialoghost.PlaylistDialogHost
+import com.nickbevers.iglomusic.ui.verticaldrag.rememberVerticalDragState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -113,6 +117,8 @@ internal enum class Tab(val graph: String, val root: String, val label: Int, val
 }
 
 private enum class FrameDialog { SETTINGS, HELP }
+
+private val playerAnchors = listOf(0f, 1f)
 
 private const val SCAN_FROM_LIBRARY = "scan_from_library"
 
@@ -195,17 +201,25 @@ internal fun IgloFrame(
         }
     }
     var nowPlaying by rememberSaveable { mutableStateOf(false) }
+    val player = rememberVerticalDragState(if (nowPlaying) 0f else 1f, playerAnchors)
+    var playerTravel by remember { mutableIntStateOf(1) }
+    val onPlayerSettled: (Float) -> Unit = { nowPlaying = it == 0f }
+    fun resetPlayer() {
+        player.snapTo(1f)
+        nowPlaying = false
+    }
+
     val hasQueue by remember(playbackState) { derivedStateOf { playbackState.value.hasQueue } }
     val hasPlayer = hasQueue || remote
     LaunchedEffect(hasPlayer) {
-        if (!hasPlayer) nowPlaying = false
+        if (!hasPlayer) resetPlayer()
     }
-    val showNowPlaying = nowPlaying && hasPlayer
+    val showNowPlaying = hasPlayer && (player.moving || player.settledAnchor == 0f)
     val navController = rememberNavController()
     LaunchedEffect(outputSheet.pairing) {
         if (outputSheet.pairing) {
             output.close()
-            nowPlaying = false
+            resetPlayer()
             navController.navigate(Routes.PLAYER_CONNECT) { launchSingleTop = true }
         }
     }
@@ -222,7 +236,7 @@ internal fun IgloFrame(
     LaunchedEffect(pendingPairLink, entry) {
         if (pendingPairLink != 0L && entry != null && entry?.destination?.route != Routes.PLAYER_CONNECT) {
             output.close()
-            nowPlaying = false
+            resetPlayer()
             navController.navigate(Routes.PLAYER_CONNECT) { launchSingleTop = true }
         }
     }
@@ -326,7 +340,9 @@ internal fun IgloFrame(
     }
 
     Scaffold(
-        modifier = if (searching) Modifier.imePadding() else Modifier,
+        modifier = Modifier.onSizeChanged { playerTravel = it.height.coerceAtLeast(1) }
+            .then(if (showNowPlaying) Modifier.clearAndSetSemantics {} else Modifier)
+            .then(if (searching) Modifier.imePadding() else Modifier),
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { if (!showNowPlaying) SnackbarHost(snackbar) },
         topBar = {
@@ -350,7 +366,12 @@ internal fun IgloFrame(
                     if (state.hasQueue || remote) {
                         MiniPlayer(
                             state, playback.controller, model.covers, coverClient, app.offlineRepository,
-                            remote = remote, onOutput = output::open, onOpen = { nowPlaying = true },
+                            remote = remote,
+                            onOutput = output::open,
+                            player = player,
+                            travelPx = playerTravel.toFloat(),
+                            onPlayerSettled = onPlayerSettled,
+                            onOpen = { player.animateTo(0f, onSettled = onPlayerSettled) },
                         )
                     }
                     if (currentTab != null) BottomNavigation(currentTab) { nextTab ->
@@ -515,7 +536,7 @@ internal fun IgloFrame(
     }
 
     // The host handles Back inside a tab. At the root, restore the previous tab.
-    BackHandler(enabled = canReturnToTab, onBack = ::goBack)
+    BackHandler(enabled = canReturnToTab && !showNowPlaying, onBack = ::goBack)
 
     if (showNowPlaying) {
         NowPlaying(
@@ -528,9 +549,12 @@ internal fun IgloFrame(
             onPlaylistAdd = playlists::add,
             remote = remote,
             onOutput = output::open,
-            onCollapse = { nowPlaying = false },
+            player = player,
+            travelPx = playerTravel.toFloat(),
+            onPlayerSettled = onPlayerSettled,
+            onCollapse = { player.animateTo(1f, onSettled = onPlayerSettled) },
             onDetail = { kind, id ->
-                nowPlaying = false
+                resetPlayer()
                 if (currentTab == Tab.HOME) switchTab(Tab.HOME, Tab.LIBRARY)
                 val root = when {
                     inSearch -> Routes.SEARCH

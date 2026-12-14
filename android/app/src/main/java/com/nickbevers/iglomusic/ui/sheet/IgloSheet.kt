@@ -54,56 +54,81 @@ internal fun IgloSheet(
         skipPartiallyExpanded = true,
         confirmValueChange = { it != SheetValue.Hidden || canDismiss },
     )
-    val closeFocus = remember { FocusRequester() }
-    var focusClose by remember(title) { mutableStateOf(true) }
     ModalBottomSheet(
         onDismissRequest = { if (canDismiss) onDismiss() },
         sheetState = sheet,
         containerColor = LocalIgloColors.current.sheet,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        LazyColumn(
-            Modifier.fillMaxWidth().weight(1f, fill = false),
-            contentPadding = PaddingValues(start = IgloSpacing.xl, end = IgloSpacing.xl, bottom = IgloSpacing.xl),
-            verticalArrangement = Arrangement.spacedBy(itemSpacing),
-        ) {
-            item("heading") {
-                if (header != null) {
-                    header()
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
-                            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                            if (explanation != null) {
-                                Text(
-                                    explanation,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = onDismiss,
-                            enabled = dismissEnabled,
-                            modifier = Modifier.size(48.dp).focusRequester(closeFocus),
-                        ) {
-                            Icon(painterResource(R.drawable.ic_sheet_close), stringResource(R.string.playlist_sheet_close))
+        IgloSheetContent(
+            title = title,
+            onDismiss = onDismiss,
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            explanation = explanation,
+            dismissEnabled = dismissEnabled,
+            footer = footer,
+            header = header,
+            itemSpacing = itemSpacing,
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun IgloSheetContent(
+    title: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+    explanation: String?,
+    dismissEnabled: Boolean,
+    footer: (@Composable () -> Unit)?,
+    header: (@Composable () -> Unit)?,
+    itemSpacing: Dp,
+    content: LazyListScope.() -> Unit,
+) {
+    val closeFocus = remember { FocusRequester() }
+    var focusClose by remember(title) { mutableStateOf(true) }
+    LazyColumn(
+        modifier,
+        contentPadding = PaddingValues(start = IgloSpacing.xl, end = IgloSpacing.xl, bottom = IgloSpacing.xl),
+        verticalArrangement = Arrangement.spacedBy(itemSpacing),
+    ) {
+        item("heading") {
+            if (header != null) {
+                header()
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
+                        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                        if (explanation != null) {
+                            Text(
+                                explanation,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
                         }
                     }
-                    LaunchedEffect(dismissEnabled) {
-                        if (dismissEnabled && focusClose) {
-                            closeFocus.requestFocus()
-                            focusClose = false
-                        }
+                    IconButton(
+                        onClick = onDismiss,
+                        enabled = dismissEnabled,
+                        modifier = Modifier.size(48.dp).focusRequester(closeFocus),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_sheet_close), stringResource(R.string.playlist_sheet_close))
+                    }
+                }
+                LaunchedEffect(dismissEnabled) {
+                    if (dismissEnabled && focusClose) {
+                        closeFocus.requestFocus()
+                        focusClose = false
                     }
                 }
             }
-            content()
         }
-        if (footer != null) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = IgloSpacing.xl).padding(bottom = IgloSpacing.xl)) {
-                footer()
-            }
+        content()
+    }
+    if (footer != null) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = IgloSpacing.xl).padding(bottom = IgloSpacing.xl)) {
+            footer()
         }
     }
 }

@@ -8,10 +8,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.nickbevers.iglomusic.library.LibraryClient
+import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
+import com.nickbevers.iglomusic.ui.home.HomeKind
 import com.nickbevers.iglomusic.ui.home.HomeShelf
 import com.nickbevers.iglomusic.ui.home.HomeTile
 import com.nickbevers.iglomusic.ui.home.homesectionheading.HomeSectionHeading
@@ -29,6 +31,7 @@ internal fun HomeTileShelf(
     client: LibraryClient?,
     downloads: DownloadsViewModel,
     trackDownloads: TrackDownloads?,
+    completePins: Set<Pair<PinKind, String>>,
     onOpenTile: (HomeTile) -> Unit,
     onDetail: (DetailKind, String) -> Unit,
     onPlaylistAdd: (PlaybackTrack) -> Unit,
@@ -45,7 +48,16 @@ internal fun HomeTileShelf(
             items(shelf.tiles, key = { it.key }) { tile ->
                 val song = tile.song
                 if (song == null) {
-                    HomeTileCard(tile, covers, client, downloads.repository, onClick = { onOpenTile(tile) })
+                    val kind = when (tile.kind) {
+                        HomeKind.ALBUM -> PinKind.ALBUM
+                        HomeKind.ARTIST -> PinKind.ARTIST
+                        HomeKind.PLAYLIST -> PinKind.PLAYLIST
+                        HomeKind.SONG -> PinKind.SONG
+                    }
+                    HomeTileCard(
+                        tile, covers, client, downloads.repository, onClick = { onOpenTile(tile) },
+                        downloaded = (kind to tile.id) in completePins,
+                    )
                 } else {
                     val index = songIndices.getValue(song.id)
                     HomeSongMenu(

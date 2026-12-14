@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.db.PlaylistSummary
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidthItems
@@ -20,6 +21,7 @@ import com.nickbevers.iglomusic.ui.playlists.playlistconflictnotice.PlaylistConf
 internal fun LazyGridScope.playlistBrowse(
     summaries: List<PlaylistSummary>,
     model: PlaylistViewModel,
+    completePins: Set<Pair<PinKind, String>>,
     onOpen: (String) -> Unit,
 ) {
     fullWidth("playlist-new") {
@@ -31,7 +33,9 @@ internal fun LazyGridScope.playlistBrowse(
     fullWidthItems(summaries, key = { "playlist:${it.playlist.localId}" }) { summary ->
         val playlist = summary.playlist
         Column {
-            BrowseRow(playlist.name, summary.trackCount) {
+            BrowseRow(
+                playlist.name, summary.trackCount, downloaded = (PinKind.PLAYLIST to playlist.localId) in completePins,
+            ) {
                 if (playlist.deleted) model.conflict(playlist) else onOpen(playlist.localId)
             }
             playlist.conflict?.let { conflict ->

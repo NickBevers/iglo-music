@@ -583,7 +583,7 @@ internal fun IgloFrame(
         }
     }
 
-    PlaylistDialogHost(playlists)
+    PlaylistDialogHost(playlists, downloads.repository)
 
     when (dialog) {
         FrameDialog.SETTINGS -> SettingsDialog(appearance, onAppearanceChange, downloads) { dialog = null }

@@ -29,7 +29,7 @@ import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.home.homeItemLabel
-import com.nickbevers.iglomusic.ui.home.hometile.DownloadedMark
+import com.nickbevers.iglomusic.ui.downloadedmark.DownloadedMark
 import com.nickbevers.iglomusic.ui.playback.TrackPlayback
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 

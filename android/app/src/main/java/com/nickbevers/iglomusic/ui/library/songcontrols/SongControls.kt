@@ -49,6 +49,7 @@ internal fun SongControls(
 @get:StringRes
 private val SongSort.label: Int
     get() = when (this) {
+        SongSort.FOR_YOU -> R.string.library_song_sort_for_you
         SongSort.TITLE -> R.string.library_song_sort_title
         SongSort.ARTIST -> R.string.library_song_sort_artist
         SongSort.ALBUM -> R.string.library_song_sort_album
@@ -56,6 +57,7 @@ private val SongSort.label: Int
 
 private val SongSort.icon: Int
     get() = when (this) {
+        SongSort.FOR_YOU -> R.drawable.ic_song_for_you
         SongSort.TITLE -> R.drawable.ic_library_sort
         SongSort.ARTIST -> R.drawable.ic_menu_avatar
         SongSort.ALBUM -> R.drawable.ic_download_album

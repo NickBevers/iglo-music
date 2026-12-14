@@ -4,15 +4,23 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.library.LibraryCatalog
+import com.nickbevers.iglomusic.library.SongIndex
+import com.nickbevers.iglomusic.library.SongSort
 import com.nickbevers.iglomusic.library.model.SearchResult
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
+import com.nickbevers.iglomusic.ui.library.LibraryViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal const val SEARCH_QUERY_LIMIT = 200
 
@@ -23,12 +31,32 @@ internal class SearchViewModel(
     private val store: RecentSearchStore,
     offline: Flow<LibraryCatalog>,
     networks: Flow<Any?>,
+    private val forYouLibrary: LibraryViewModel? = null,
 ) : ViewModel() {
     private val load = LibraryLoad(
         viewModelScope, offline, offlineWithoutSource = true,
         keepPreviousResults = true, cacheUnreachable = true,
     ) { SearchMatches(it, search(it)) }
-    val results = load.state
+    val results = if (forYouLibrary == null) load.state else {
+        val downloadedOrder = combine(offline, forYouLibrary.forYouRanking) { catalog, ranking ->
+            ranking?.let {
+                withContext(Dispatchers.Default) { SongIndex(catalog.tracks()).withForYou(it) }
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        combine(load.state, forYouLibrary.forYouIndex, downloadedOrder) { state, library, downloads ->
+            if (state !is LibraryState.Loaded) return@combine state
+            val matches = state.data
+            val online = (library as? LibraryState.Loaded)?.takeUnless { it.offline }?.data
+            val index = if (state.offline) downloads else online
+            if (index == null) {
+                if (state.offline || library == LibraryState.Loading) LibraryState.Loading else state
+            } else withContext(Dispatchers.Default) {
+                val limit = if (state.offline) Int.MAX_VALUE else SERVER_SEARCH_LIMIT
+                val tracks = index.filter(SongSort.FOR_YOU, matches.query, limit)
+                state.copy(data = matches.copy(result = matches.result.copy(tracks = tracks)))
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
+    }
 
     val query = savedState.getStateFlow("query", "")
     val expanded = savedState.getStateFlow<SearchGroup?>("expanded", null)
@@ -68,11 +96,13 @@ internal class SearchViewModel(
     fun show(source: LibrarySource?) {
         this.source = source
         visible = true
+        forYouLibrary?.searchForYou(true, source)
         search()
     }
 
     fun hide() {
         visible = false
+        forYouLibrary?.searchForYou(false)
         load.hide()
     }
 
@@ -121,3 +151,5 @@ internal class SearchViewModel(
         if (reconnect) networkChanged = false
     }
 }
+
+private const val SERVER_SEARCH_LIMIT = 50

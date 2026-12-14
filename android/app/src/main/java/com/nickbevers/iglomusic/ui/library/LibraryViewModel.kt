@@ -18,19 +18,31 @@ import com.nickbevers.iglomusic.library.model.Album
 import com.nickbevers.iglomusic.library.model.Artist
 import com.nickbevers.iglomusic.library.model.Genre
 import com.nickbevers.iglomusic.library.model.Track
+import com.nickbevers.iglomusic.offline.history.ForYouRanking
+import com.nickbevers.iglomusic.offline.history.ListeningHistory
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.browsing.observeLibraryNetwork
+import java.time.Clock
+import java.time.Duration
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class LibraryCategory(@get:StringRes val label: Int) {
@@ -45,6 +57,8 @@ internal class LibraryViewModel(
     private val preferences: SharedPreferences,
     offline: Flow<LibraryCatalog>? = null,
     networks: Flow<Any?> = emptyFlow(),
+    private val history: ListeningHistory? = null,
+    private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
     private val songs = LibraryLoad<List<Track>>(viewModelScope, offline) { tracks() }
     internal val songIndex = songs.state
@@ -57,8 +71,22 @@ internal class LibraryViewModel(
         }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
     private val currentSongSort = MutableStateFlow(SongSort.TITLE)
     val songSort = currentSongSort.asStateFlow()
-    val songResults = combine(songIndex, songSort) { state, sort ->
-        state.mapLoaded { index -> withContext(Dispatchers.Default) { index.sortedTracks(sort) } }
+    private val ranker = ForYouRanking(clock)
+    private val rankingSnapshot = MutableStateFlow<ForYouRanking.Snapshot?>(null)
+    val forYouRanking = rankingSnapshot.asStateFlow()
+    val forYouIndex = combine(songIndex, forYouRanking) { state, ranking ->
+        when (state) {
+            is LibraryState.Loaded -> if (ranking == null) LibraryState.Loading else withContext(Dispatchers.Default) {
+                LibraryState.Loaded(state.data.withForYou(ranking), state.client)
+            }
+            LibraryState.NeedsConnection -> LibraryState.NeedsConnection
+            LibraryState.Loading -> LibraryState.Loading
+            is LibraryState.Error -> state
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
+    val songResults = combine(songIndex, forYouIndex, songSort) { index, ranked, sort ->
+        val state = if (sort == SongSort.FOR_YOU) ranked else index
+        state.mapLoaded { songs -> withContext(Dispatchers.Default) { songs.sortedTracks(sort) } }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
 
     val artists = LibraryLoad(viewModelScope, offline) {
@@ -92,6 +120,10 @@ internal class LibraryViewModel(
     private var activeLoad: LibraryLoad<*>? = null
     private var visible = true
     private var networkChanged = false
+    private var searchingForYou = false
+    private var rankingJob: Job? = null
+    private var rankingRefresh = 0
+    private var lastRanking: Triple<LocalDate, Int, Int>? = null
 
     init {
         viewModelScope.observeLibraryNetwork(networks) {
@@ -105,6 +137,12 @@ internal class LibraryViewModel(
 
     fun show(source: LibrarySource?) {
         visible = true
+        updateSource(source)
+        loadSelection(revalidate = true)
+        watchRanking(refresh = true)
+    }
+
+    private fun updateSource(source: LibrarySource?) {
         if (this.source !== source) {
             this.source = source
             songs.reset()
@@ -112,13 +150,12 @@ internal class LibraryViewModel(
             albums.reset()
             genres.reset()
         }
-        loadSelection(revalidate = true)
     }
 
     fun hide() {
         visible = false
-        activeLoad?.hide()
-        activeLoad = null
+        loadSelection()
+        watchRanking()
     }
 
     fun select(category: LibraryCategory) {
@@ -126,11 +163,55 @@ internal class LibraryViewModel(
         currentCategory.value = category
         preferences.edit().putString(CATEGORY, category.name).apply()
         loadSelection()
+        watchRanking(refresh = true)
     }
 
     fun sortSongs(sort: SongSort) {
         currentSongSort.value = sort
+        if (sort != SongSort.FOR_YOU) {
+            rankingSnapshot.value = null
+            lastRanking = null
+        }
+        watchRanking(refresh = true)
     }
+
+    fun searchForYou(visible: Boolean, source: LibrarySource? = null) {
+        searchingForYou = visible
+        if (visible) updateSource(source)
+        loadSelection(revalidate = visible && !this.visible)
+        watchRanking()
+    }
+
+    private fun watchRanking(refresh: Boolean = false) {
+        val active = songSort.value == SongSort.FOR_YOU &&
+            (searchingForYou || visible && category.value == LibraryCategory.SONGS)
+        if (!active || refresh) {
+            rankingJob?.cancel()
+            rankingJob = null
+        }
+        if (!active || rankingJob != null) return
+        if (refresh) rankingRefresh++
+        rankingJob = viewModelScope.launch {
+            combine(rankingDays(), history?.clears ?: flowOf(0)) { day, clears ->
+                Triple(day, clears, rankingRefresh)
+            }.collectLatest { key ->
+                if (key == lastRanking) return@collectLatest
+                val events = history?.rankingEvents().orEmpty()
+                rankingSnapshot.value = withContext(Dispatchers.Default) { ranker.snapshot(events) }
+                lastRanking = key
+            }
+        }
+    }
+
+    private fun rankingDays(): Flow<LocalDate> = flow {
+        while (true) {
+            val now = clock.instant().atZone(clock.zone)
+            val today = now.toLocalDate()
+            emit(today)
+            val tomorrow = today.plusDays(1).atStartOfDay(clock.zone)
+            delay(Duration.between(now, tomorrow).toMillis().coerceIn(1, 60_000))
+        }
+    }.distinctUntilChanged()
 
     fun retrySongs() = songs.retry()
 
@@ -148,8 +229,11 @@ internal class LibraryViewModel(
         }
 
     private fun loadSelection(revalidate: Boolean = false) {
-        if (!visible) return
-        val load = selectedLoad()
+        val load = when {
+            visible -> selectedLoad()
+            searchingForYou -> songs
+            else -> null
+        }
         if (activeLoad !== load) {
             activeLoad?.hide()
             activeLoad = load
@@ -169,6 +253,7 @@ internal class LibraryViewModel(
                     app.getSharedPreferences("library_browse", Context.MODE_PRIVATE),
                     app.offlineRepository.downloadedLibrary,
                     app.defaultNetwork,
+                    app.listeningHistory,
                 )
             }
         }

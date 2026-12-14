@@ -40,6 +40,7 @@ import com.nickbevers.iglomusic.ui.choicetile.ChoiceTile
 import com.nickbevers.iglomusic.ui.dialog.IgloDialog
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
 import com.nickbevers.iglomusic.ui.playerconnect.qrconfirmsheet.QrConfirmSheet
+import com.nickbevers.iglomusic.ui.connect.OrDivider
 import com.nickbevers.iglomusic.ui.playerconnect.qrscanner.QrScanner
 import com.nickbevers.iglomusic.ui.playerconnect.playertrustdialog.PlayerTrustDialog
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -149,19 +150,6 @@ internal fun PlayerConnectScreen(
         verticalArrangement = Arrangement.spacedBy(IgloSpacing.md),
     ) {
         ScreenHeading(stringResource(R.string.remote_pair_title))
-        ChoiceTile(
-            icon = R.drawable.ic_scan_qr,
-            label = R.string.remote_scan_qr,
-            enabled = enabled,
-            onClick = ::startScan,
-        )
-        cameraError?.let {
-            Text(
-                stringResource(it),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
         OutlinedTextField(
             address, {
                 address = it
@@ -214,6 +202,23 @@ internal fun PlayerConnectScreen(
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = if (state is PlayerConnectViewModel.State.Error) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        OrDivider()
+        ChoiceTile(
+            icon = R.drawable.ic_scan_qr,
+            label = R.string.remote_scan_qr,
+            enabled = enabled,
+            onClick = {
+                focus.clearFocus()
+                startScan()
+            },
+        )
+        cameraError?.let {
+            Text(
+                stringResource(it),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.error,
             )
         }
     }

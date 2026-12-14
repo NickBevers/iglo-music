@@ -38,6 +38,7 @@ import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineLibraryNotice
 import com.nickbevers.iglomusic.ui.library.songcontrols.SongControls
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
 import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
+import com.nickbevers.iglomusic.ui.addbutton.AddButton
 import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
 import com.nickbevers.iglomusic.ui.playlists.playlistbrowse.playlistBrowse
 import kotlinx.coroutines.flow.Flow
@@ -128,6 +129,8 @@ internal fun LibraryScreen(
                             model.sortSongs(it)
                         })
                     }
+                } else if (category == LibraryCategory.PLAYLISTS) {
+                    { AddButton(stringResource(R.string.playlist_new), onClick = { playlists.newPlaylist() }) }
                 } else null,
             )
         }

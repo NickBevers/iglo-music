@@ -1,5 +1,9 @@
 package com.nickbevers.iglomusic.ui.library.browsechips
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -70,8 +74,13 @@ internal fun BrowseChips(
         ) {
             LibraryCategory.entries.forEach { category ->
                 val active = category == selected
+                // Keep the selected chip in view. A trailing icon narrows the row, so the last chip
+                // would otherwise sit under the fade. maxValue changes once that icon is laid out.
+                val inView = remember { BringIntoViewRequester() }
+                if (active) LaunchedEffect(scroll.maxValue) { inView.bringIntoView() }
                 Box(
-                    Modifier.heightIn(min = 48.dp).selectable(active, role = Role.Tab) { onSelect(category) },
+                    Modifier.heightIn(min = 48.dp).bringIntoViewRequester(inView)
+                        .selectable(active, role = Role.Tab) { onSelect(category) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Surface(

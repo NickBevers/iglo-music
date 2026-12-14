@@ -21,6 +21,7 @@ import com.nickbevers.iglomusic.offline.db.DownloadEntity
 import com.nickbevers.iglomusic.offline.db.DownloadState
 import com.nickbevers.iglomusic.offline.db.PlayEvent
 import com.nickbevers.iglomusic.offline.db.PlaylistEntity
+import com.nickbevers.iglomusic.offline.db.PlaylistPreview
 import com.nickbevers.iglomusic.offline.db.PlaylistSummary
 import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.download.NoOpDownloadScheduler
@@ -32,6 +33,7 @@ import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.connect.ConnectState
 import com.nickbevers.iglomusic.ui.connect.ConnectViewModel
+import com.nickbevers.iglomusic.ui.home.HomeSection
 import com.nickbevers.iglomusic.ui.home.HomeShelf
 import com.nickbevers.iglomusic.offline.history.MemoryPlayEventDao
 import com.nickbevers.iglomusic.ui.home.HomeViewModel
@@ -180,6 +182,142 @@ class LibraryViewModelsTest {
             assertEquals(R.string.offline_library_notice, offlineAgain.data.offlineNotice)
             assertEquals(listOf("saved"), offlineAgain.data.shelves.flatMap { it.songs() }.map { it.id })
             assertEquals(listOf("/api/status", "/api/tracks"), requests.toList())
+        }
+    }
+
+    @Test
+    fun homeRefreshKeepsShelvesAndIgnoresAnotherPullUntilReloadFinishes() = runViewModelTest {
+        val loads = AtomicInteger()
+        val releasePlaylists = CompletableDeferred<Unit>()
+        val refreshingPlaylists = CompletableDeferred<Unit>()
+        val previews = MutableStateFlow(emptyList<PlaylistPreview>())
+        val history = MemoryPlayEventDao()
+        FakeLibrary({ request ->
+            when (request.requestURI.path) {
+                "/api/status" -> request.reply(200, STATUS_JSON)
+                "/api/tracks" -> {
+                    val id = if (loads.incrementAndGet() == 1) "old" else "new"
+                    val track = libraryTrackJson(id).dropLast(1) + ""","added":"2026-01-01T00:00:00Z"}"""
+                    request.reply(200, "[$track]")
+                }
+                else -> request.reply(404, "{}")
+            }
+        }).use { server ->
+            val home = homeModel(dao = history, playlists = previews, refreshPlaylists = {
+                refreshingPlaylists.complete(Unit)
+                releasePlaylists.await()
+                previews.value = listOf(PlaylistPreview("mix", null, "Mix", 100, null, null))
+            })
+            home.show(LibrarySource(connection(server.address, FakeTokenStore())))
+            val previous = home.state.awaitResult()
+
+            assertFalse(home.isRefreshing.value)
+            assertTrue(home.refresh())
+            withContext(Dispatchers.Default) { withTimeout(5_000) { refreshingPlaylists.await() } }
+            assertTrue(home.isRefreshing.value)
+            assertSame(previous, home.state.value)
+            assertFalse(home.refresh())
+
+            releasePlaylists.complete(Unit)
+            home.isRefreshing.awaitValue { !it }
+            val current = home.state.value as LibraryState.Loaded
+            val recent = current.data.shelves.single { it.section == HomeSection.RECENTLY_ADDED }
+            val playlists = current.data.shelves.single { it.section == HomeSection.PLAYLISTS } as HomeShelf.Tiles
+            assertEquals("new", recent.songs().single().id)
+            assertEquals("mix", playlists.tiles.single().id)
+            assertTrue(history.scoreReads >= 2)
+            assertEquals(2, loads.get())
+        }
+    }
+
+    @Test
+    fun homeRefreshKeepsShelvesAndShowsTheOfflineNoticeAfterAnError() = runViewModelTest {
+        val status = AtomicInteger(200)
+        FakeLibrary({ request ->
+            when (request.requestURI.path) {
+                "/api/status" -> request.reply(200, STATUS_JSON)
+                "/api/tracks" -> request.reply(status.get(), "[${libraryTrackJson("remote")}]")
+                else -> request.reply(404, "{}")
+            }
+        }).use { server ->
+            val home = homeModel()
+            home.show(LibrarySource(connection(server.address, FakeTokenStore())))
+            val previous = home.state.awaitResult() as LibraryState.Loaded
+
+            status.set(503)
+            assertTrue(home.refresh())
+            assertTrue(home.isRefreshing.value)
+            assertSame(previous, home.state.value)
+            home.isRefreshing.awaitValue { !it }
+
+            val current = home.state.value as LibraryState.Loaded
+            assertSame(previous.data.shelves, current.data.shelves)
+            assertEquals(R.string.offline_library_notice, current.data.offlineNotice)
+        }
+    }
+
+    @Test
+    fun homeRefreshWhileOfflineTriesTheLibraryAndCanFinishOffline() = runViewModelTest {
+        val requests = AtomicInteger()
+        val reachable = AtomicBoolean(false)
+        FakeLibrary({ request ->
+            requests.incrementAndGet()
+            when (request.requestURI.path) {
+                "/api/status" -> request.reply(200, STATUS_JSON)
+                "/api/tracks" -> if (reachable.get()) request.reply(200, "[${libraryTrackJson("remote")}]") else Unit
+                else -> request.reply(404, "{}")
+            }
+        }).use { server ->
+            val home = homeModel(networks = MutableStateFlow<Any?>(null))
+            home.show(LibrarySource(connection(server.address, FakeTokenStore())))
+            val previous = home.state.awaitResult() as LibraryState.Loaded
+            assertTrue(previous.offline)
+            assertEquals(0, requests.get())
+
+            assertTrue(home.refresh())
+            assertTrue(home.isRefreshing.value)
+            assertSame(previous, home.state.value)
+            home.isRefreshing.awaitValue { !it }
+
+            val current = home.state.value as LibraryState.Loaded
+            assertTrue(current.offline)
+            assertEquals(R.string.offline_library_notice, current.data.offlineNotice)
+            assertEquals(previous.data.shelves, current.data.shelves)
+            assertTrue(requests.get() >= 2)
+
+            reachable.set(true)
+            home.retry()
+            assertTrue(home.isRefreshing.value)
+            home.isRefreshing.awaitValue { !it }
+            val online = home.state.value as LibraryState.Loaded
+            assertFalse(online.offline)
+            assertNull(online.data.offlineNotice)
+        }
+    }
+
+    @Test
+    fun homeRefreshClearsWhenHomeHidesOrTheViewModelJobIsCancelled() = runViewModelTest {
+        FakeLibrary({ request ->
+            when (request.requestURI.path) {
+                "/api/status" -> request.reply(200, STATUS_JSON)
+                "/api/tracks" -> request.reply(200, "[${libraryTrackJson("remote")}]")
+                else -> request.reply(404, "{}")
+            }
+        }).use { server ->
+            val source = LibrarySource(connection(server.address, FakeTokenStore()))
+            val home = homeModel()
+            home.show(source)
+            home.state.awaitResult()
+
+            assertTrue(home.refresh())
+            home.hide()
+            assertFalse(home.isRefreshing.value)
+            assertFalse(home.refresh())
+
+            home.show(source)
+            assertTrue(home.refresh())
+            home.viewModelScope.coroutineContext.job.cancelAndJoin()
+            assertFalse(home.isRefreshing.value)
         }
     }
 
@@ -940,6 +1078,8 @@ class LibraryViewModelsTest {
         changes: StateFlow<Int> = MutableStateFlow(0),
         dao: MemoryPlayEventDao = MemoryPlayEventDao(),
         networks: Flow<Any?> = emptyFlow(),
+        playlists: Flow<List<PlaylistPreview>> = flowOf(emptyList()),
+        refreshPlaylists: suspend () -> Unit = {},
     ): HomeViewModel {
         val history = ListeningHistory(
             dao, { it() }, testScope.backgroundScope, { 1000L }, { 1000L }, {},
@@ -948,7 +1088,7 @@ class LibraryViewModelsTest {
         )
         return HomeViewModel(
             offlineRepository(testScope.backgroundScope).downloadedLibrary,
-            flowOf(emptyList()), changes, history, networks,
+            playlists, changes, history, networks, refreshPlaylists,
         ).track()
     }
 

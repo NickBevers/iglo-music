@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/NickBevers/iglo-music/api"
@@ -434,6 +435,31 @@ func (l *Library) logf(format string, args ...any) {
 	}
 }
 
+var chmodTemp = (*os.File).Chmod
+
+func setTempMode(tmp *os.File, perm os.FileMode) error {
+	err := chmodTemp(tmp, perm)
+	if err != nil && !errors.Is(err, fs.ErrPermission) && !errors.Is(err, syscall.ENOTSUP) {
+		return err
+	}
+	// CIFS can reject chmod when the mount already supplies the mode.
+	// Always check private files before writing, even if chmod reports success.
+	if err == nil && perm != 0o600 {
+		return nil
+	}
+	info, statErr := tmp.Stat()
+	if statErr != nil {
+		return statErr
+	}
+	if info.Mode().Perm() != perm {
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("chmod %s: got %04o, want %04o: %w", tmp.Name(), info.Mode().Perm(), perm, fs.ErrPermission)
+	}
+	return nil
+}
+
 // WriteFileAtomic writes a file through a temporary file in the same folder
 // and a rename, so a reader never sees half of it.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
@@ -442,11 +468,11 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
+	if err := setTempMode(tmp, perm); err != nil {
 		tmp.Close()
 		return err
 	}
-	if err := tmp.Chmod(perm); err != nil {
+	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return err
 	}

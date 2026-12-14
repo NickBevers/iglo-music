@@ -29,8 +29,10 @@ internal fun SongControls(
     var expanded by remember { mutableStateOf(false) }
     val label = stringResource(sort.label)
     val description = stringResource(R.string.library_song_sort, label)
-    // An icon next to the category chips. It takes the accent colour when the order isn't the default.
-    IconButton(onClick = { expanded = true }, modifier = Modifier.semantics { contentDescription = description }) {
+    IconButton(
+        onClick = { expanded = true },
+        modifier = Modifier.size(48.dp).semantics { contentDescription = description },
+    ) {
         Icon(
             painterResource(R.drawable.ic_library_sort), null, Modifier.size(22.dp),
             tint = if (sort == SongSort.TITLE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,

@@ -11,8 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 
 /**
- * A plain + icon for creating something new, such as a playlist. It matches the sort icon next to
- * the Library chips, so it fits in the same slot. [description] names what it creates.
+ * A plus icon for creating something new. [description] names what it creates.
  */
 @Composable
 internal fun AddButton(description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {

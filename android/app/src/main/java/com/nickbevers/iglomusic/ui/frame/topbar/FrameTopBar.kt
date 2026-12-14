@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.ui.frame.avatarmenu.AvatarMenu
@@ -36,6 +37,7 @@ import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 internal fun FrameTopBar(
     @StringRes title: Int,
     onSearch: (() -> Unit)?,
+    leadingActions: @Composable () -> Unit,
     showBack: Boolean,
     showMenu: Boolean,
     onBack: () -> Unit,
@@ -54,7 +56,12 @@ internal fun FrameTopBar(
         val menuWidth = maxWidth - IgloSpacing.pageMargin * 2 -
             insetsPadding.calculateStartPadding(direction) - insetsPadding.calculateEndPadding(direction)
         TopAppBar(
-            title = { Text(stringResource(title), style = MaterialTheme.typography.titleLarge) },
+            title = {
+                Text(
+                    stringResource(title), style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            },
             navigationIcon = {
                 if (showBack) {
                     IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
@@ -72,6 +79,7 @@ internal fun FrameTopBar(
                 }
             },
             actions = {
+                leadingActions()
                 if (onSearch != null) {
                     IconButton(onClick = onSearch, modifier = Modifier.size(48.dp)) {
                         Icon(painterResource(R.drawable.ic_library_search), stringResource(R.string.search_action))

@@ -88,7 +88,7 @@ internal fun ItemSheet(
     ) {
         if (tiles.isNotEmpty()) item("tiles") {
             Row(
-                Modifier.fillMaxWidth().padding(vertical = IgloSpacing.sm).height(IntrinsicSize.Max),
+                Modifier.fillMaxWidth().padding(top = IgloSpacing.sm).height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
             ) {
                 tiles.forEach { action -> ItemTile(action, Modifier.weight(1f), onDismiss) }
@@ -118,7 +118,7 @@ private fun ItemTile(action: ItemAction, modifier: Modifier, onDismiss: () -> Un
 private fun ItemActionRow(action: ItemAction, onDismiss: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).actionClick(action, onDismiss)
-            .padding(horizontal = IgloSpacing.sm, vertical = IgloSpacing.xs),
+            .padding(horizontal = IgloSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
     ) {

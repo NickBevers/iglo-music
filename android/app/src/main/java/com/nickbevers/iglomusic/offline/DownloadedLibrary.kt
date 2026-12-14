@@ -59,7 +59,10 @@ internal class DownloadedLibrary private constructor(rows: List<TrackEntity>) : 
     }
 
     override suspend fun genres(): List<Genre> = genreGroups.map { (id, tracks) ->
-        Genre(id, tracks.genreName(), tracks.distinctBy { it.albumId }.size, tracks.size)
+        Genre(
+            id, tracks.genreName(), tracks.distinctBy { it.albumId }.size, tracks.size,
+            coverAlbumId = tracks.first().albumId.takeIf(String::isNotBlank),
+        )
     }.sortedWith(compareBy<Genre> { it.id == UNKNOWN_GENRE_ID }.thenBy { sortKey(it.name) })
 
     override suspend fun findGenre(id: String): GenreView? = genreGroups[id]?.let { tracks ->

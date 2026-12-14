@@ -10,8 +10,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -41,10 +44,8 @@ import com.nickbevers.iglomusic.ui.library.artistrow.ArtistRow
 import com.nickbevers.iglomusic.ui.library.genrecard.GenreCard
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineLibraryNotice
-import com.nickbevers.iglomusic.ui.library.songcontrols.SongControls
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
 import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
-import com.nickbevers.iglomusic.ui.addbutton.AddButton
 import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
 import com.nickbevers.iglomusic.ui.playlists.playlistbrowse.playlistBrowse
 import kotlinx.coroutines.flow.Flow
@@ -79,6 +80,13 @@ internal fun LibraryScreen(
     val resultsScroll = categoryScroll[category.ordinal]
     val songScroll = categoryScroll[LibraryCategory.SONGS.ordinal]
     val sort by model.songSort.collectAsStateWithLifecycle()
+    var lastSort by rememberSaveable { mutableStateOf(sort.name) }
+    LaunchedEffect(sort, songScroll) {
+        if (lastSort != sort.name) {
+            songScroll.requestScrollToItem(0)
+            lastSort = sort.name
+        }
+    }
     val openAlbum: (String) -> Unit = { onDetail(DetailKind.ALBUM, it) }
 
     val results = when (category) {
@@ -105,6 +113,7 @@ internal fun LibraryScreen(
                 ArtistRow(
                     artist.name, artist.tracks, artist.albums, albumId, it.client, covers, downloads.repository,
                     downloaded = (PinKind.ARTIST to artist.id) in completePins,
+                    showDivider = entry != it.data.last(),
                 ) { onDetail(DetailKind.ARTIST, artist.id) }
             }
         }
@@ -114,10 +123,12 @@ internal fun LibraryScreen(
                 loaded.data, loaded.client, covers, downloads.repository.takeIf { loaded.offline }, completePins, openAlbum,
             )
         }
-        LibraryCategory.GENRES -> model.genres.gridContent(onConnect) {
-            if (it.data.isEmpty()) emptyMessage(R.string.library_no_genres)
-            items(it.data, key = { genre -> "genre:${genre.id}" }) { genre ->
-                GenreCard(genre) { onDetail(DetailKind.GENRE, genre.id) }
+        LibraryCategory.GENRES -> model.genres.gridContent(onConnect) { loaded ->
+            if (loaded.data.isEmpty()) emptyMessage(R.string.library_no_genres)
+            items(loaded.data, key = { genre -> "genre:${genre.id}" }) { genre ->
+                GenreCard(genre, covers, loaded.client, downloads.repository.takeIf { loaded.offline }) {
+                    onDetail(DetailKind.GENRE, genre.id)
+                }
             }
         }
         LibraryCategory.PLAYLISTS -> {
@@ -139,23 +150,7 @@ internal fun LibraryScreen(
         val scrollWidth = maxWidth
         AlbumGrid(state = resultsScroll, columnCount = columns, topPadding = 0.dp) {
             fullWidth("library-categories") {
-                BrowseChips(
-                    category, model::select, Modifier.requiredWidth(scrollWidth),
-                    trailing = when (category) {
-                        LibraryCategory.SONGS -> {
-                            {
-                                SongControls(sort, onSort = {
-                                    if (it != sort) songScroll.requestScrollToItem(0)
-                                    model.sortSongs(it)
-                                })
-                            }
-                        }
-                        LibraryCategory.PLAYLISTS -> {
-                            { AddButton(stringResource(R.string.playlist_new), onClick = { playlists.newPlaylist() }) }
-                        }
-                        else -> null
-                    },
-                )
+                BrowseChips(category, model::select, Modifier.requiredWidth(scrollWidth))
             }
             results.notice?.let { notice ->
                 fullWidth("offline-notice") { OfflineLibraryNotice(notice.message, notice.retry) }

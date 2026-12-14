@@ -7,6 +7,7 @@ data class Genre(
     val name: String,
     val albums: Int,
     val tracks: Int,
+    val coverAlbumId: String? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject): Genre = Genre(

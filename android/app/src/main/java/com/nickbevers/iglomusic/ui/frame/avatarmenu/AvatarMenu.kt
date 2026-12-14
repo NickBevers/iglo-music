@@ -44,14 +44,13 @@ internal fun AvatarMenu(
             containerColor = LocalIgloColors.current.sheet,
         ) {
             listOf(
-                Triple(R.string.settings_action, android.R.drawable.ic_menu_preferences, onSettings),
-                Triple(R.string.help_action, android.R.drawable.ic_menu_help, onHelp),
-                Triple(R.string.library_connection_action, R.drawable.ic_tab_library, onConnect),
-                Triple(R.string.remote_output_action, R.drawable.ic_remote_output, onOutput),
-            ).forEach { (label, icon, action) ->
+                R.string.settings_action to onSettings,
+                R.string.help_action to onHelp,
+                R.string.library_connection_action to onConnect,
+                R.string.remote_output_action to onOutput,
+            ).forEach { (label, action) ->
                 DropdownMenuItem(
                     text = { Text(stringResource(label)) },
-                    trailingIcon = { Icon(painterResource(icon), null, Modifier.size(24.dp)) },
                     onClick = {
                         expanded = false
                         action()

@@ -1,79 +1,85 @@
 package com.nickbevers.iglomusic.ui.library.genrecard
 
-import androidx.annotation.DrawableRes
-import androidx.annotation.PluralsRes
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.model.Genre
+import com.nickbevers.iglomusic.offline.OfflineRepository
+import com.nickbevers.iglomusic.ui.cover.AlbumCover
+import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
-import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
+
+private val genrePalette = listOf(
+    Color(0xFF235E53),
+    Color(0xFF8A3959),
+    Color(0xFF454E91),
+    Color(0xFF8E452B),
+    Color(0xFF654084),
+    Color(0xFF216580),
+)
 
 @Composable
-internal fun GenreCard(genre: Genre, onClick: () -> Unit) {
-    val colors = LocalIgloColors.current
+internal fun GenreCard(
+    genre: Genre,
+    covers: CoverLoader,
+    client: LibraryClient?,
+    offline: OfflineRepository?,
+    onClick: () -> Unit,
+) {
+    val name = genre.name.ifBlank { stringResource(R.string.offline_library_unknown_genre) }
+    val counts = stringResource(
+        R.string.library_track_subtitle,
+        pluralStringResource(R.plurals.library_track_count, genre.tracks, genre.tracks),
+        pluralStringResource(R.plurals.library_album_count, genre.albums, genre.albums),
+    )
     Surface(
         onClick = onClick,
-        modifier = Modifier.padding(bottom = IgloSpacing.sm),
-        color = colors.card,
+        modifier = Modifier.padding(bottom = IgloSpacing.sm).semantics { stateDescription = counts },
+        color = genrePalette[Math.floorMod(genre.name.hashCode(), genrePalette.size)],
+        contentColor = Color.White,
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, colors.outline),
     ) {
-        Column(
-            Modifier.heightIn(min = 96.dp).padding(IgloSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
-        ) {
-            Text(
-                genre.name.ifBlank { stringResource(R.string.offline_library_unknown_genre) },
-                style = MaterialTheme.typography.titleMedium,
-                minLines = 2,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            // Songs and albums side by side, so the card reads as one line of facts under the name.
-            Row(horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm)) {
-                GenreCount(R.drawable.ic_music, R.plurals.library_track_count, genre.tracks)
-                GenreCount(R.drawable.ic_disc, R.plurals.library_album_count, genre.albums)
+        Box {
+            if (genre.coverAlbumId != null) {
+                AlbumCover(
+                    covers, client, genre.coverAlbumId, null,
+                    Modifier.align(Alignment.BottomEnd).offset(x = 8.dp, y = 12.dp).width(56.dp).rotate(20f),
+                    offline,
+                    showPlaceholder = false,
+                )
+            }
+            Column(Modifier.padding(start = IgloSpacing.md, top = IgloSpacing.md, end = IgloSpacing.md)) {
+                Text(
+                    name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(52.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun GenreCount(@DrawableRes icon: Int, @PluralsRes label: Int, count: Int) {
-    val description = pluralStringResource(label, count, count)
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        Modifier.clearAndSetSemantics { contentDescription = description },
-        horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(icon), null, Modifier.size(16.dp), tint = color)
-        Text(
-            stringResource(R.string.library_genre_count, count),
-            style = MaterialTheme.typography.bodySmall,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }

@@ -71,7 +71,15 @@ internal class LibraryViewModel(
         entries.map { artist -> ArtistEntry(artist, firstAlbums[artist.id]) }
     }
     val albums = LibraryLoad<List<Album>>(viewModelScope, offline) { albums() }
-    val genres = LibraryLoad<List<Genre>>(viewModelScope, offline) { genres() }
+    val genres = LibraryLoad(viewModelScope, offline, readOffline = { genres() }) {
+        val entries = genres()
+        val coverAlbums = if (entries.isEmpty()) emptyMap() else try {
+            withContext(Dispatchers.Default) { coverAlbumsByGenre(albums()) }
+        } catch (_: LibraryError) {
+            emptyMap()
+        }
+        entries.map { genre -> genre.copy(coverAlbumId = coverAlbums[genre.name.lowercase()]) }
+    }
 
     private val currentCategory = MutableStateFlow(
         preferences.getString(CATEGORY, null).let { saved ->
@@ -174,6 +182,15 @@ private inline fun <T, R> LibraryState<T>.mapLoaded(map: (T) -> R): LibraryState
     is LibraryState.Error -> this
 }
 
+
+private fun coverAlbumsByGenre(albums: List<Album>): Map<String, String> = buildMap {
+    for (album in albums) {
+        if (album.cover.isNullOrBlank()) continue
+        for (genre in album.genres) {
+            putIfAbsent(genre.lowercase(), album.id)
+        }
+    }
+}
 
 internal data class ArtistEntry(val artist: Artist, val firstAlbum: Album?)
 

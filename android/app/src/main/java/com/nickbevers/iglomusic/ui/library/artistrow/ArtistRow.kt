@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +28,9 @@ import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloadedtitle.DownloadedTitle
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
+import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
+
+private val avatarSize = 56.dp
 
 @Composable
 internal fun ArtistRow(
@@ -39,29 +43,39 @@ internal fun ArtistRow(
     offline: OfflineRepository? = null,
     downloaded: Boolean,
     enabled: Boolean = true,
+    showDivider: Boolean = false,
     onClick: () -> Unit,
 ) {
     val doneLabel = stringResource(R.string.download_done)
-    Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { if (downloaded) stateDescription = doneLabel }
-            .padding(vertical = IgloSpacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AlbumCover(covers, client, albumId, null, Modifier.width(56.dp), offline, CircleShape)
-        Column(Modifier.weight(1f)) {
-            DownloadedTitle(title, downloaded, MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(
-                    R.string.library_track_subtitle,
-                    pluralStringResource(R.plurals.library_track_count, tracks, tracks),
-                    pluralStringResource(R.plurals.library_album_count, albums, albums),
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .semantics { if (downloaded) stateDescription = doneLabel }
+                .padding(vertical = IgloSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AlbumCover(covers, client, albumId, null, Modifier.width(avatarSize), offline, CircleShape)
+            Column(Modifier.weight(1f)) {
+                DownloadedTitle(title, downloaded, MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(
+                        R.string.library_track_subtitle,
+                        pluralStringResource(R.plurals.library_track_count, tracks, tracks),
+                        pluralStringResource(R.plurals.library_album_count, albums, albums),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = avatarSize + IgloSpacing.md),
+                thickness = 1.dp,
+                color = LocalIgloColors.current.outline,
             )
         }
     }

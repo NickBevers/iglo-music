@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,6 +63,7 @@ import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.offline.download.DownloadNotification
 import com.nickbevers.iglomusic.playback.PlaybackMode
 import com.nickbevers.iglomusic.ui.Appearance
+import com.nickbevers.iglomusic.ui.addbutton.AddButton
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.connect.ConnectScreen
 import com.nickbevers.iglomusic.ui.connect.ConnectViewModel
@@ -72,9 +75,12 @@ import com.nickbevers.iglomusic.ui.frame.topbar.FrameTopBar
 import com.nickbevers.iglomusic.ui.help.HelpDialog
 import com.nickbevers.iglomusic.ui.home.HomeViewModel
 import com.nickbevers.iglomusic.ui.home.homescreen.HomeScreen
+import com.nickbevers.iglomusic.ui.library.LibraryCategory
 import com.nickbevers.iglomusic.ui.library.LibraryScreen
+import com.nickbevers.iglomusic.ui.library.LibraryViewModel
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.library.detail.LibraryDetailScreen
+import com.nickbevers.iglomusic.ui.library.songcontrols.SongControls
 import com.nickbevers.iglomusic.ui.miniplayer.MiniPlayer
 import com.nickbevers.iglomusic.ui.nowplaying.NowPlaying
 import com.nickbevers.iglomusic.ui.output.OutputSheet
@@ -355,6 +361,25 @@ internal fun IgloFrame(
                 onSearch = if (currentTab != null) {
                     { navController.navigate(Routes.SEARCH_GRAPH) { launchSingleTop = true } }
                 } else null,
+                leadingActions = {
+                    val libraryEntry = entry?.takeIf { it.destination.route == Routes.LIBRARY }
+                    if (libraryEntry != null) {
+                        val library: LibraryViewModel = viewModel(libraryEntry, factory = LibraryViewModel.Factory)
+                        val category by library.category.collectAsStateWithLifecycle()
+                        when (category) {
+                            LibraryCategory.SONGS -> {
+                                val sort by library.songSort.collectAsStateWithLifecycle()
+                                SongControls(sort, library::sortSongs)
+                            }
+                            LibraryCategory.PLAYLISTS -> AddButton(
+                                stringResource(R.string.playlist_new),
+                                onClick = { playlists.newPlaylist() },
+                                modifier = Modifier.size(48.dp),
+                            )
+                            else -> Unit
+                        }
+                    }
+                },
                 showBack = showBack,
                 showMenu = !settings,
                 onBack = ::goBack,

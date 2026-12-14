@@ -38,15 +38,16 @@ internal fun AlbumCover(
     modifier: Modifier = Modifier,
     offline: OfflineRepository? = null,
     shape: Shape = RoundedCornerShape(IgloRadii.sm),
+    showPlaceholder: Boolean = true,
 ) {
     val label = if (description == null) Modifier else Modifier.semantics {
         contentDescription = description
     }
     // The placeholder sits on raisedHover, a step darker than the white rows and cards, so a
     // missing cover still reads as a tile.
+    val background = if (showPlaceholder) Modifier.background(LocalIgloColors.current.raisedHover) else Modifier
     BoxWithConstraints(
-        modifier.aspectRatio(1f).clip(shape)
-            .background(LocalIgloColors.current.raisedHover).then(label),
+        modifier.aspectRatio(1f).clip(shape).then(background).then(label),
         contentAlignment = Alignment.Center,
     ) {
         val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
@@ -56,15 +57,15 @@ internal fun AlbumCover(
             }
             image
         }
-        if (bitmap == null) {
+        if (bitmap != null) {
+            Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else if (showPlaceholder) {
             Icon(
                 painterResource(R.drawable.ic_iglo_mark),
                 contentDescription = null,
                 modifier = Modifier.fillMaxWidth(0.46f).aspectRatio(1f),
                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
             )
-        } else {
-            Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }
 }

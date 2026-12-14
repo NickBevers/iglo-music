@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
@@ -159,35 +160,42 @@ internal fun NowPlaying(
                                 },
                             offline,
                         )
-                        Column(
+                        Row(
                             Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+                            horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                track.title,
-                                Modifier.semantics { heading() },
-                                style = MaterialTheme.typography.headlineMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (track.artist.isNotBlank()) {
+                            Column(
+                                Modifier.weight(3f),
+                                verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+                            ) {
                                 Text(
-                                    track.artist,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    track.title,
+                                    Modifier.semantics { heading() },
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (track.artist.isNotBlank()) {
+                                    Text(
+                                        track.artist,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             if (track.album.isNotBlank()) {
                                 val albumLink = if (track.albumId.isBlank()) Modifier else Modifier.clickable(
                                     onClickLabel = stringResource(R.string.local_open_album),
                                     role = Role.Button,
                                     onClick = { onDetail(DetailKind.ALBUM, track.albumId) },
-                                )
-                                Box(albumLink.heightIn(min = 48.dp).padding(top = IgloSpacing.sm)) {
+                                ).heightIn(min = 48.dp)
+                                Box(Modifier.weight(2f).then(albumLink), contentAlignment = Alignment.CenterEnd) {
                                     Text(
                                         track.album,
                                         color = if (track.albumId.isBlank()) scheme.onSurfaceVariant else scheme.primary,
+                                        textAlign = TextAlign.End,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )

@@ -69,25 +69,19 @@ internal fun LibraryScreen(
         key(entry.name) { rememberLazyGridState() }
     }
     val resultsScroll = categoryScroll[category.ordinal]
+    val songScroll = categoryScroll[LibraryCategory.SONGS.ordinal]
+    val sort by model.songSort.collectAsStateWithLifecycle()
     val openAlbum: (String) -> Unit = { onDetail(DetailKind.ALBUM, it) }
 
     val results = when (category) {
         LibraryCategory.SONGS -> {
             val songs by model.songResults.collectAsStateWithLifecycle()
-            val sort by model.songSort.collectAsStateWithLifecycle()
-            val scroll = categoryScroll[category.ordinal]
             val tracks = (songs as? LibraryState.Loaded)?.data.orEmpty()
             val playback = rememberPlaybackList(
                 playbackController, remember(tracks) { tracks.map(PlaybackTrack::from) }, onQueueAdd,
                 PlayContext(PlayContextKind.SONGS),
             )
             songs.gridContent(onConnect, model::retrySongs) { loaded ->
-                fullWidth("song-controls") {
-                    SongControls(sort, onSort = {
-                        if (it != sort) scroll.requestScrollToItem(0)
-                        model.sortSongs(it)
-                    })
-                }
                 trackList(
                     playback, downloads, trackDownloads, playlists::add, covers, loaded.client,
                     numbered = false, showAlbum = true, uniqueIds = true, allowDownload = !loaded.offline,
@@ -124,7 +118,19 @@ internal fun LibraryScreen(
         scrollToTop.collect { resultsScroll.requestScrollToItem(0) }
     }
     AlbumGrid(state = resultsScroll) {
-        fullWidth("library-categories") { BrowseChips(category, model::select) }
+        fullWidth("library-categories") {
+            BrowseChips(
+                category, model::select,
+                trailing = if (category == LibraryCategory.SONGS) {
+                    {
+                        SongControls(sort, onSort = {
+                            if (it != sort) songScroll.requestScrollToItem(0)
+                            model.sortSongs(it)
+                        })
+                    }
+                } else null,
+            )
+        }
         results.notice?.let { notice ->
             fullWidth("offline-notice") { OfflineLibraryNotice(notice.message, notice.retry) }
         }

@@ -597,7 +597,7 @@ class LibraryViewModelsTest {
     }
 
     @Test
-    fun artistSongsRetryKeepsTheArtistPageAndGenreDoesNotFetchSongs() = runViewModelTest {
+    fun artistSongsRetryKeepsTheArtistPageAndGenreLoadsSongs() = runViewModelTest {
         val response = AtomicInteger(503)
         val requests = ConcurrentLinkedQueue<String>()
         FakeLibrary({ request ->
@@ -609,6 +609,7 @@ class LibraryViewModelsTest {
                     200, """{"id":"id","name":"Name","albums":0,"tracks":0,"albumList":[]}""",
                 )
                 "/api/artists/artist/tracks" -> request.reply(response.get(), "[]")
+                "/api/genres/genre/tracks" -> request.reply(200, "[]")
                 else -> request.reply(404, "{}")
             }
         }).use { server ->
@@ -618,14 +619,15 @@ class LibraryViewModelsTest {
             artist.show(source, "artist")
             val page = artist.detail.state.awaitResult() as LibraryState.Loaded
             assertEquals("Name", (page.data as LibraryDetail.Albums).title)
-            assertEquals(LibraryState.Error(R.string.library_server_error), artist.artistSongs.state.awaitResult())
+            assertEquals(LibraryState.Error(R.string.library_server_error), artist.groupSongs.state.awaitResult())
             response.set(200)
-            artist.artistSongs.retry()
-            assertTrue(artist.artistSongs.state.awaitResult() is LibraryState.Loaded)
+            artist.groupSongs.retry()
+            assertTrue(artist.groupSongs.state.awaitResult() is LibraryState.Loaded)
             assertSame(page, artist.detail.state.value)
             genre.show(source, "genre")
             assertTrue(genre.detail.state.awaitResult() is LibraryState.Loaded)
-            assertEquals(1, requests.count { it.startsWith("/api/genres/") })
+            assertTrue(genre.groupSongs.state.awaitResult() is LibraryState.Loaded)
+            assertEquals(1, requests.count { it == "/api/genres/genre/tracks" })
         }
     }
 

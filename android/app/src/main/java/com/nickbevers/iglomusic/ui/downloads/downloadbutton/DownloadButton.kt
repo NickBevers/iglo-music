@@ -2,8 +2,11 @@ package com.nickbevers.iglomusic.ui.downloads.downloadbutton
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +28,7 @@ import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.downloadmenu.DownloadMenu
+import com.nickbevers.iglomusic.ui.downloads.downloadstatus.DownloadStatusIcon
 import com.nickbevers.iglomusic.ui.downloads.downloadstatus.DownloadStatusLabel
 import com.nickbevers.iglomusic.ui.downloads.downloadstatus.announcement
 import com.nickbevers.iglomusic.ui.downloads.downloadstatus.status
@@ -39,6 +43,7 @@ internal fun DownloadButton(
     covers: CoverLoader,
     client: LibraryClient? = null,
     allowDownload: Boolean = true,
+    iconOnly: Boolean = false,
 ) {
     val progress = remember(downloads, item.kind, item.key) { downloads.repository.state(item.kind, item.key) }
     val state by progress.collectAsStateWithLifecycle(null)
@@ -54,19 +59,33 @@ internal fun DownloadButton(
         stringResource(R.string.download_menu_description, item.title)
     }
 
+    val enabled = (item.kind to item.key) !in busy
+    val onClick: () -> Unit = { if (current == PinState.None) downloads.pin(item) else expanded = true }
+    val accessibility = Modifier.semantics {
+        contentDescription = description
+        if (announcement != null) stateDescription = announcement
+        liveRegion = LiveRegionMode.Polite
+    }
     Box {
-        FilledTonalButton(
-            onClick = { if (current == PinState.None) downloads.pin(item) else expanded = true },
-            enabled = (item.kind to item.key) !in busy,
-            shape = IgloRadii.full,
-            contentPadding = PaddingValues(horizontal = IgloSpacing.md, vertical = IgloSpacing.sm),
-            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics {
-                contentDescription = description
-                if (announcement != null) stateDescription = announcement
-                liveRegion = LiveRegionMode.Polite
-            },
-        ) {
-            DownloadStatusLabel(status)
+        if (iconOnly) {
+            FilledTonalIconButton(
+                onClick = onClick,
+                modifier = Modifier.size(48.dp).then(accessibility),
+                enabled = enabled,
+                shape = CircleShape,
+            ) {
+                DownloadStatusIcon(status, Modifier.size(24.dp))
+            }
+        } else {
+            FilledTonalButton(
+                onClick = onClick,
+                enabled = enabled,
+                shape = IgloRadii.full,
+                contentPadding = PaddingValues(horizontal = IgloSpacing.md, vertical = IgloSpacing.sm),
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).then(accessibility),
+            ) {
+                DownloadStatusLabel(status)
+            }
         }
         if (current != PinState.None) {
             DownloadMenu(

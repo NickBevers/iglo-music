@@ -34,21 +34,19 @@ internal class LibraryDetailViewModel(
     offline: Flow<LibraryCatalog>,
     networks: Flow<Any?> = emptyFlow(),
 ) : ViewModel() {
-    val artistSongs = LibraryLoad<List<Track>>(viewModelScope) { artistTracks(it) }
+    val groupSongs = LibraryLoad<List<Track>>(viewModelScope) { groupTracks(it) }
     val detail = LibraryLoad(
         viewModelScope, offline,
         readOffline = { id ->
             when (val page = page(id)) {
-                is LibraryDetail.Albums -> page.copy(
-                    localTracks = if (kind == DetailKind.ARTIST) artistTracks(id) else genreTracks(id),
-                )
+                is LibraryDetail.Albums -> page.copy(localTracks = groupTracks(id))
                 else -> page
             }
         },
     ) { page(it) }
-    private var artistJob: Job? = null
-    private var artistId: String? = null
-    private var artistSource: LibrarySource? = null
+    private var groupJob: Job? = null
+    private var groupId: String? = null
+    private var groupSource: LibrarySource? = null
     private var visible = false
     private var networkChanged = false
 
@@ -62,21 +60,21 @@ internal class LibraryDetailViewModel(
         visible = true
         detail.show(source, id, revalidate = true, reconnect = networkChanged)
         networkChanged = false
-        if (kind != DetailKind.ARTIST) return
-        if (artistId != id || artistSource !== source) {
-            artistId = id
-            artistSource = source
-            artistSongs.reset()
+        if (kind != DetailKind.ARTIST && kind != DetailKind.GENRE) return
+        if (groupId != id || groupSource !== source) {
+            groupId = id
+            groupSource = source
+            groupSongs.reset()
         }
-        artistJob?.cancel()
-        artistJob = viewModelScope.launch {
+        groupJob?.cancel()
+        groupJob = viewModelScope.launch {
             var client: LibraryClient? = null
             detail.state.collect { state ->
                 val updated = (state as? LibraryState.Loaded)?.takeIf { it.data != null }?.client
                 if (updated != null && updated !== client) {
-                    artistSongs.show(source, id, revalidate = true)
+                    groupSongs.show(source, id, revalidate = true)
                 } else if (updated == null) {
-                    artistSongs.hide()
+                    groupSongs.hide()
                 }
                 client = updated
             }
@@ -85,11 +83,14 @@ internal class LibraryDetailViewModel(
 
     fun hide() {
         visible = false
-        artistJob?.cancel()
-        artistJob = null
-        artistSongs.hide()
+        groupJob?.cancel()
+        groupJob = null
+        groupSongs.hide()
         detail.hide()
     }
+
+    private suspend fun LibraryCatalog.groupTracks(id: String): List<Track> =
+        if (kind == DetailKind.ARTIST) artistTracks(id) else genreTracks(id)
 
     private suspend fun LibraryCatalog.page(id: String): LibraryDetail? = when (kind) {
         DetailKind.ARTIST -> artist(id)?.let { LibraryDetail.Albums(it.name, it.albumList) }

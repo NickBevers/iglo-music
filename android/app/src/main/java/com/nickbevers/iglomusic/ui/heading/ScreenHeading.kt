@@ -9,12 +9,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
-internal fun ScreenHeading(title: String, modifier: Modifier = Modifier, section: Boolean = false) {
+internal fun ScreenHeading(
+    title: String,
+    modifier: Modifier = Modifier,
+    section: Boolean = false,
+    maxLines: Int = 3,
+) {
     Text(
         title,
         modifier.semantics { heading() },
         style = if (section) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
-        maxLines = 3,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
 }

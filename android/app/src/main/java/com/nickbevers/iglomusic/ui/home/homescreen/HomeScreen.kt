@@ -101,7 +101,7 @@ internal fun HomeScreen(
                         customActions = listOf(CustomAccessibilityAction(refreshLabel, model::refresh))
                     },
                     state = scroll,
-                    contentPadding = PaddingValues(top = IgloSpacing.xs, bottom = IgloSpacing.xl),
+                    contentPadding = PaddingValues(top = IgloSpacing.xs, bottom = IgloSpacing.sm),
                     verticalArrangement = Arrangement.spacedBy(IgloSpacing.xl),
                 ) {
                     if (feed.shelves.isEmpty()) {
@@ -125,6 +125,7 @@ internal fun HomeScreen(
                             )
                             is HomeShelf.Tiles -> HomeTileShelf(
                                 shelf, sectionPlayback, covers, loaded.client, downloads, trackDownloads, completePins,
+                                controller, onQueueAdd,
                                 onOpenTile = { tile ->
                                     when (tile.kind) {
                                         HomeKind.ALBUM -> onOpen(DetailKind.ALBUM, tile.id)

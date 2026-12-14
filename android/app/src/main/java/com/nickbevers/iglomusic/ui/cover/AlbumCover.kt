@@ -31,40 +31,41 @@ import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 
 @Composable
 internal fun AlbumCover(
-    loader: CoverLoader,
+    loader: CoverLoader?,
     client: LibraryClient?,
     albumId: String?,
     description: String?,
     modifier: Modifier = Modifier,
     offline: OfflineRepository? = null,
     shape: Shape = RoundedCornerShape(IgloRadii.sm),
+    showPlaceholder: Boolean = true,
 ) {
     val label = if (description == null) Modifier else Modifier.semantics {
         contentDescription = description
     }
     // The placeholder sits on raisedHover, a step darker than the white rows and cards, so a
     // missing cover still reads as a tile.
+    val background = if (showPlaceholder) Modifier.background(LocalIgloColors.current.raisedHover) else Modifier
     BoxWithConstraints(
-        modifier.aspectRatio(1f).clip(shape)
-            .background(LocalIgloColors.current.raisedHover).then(label),
+        modifier.aspectRatio(1f).clip(shape).then(background).then(label),
         contentAlignment = Alignment.Center,
     ) {
         val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
-        val bitmap = if (albumId == null) null else key(client, albumId, pixels, offline) {
+        val bitmap = if (albumId == null || loader == null) null else key(client, albumId, pixels, offline) {
             val image by produceState(loader.cached(client, albumId, pixels, offline != null)) {
                 value = loader.load(client, albumId, pixels, offline)
             }
             image
         }
-        if (bitmap == null) {
+        if (bitmap != null) {
+            Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else if (showPlaceholder) {
             Icon(
                 painterResource(R.drawable.ic_iglo_mark),
                 contentDescription = null,
                 modifier = Modifier.fillMaxWidth(0.46f).aspectRatio(1f),
                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
             )
-        } else {
-            Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }
 }

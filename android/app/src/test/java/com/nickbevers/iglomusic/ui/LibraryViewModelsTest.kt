@@ -820,7 +820,7 @@ class LibraryViewModelsTest {
             library.select(LibraryCategory.ARTISTS)
             val artists = library.artists.state.awaitResult() as LibraryState.Loaded
             assertEquals(R.string.offline_library_notice, artists.notice)
-            val artist = artists.data.single()
+            val artist = artists.data.single().artist
             assertEquals("Band", artist.name)
             assertEquals(2, artist.tracks)
             assertEquals(PlaybackTrack.from(saved).copy(artistId = artist.id), savedPlayback)

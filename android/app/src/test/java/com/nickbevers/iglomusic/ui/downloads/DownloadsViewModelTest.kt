@@ -12,6 +12,8 @@ import com.nickbevers.iglomusic.offline.db.DownloadEntity
 import com.nickbevers.iglomusic.offline.db.DownloadState
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
+import com.nickbevers.iglomusic.offline.db.PinTrackEntity
+import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.download.NoOpDownloadScheduler
 import com.nickbevers.iglomusic.secure.FakeTokenStore
 import com.nickbevers.iglomusic.ui.ViewModelTestScope
@@ -172,6 +174,45 @@ class DownloadsViewModelTest {
         assertEquals(setOf("song"), model.trackDownloads.filterNotNull().first().downloadedIds)
         testScope.advanceTimeBy(5_001)
         assertEquals(setOf("song"), model.trackDownloads.first()?.downloadedIds)
+    }
+
+    @Test
+    fun countsEachCompletedSongOnceAcrossDownloadGroups() = runViewModelTest {
+        val storage = FakeOfflineStorage()
+        val album = PinEntity(PinKind.ALBUM, "album", "Album", null, 0, null)
+        val song = PinEntity(PinKind.SONG, "shared", "Shared", null, 0, null)
+        val artist = PinEntity(PinKind.ARTIST, "artist", "Artist", null, 0, null)
+        val pending = DownloadEntity("pending", DownloadState.QUEUED, updatedAt = 1)
+        storage.transaction {
+            listOf(album, song, artist, item).forEach { storage.pins().upsert(it) }
+            storage.tracks().upsert(
+                listOf("album track", song.key, pending.trackId).map { id ->
+                    TrackEntity(id, id, artist.title, album.title, album.key, 1, 5.0, "flac", 1)
+                },
+            )
+            storage.pins().insertTracks(
+                listOf(
+                    PinTrackEntity(album.kind, album.key, "album track", 0),
+                    PinTrackEntity(album.kind, album.key, song.key, 1),
+                    PinTrackEntity(song.kind, song.key, song.key, 0),
+                    PinTrackEntity(artist.kind, artist.key, song.key, 0),
+                    PinTrackEntity(item.kind, item.key, song.key, 0),
+                    PinTrackEntity(item.kind, item.key, pending.trackId, 1),
+                ),
+            )
+            storage.downloads().upsert(DownloadEntity("album track", DownloadState.DONE, updatedAt = 1))
+            storage.downloads().upsert(DownloadEntity(song.key, DownloadState.DONE, updatedAt = 1))
+            storage.downloads().upsert(pending)
+        }
+        val repo = OfflineRepository(
+            storage, OfflineFileStore(folder.root), { error("Library should not be used") }, NoOpDownloadScheduler,
+        )
+        val model = DownloadsViewModel(repo, { false }, {}).track()
+
+        assertEquals(1, repo.savedSongs.first().count { it.state == DownloadState.DONE })
+        assertEquals(2, model.downloadedSongCount.first())
+        storage.transaction { storage.downloads().update(pending.copy(state = DownloadState.DONE)) }
+        assertEquals(3, model.downloadedSongCount.first())
     }
 
     private fun repository(client: suspend () -> LibraryClient) =

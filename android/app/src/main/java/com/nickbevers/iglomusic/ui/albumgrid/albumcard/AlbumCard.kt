@@ -1,0 +1,78 @@
+package com.nickbevers.iglomusic.ui.albumgrid.albumcard
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.library.LibraryClient
+import com.nickbevers.iglomusic.library.model.Album
+import com.nickbevers.iglomusic.offline.OfflineRepository
+import com.nickbevers.iglomusic.ui.cover.AlbumCover
+import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.downloadedmark.DownloadedMark
+import com.nickbevers.iglomusic.ui.theme.IgloSpacing
+import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
+
+@Composable
+internal fun AlbumCard(
+    album: Album,
+    client: LibraryClient?,
+    covers: CoverLoader,
+    offline: OfflineRepository?,
+    downloaded: Boolean,
+    onClick: () -> Unit,
+) {
+    val doneLabel = stringResource(R.string.download_done)
+    val colors = LocalIgloColors.current
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.padding(bottom = IgloSpacing.sm).semantics {
+            if (downloaded) stateDescription = doneLabel
+        },
+        color = colors.card,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, colors.outline),
+    ) {
+        Column(
+            Modifier.padding(IgloSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+        ) {
+            AlbumCover(
+                covers, client, album.id.takeIf { album.cover != null || offline != null }, null,
+                Modifier.fillMaxWidth(), offline,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(
+                    album.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (downloaded) DownloadedMark()
+            }
+            Text(
+                album.artist,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}

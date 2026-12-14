@@ -30,6 +30,7 @@ import com.nickbevers.iglomusic.ui.downloads.downloadbutton.DownloadButton
 import com.nickbevers.iglomusic.ui.downloads.rememberPinnedTracks
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
 import com.nickbevers.iglomusic.ui.home.homeplaylistcover.HomePlaylistCover
+import com.nickbevers.iglomusic.ui.itemsheet.ItemAction
 import com.nickbevers.iglomusic.ui.itemsheet.itemLongPress
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.library.detail.playactions.PlayActions
@@ -39,7 +40,7 @@ import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
 import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
 import com.nickbevers.iglomusic.ui.playlists.playlistconflictnotice.PlaylistConflictNotice
-import com.nickbevers.iglomusic.ui.playlists.playlistheadermenu.PlaylistHeaderMenu
+import com.nickbevers.iglomusic.ui.library.queuemorebutton.QueueMoreButton
 import com.nickbevers.iglomusic.ui.playlists.playlisttrackrow.PlaylistTrackRow
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import kotlinx.coroutines.flow.map
@@ -103,8 +104,10 @@ internal fun PlaylistDetailScreen(
                             val state = remember(pin.kind, pin.key) { downloads.repository.state(pin.kind, pin.key) }
                             state.collectAsStateWithLifecycle(null).value == PinState.Done
                         } else false
-                        PlaylistHeaderMenu(
-                            title, menu,
+                        QueueMoreButton(
+                            title, enabled = hasMenu,
+                            menu = menu,
+                            description = R.string.playlist_more,
                             cover = {
                                 val albumIds = remember(tracks) {
                                     tracks.mapNotNull { it?.albumId?.takeIf(String::isNotBlank) }.distinct()
@@ -112,8 +115,16 @@ internal fun PlaylistDetailScreen(
                                 HomePlaylistCover(albumIds, covers, client, downloads.repository)
                             },
                             downloaded = downloaded,
-                            onRename = if (editable) ({ model.rename(playlist) }) else null,
-                            onDelete = if (editable) ({ model.delete(playlist) }) else null,
+                            actions = listOf(
+                                ItemAction(
+                                    R.string.playlist_rename, R.drawable.ic_item_edit,
+                                    run = if (editable) ({ model.rename(playlist) }) else null,
+                                ),
+                                ItemAction(
+                                    R.string.playlist_delete, R.drawable.ic_sheet_delete, destructive = true,
+                                    run = if (editable) ({ model.delete(playlist) }) else null,
+                                ),
+                            ),
                             onQueueAdd = if (tracks.isNotEmpty()) ({ next -> playback.add(next) }) else null,
                         )
                     },

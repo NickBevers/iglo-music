@@ -51,15 +51,16 @@ internal fun DownloadButton(
     if (!allowDownload && current == PinState.None) return
     val busy by downloads.busy.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
-    val status = current.status()
-    val announcement = if (current == PinState.None) null else status.announcement()
+    val enabled = (item.kind to item.key) !in busy
+    val starting = current == PinState.None && !enabled
+    val status = if (starting) PinState.Downloading(0, 0, 0L).status() else current.status()
+    val announcement = if (current != PinState.None || starting) status.announcement() else null
     val description = if (current == PinState.None) {
         stringResource(R.string.download_action_description, stringResource(item.kind.label), item.title)
     } else {
         stringResource(R.string.download_menu_description, item.title)
     }
 
-    val enabled = (item.kind to item.key) !in busy
     val onClick: () -> Unit = { if (current == PinState.None) downloads.pin(item) else expanded = true }
     val accessibility = Modifier.semantics {
         contentDescription = description

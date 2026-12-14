@@ -8,12 +8,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -42,6 +46,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
@@ -100,12 +105,14 @@ internal fun NowPlaying(
             .semantics { if (player.settledAnchor == 0f) paneTitle = title }
             .pointerInput(Unit) { awaitCancellation() }
             .background(scheme.background)
-            .safeDrawingPadding(),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         Column(
-            Modifier.fillMaxSize().then(
-                if (queueActive) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier,
-            ),
+            Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .then(
+                    if (queueActive) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier,
+                ),
         ) {
             Column(Modifier.fillMaxWidth().weight(1f)) {
                 Row(
@@ -137,9 +144,9 @@ internal fun NowPlaying(
                         Modifier.fillMaxWidth().weight(1f).clipToBounds()
                             .dragOnPull(player, travelPx, onPlayerSettled)
                             .verticalScroll(scroll)
-                            .padding(horizontal = IgloSpacing.pageMargin, vertical = IgloSpacing.lg),
+                            .padding(horizontal = IgloSpacing.pageMargin, vertical = IgloSpacing.xs),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(IgloSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm, Alignment.Bottom),
                     ) {
                         AlbumCover(
                             covers,
@@ -153,35 +160,42 @@ internal fun NowPlaying(
                                 },
                             offline,
                         )
-                        Column(
+                        Row(
                             Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
+                            horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                track.title,
-                                Modifier.semantics { heading() },
-                                style = MaterialTheme.typography.headlineMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (track.artist.isNotBlank()) {
+                            Column(
+                                Modifier.weight(3f),
+                                verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+                            ) {
                                 Text(
-                                    track.artist,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    track.title,
+                                    Modifier.semantics { heading() },
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (track.artist.isNotBlank()) {
+                                    Text(
+                                        track.artist,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             if (track.album.isNotBlank()) {
                                 val albumLink = if (track.albumId.isBlank()) Modifier else Modifier.clickable(
                                     onClickLabel = stringResource(R.string.local_open_album),
                                     role = Role.Button,
                                     onClick = { onDetail(DetailKind.ALBUM, track.albumId) },
-                                )
-                                Box(albumLink.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                                ).heightIn(min = 48.dp)
+                                Box(Modifier.weight(2f).then(albumLink), contentAlignment = Alignment.CenterEnd) {
                                     Text(
                                         track.album,
                                         color = if (track.albumId.isBlank()) scheme.onSurfaceVariant else scheme.primary,
+                                        textAlign = TextAlign.End,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -246,7 +260,7 @@ internal fun NowPlaying(
                         )
                     }
                 }
-                Spacer(Modifier.height(with(LocalDensity.current) { cardHeight.toDp() } + IgloSpacing.sm * 2))
+                Spacer(Modifier.height(with(LocalDensity.current) { cardHeight.toDp() }))
             }
         }
         if (queueActive) {
@@ -268,6 +282,10 @@ internal fun NowPlaying(
                 modifier = Modifier.matchParentSize(),
             )
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+        )
     }
 }

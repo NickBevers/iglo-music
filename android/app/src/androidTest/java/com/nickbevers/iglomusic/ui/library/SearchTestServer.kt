@@ -8,14 +8,16 @@ import java.net.SocketException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-internal class SearchTestServer : AutoCloseable {
+internal class SearchTestServer(withAddedDates: Boolean = false) : AutoCloseable {
     private val server = ServerSocket().apply { bind(InetSocketAddress("127.0.0.1", 0)) }
     val address = LibraryAddress.parse("http://127.0.0.1:${server.localPort}")
     val rejectSearch = AtomicBoolean()
+    val emptySearch = AtomicBoolean()
 
+    private val added = if (withAddedDates) """, "added":"2026-12-01T10:00:00Z"""" else ""
     private val tracks = listOf("one", "two", "three", "four").joinToString(",") { name ->
         """{"id":"$name","path":"$name.flac","title":"Mix $name","artist":"Artist",
-            "albumArtist":"Artist","album":"Record","albumId":"mix","artistId":"artist","duration":5}"""
+            "albumArtist":"Artist","album":"Record","albumId":"mix","artistId":"artist","duration":5$added}"""
     }
     private val worker = thread(name = "SearchTestServer", isDaemon = true) {
         while (!server.isClosed) {
@@ -51,8 +53,10 @@ internal class SearchTestServer : AutoCloseable {
         "/api/status" -> "200 OK" to """{"tracks":4,"albums":1,"artists":1,"genres":0,"scanning":false}"""
         "/api/tracks" -> "200 OK" to "[$tracks]"
         "/api/playlists" -> "200 OK" to "[]"
-        "/api/search" -> if (rejectSearch.get()) "401 Unauthorized" to "{}" else {
-            "200 OK" to """{"artists":[],"tracks":[$tracks],"albums":[{${album("Mix album")}}]}"""
+        "/api/search" -> when {
+            rejectSearch.get() -> "401 Unauthorized" to "{}"
+            emptySearch.get() -> "200 OK" to """{"artists":[],"tracks":[],"albums":[]}"""
+            else -> "200 OK" to """{"artists":[],"tracks":[$tracks],"albums":[{${album("Mix album")}}]}"""
         }
         "/api/albums/mix" -> "200 OK" to """{${album("Album detail")},"trackList":[$tracks]}"""
         else -> "404 Not Found" to "{}"

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -41,6 +43,7 @@ import com.nickbevers.iglomusic.playback.Handoff
 import com.nickbevers.iglomusic.playback.PlaybackMode
 import com.nickbevers.iglomusic.playback.remote.RemotePlaybackController.Connection
 import com.nickbevers.iglomusic.ui.choicetile.ChoiceTile
+import com.nickbevers.iglomusic.ui.output.outputchoicerow.OutputChoiceRow
 import com.nickbevers.iglomusic.ui.output.volumekeys.BindPiVolumeKeys
 import com.nickbevers.iglomusic.ui.sheetactionrow.SheetActionRow
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -67,11 +70,15 @@ internal fun OutputSheet(model: OutputViewModel, state: OutputViewModel.Sheet) {
         val resources = LocalResources.current
         LazyColumn(
             Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = IgloSpacing.xl, end = IgloSpacing.xl, bottom = IgloSpacing.xl),
+            contentPadding = PaddingValues(start = IgloSpacing.xl, end = IgloSpacing.xl, bottom = IgloSpacing.xs),
             verticalArrangement = Arrangement.spacedBy(IgloSpacing.md),
         ) {
             item("heading") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
                         Text(
                             stringResource(title), Modifier.semantics { heading() },
@@ -91,8 +98,8 @@ internal fun OutputSheet(model: OutputViewModel, state: OutputViewModel.Sheet) {
                 }
             }
             item("choices") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md)) {
-                    if (target != null) {
+                if (target != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md)) {
                         ChoiceTile(
                             R.drawable.ic_remote_move, R.string.remote_move_queue, model::move,
                             Modifier.weight(1f), enabled = !state.busy,
@@ -101,15 +108,20 @@ internal fun OutputSheet(model: OutputViewModel, state: OutputViewModel.Sheet) {
                             R.drawable.ic_conflict_share, R.string.remote_keep_queues, model::keepBoth,
                             Modifier.weight(1f), enabled = !state.busy,
                         )
-                    } else {
-                        ChoiceTile(
-                            R.drawable.ic_conflict_phone, R.string.remote_phone, { model.choose(PlaybackMode.LOCAL) },
-                            Modifier.weight(1f), enabled = !state.busy, checked = mode == PlaybackMode.LOCAL,
-                        )
-                        ChoiceTile(
-                            R.drawable.ic_remote_output, R.string.remote_pi, { model.choose(PlaybackMode.REMOTE) },
-                            Modifier.weight(1f), enabled = !state.busy, checked = mode == PlaybackMode.REMOTE,
-                        )
+                    }
+                } else {
+                    Column(
+                        Modifier.selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
+                    ) {
+                        OutputChoiceRow(
+                            R.drawable.ic_conflict_phone, R.string.remote_phone,
+                            selected = mode == PlaybackMode.LOCAL, enabled = !state.busy,
+                        ) { model.choose(PlaybackMode.LOCAL) }
+                        OutputChoiceRow(
+                            R.drawable.ic_remote_output, R.string.remote_pi,
+                            selected = mode == PlaybackMode.REMOTE, enabled = !state.busy,
+                        ) { model.choose(PlaybackMode.REMOTE) }
                     }
                 }
             }

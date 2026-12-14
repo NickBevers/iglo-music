@@ -130,7 +130,7 @@ internal fun QueueRow(
             )
         }
         IconButton(onClick = { onMenu(true) }) {
-            Icon(painterResource(R.drawable.ic_download_more), more)
+            Icon(painterResource(R.drawable.ic_more_vert), more, Modifier.size(20.dp))
         }
     }
     if (menuOpen) {

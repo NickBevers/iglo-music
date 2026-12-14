@@ -34,7 +34,7 @@ internal fun PlaylistHeaderMenu(
         shape = CircleShape,
         enabled = onRename != null || onDelete != null || onQueueAdd != null,
     ) {
-        Icon(painterResource(R.drawable.ic_download_more), stringResource(R.string.playlist_more, name))
+        Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.playlist_more, name), Modifier.size(20.dp))
     }
     if (open) {
         ItemSheet(

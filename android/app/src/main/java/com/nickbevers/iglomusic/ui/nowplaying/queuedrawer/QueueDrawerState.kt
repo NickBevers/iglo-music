@@ -39,3 +39,9 @@ internal data class QueueRowState(
     val down: Int?,
     val playNext: Int?,
 )
+
+internal fun queuePreviewAlpha(position: Float) = (2f * position - 1f).coerceIn(0f, 1f)
+
+internal fun queueContentAlpha(position: Float) = (1f - 2f * position).coerceIn(0f, 1f)
+
+internal fun queueWidthInsetFraction(position: Float) = (position / 0.35f).coerceIn(0f, 1f)

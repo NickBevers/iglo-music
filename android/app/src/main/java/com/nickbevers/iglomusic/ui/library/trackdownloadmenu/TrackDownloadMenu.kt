@@ -1,5 +1,8 @@
 package com.nickbevers.iglomusic.ui.library.trackdownloadmenu
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -54,7 +57,7 @@ internal fun TrackDownloadMenu(
     val item = PinEntity(PinKind.SONG, id, title, artist, 0, null)
     if (showButton) {
         IconButton(onClick = { expanded = true }) {
-            Icon(painterResource(R.drawable.ic_download_more), stringResource(R.string.download_song_more, title))
+            Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.download_song_more, title), Modifier.size(20.dp))
         }
     }
     if (expanded) {

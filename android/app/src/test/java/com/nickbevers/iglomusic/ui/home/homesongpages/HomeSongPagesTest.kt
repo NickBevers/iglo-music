@@ -1,22 +1,26 @@
 package com.nickbevers.iglomusic.ui.home.homesongpages
 
-import androidx.compose.ui.unit.Density
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class HomeSongPagesTest {
     @Test
-    fun onePageFillsTheAvailableWidth() {
-        assertEquals(368, pageWidth(pageCount = 1, availableSpace = 368))
+    fun shortShelfUsesOneColumn() {
+        assertEquals(1, songPageCount(4))
+        assertEquals(listOf(0..3), songPageColumns(4, 0))
     }
 
     @Test
-    fun severalPagesLeaveRoomForTheNextColumn() {
-        assertEquals(302, pageWidth(pageCount = 2, availableSpace = 368))
-        assertEquals(564, pageWidth(pageCount = 4, availableSpace = 688))
+    fun pagesHoldTwoColumnsInPlaybackOrder() {
+        assertEquals(2, songPageCount(14))
+        assertEquals(listOf(0..3, 4..7), songPageColumns(14, 0))
+        assertEquals(listOf(8..11, 12..13), songPageColumns(14, 1))
     }
 
-    private fun pageWidth(pageCount: Int, availableSpace: Int): Int = with(songPageSize(pageCount)) {
-        Density(1f).calculateMainAxisPageSize(availableSpace, pageSpacing = 8)
+    @Test
+    fun incompleteLastPageKeepsItsRemainingSongs() {
+        assertEquals(2, songPageCount(9))
+        assertEquals(listOf(8..8), songPageColumns(9, 1))
+        assertEquals(0, songPageCount(0))
     }
 }

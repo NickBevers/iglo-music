@@ -40,17 +40,10 @@ jobs:
       - name: Build for the Pi
         run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./...
 
+  # One job, one Gradle call: parallel jobs finish sooner but bill the setup and
+  # the compile twice. The build cache from main still speeds up pull requests.
   android:
-    name: android (${{ matrix.check }})
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - check: debug, unit tests and lint
-            tasks: :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-          - check: unsigned release
-            tasks: :app:assembleRelease
     defaults:
       run:
         working-directory: android
@@ -68,5 +61,5 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Run ${{ matrix.check }}
-        run: ./gradlew --build-cache ${{ matrix.tasks }}
+      - name: Build, test, lint and build the unsigned release
+        run: ./gradlew --build-cache :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:assembleRelease

@@ -1,7 +1,6 @@
 package com.nickbevers.iglomusic.ui.nowplaying.upnext
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
@@ -25,7 +23,6 @@ import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
-import com.nickbevers.iglomusic.ui.playback.playbackSwipe
 import com.nickbevers.iglomusic.ui.theme.IgloRadii
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
@@ -36,14 +33,11 @@ internal fun UpNext(
     covers: CoverLoader,
     client: LibraryClient?,
     offline: OfflineRepository,
-    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalIgloColors.current
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = IgloSpacing.pageMargin, vertical = IgloSpacing.sm)
-            .clip(MaterialTheme.shapes.large).background(colors.sheet)
-            .playbackSwipe(horizontal = false) { down -> if (!down) onOpen() }
-            .clickable(role = Role.Button, onClick = onOpen).padding(IgloSpacing.md),
+        modifier.fillMaxWidth().padding(IgloSpacing.md),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
     ) {

@@ -94,7 +94,7 @@ internal fun ItemSheet(
                 tiles.forEach { action -> ItemTile(action, Modifier.weight(1f), onDismiss) }
             }
         }
-        items(actions) { action -> ItemActionRow(action, onDismiss) }
+        items(actions, key = { it.label }) { action -> ItemActionRow(action, onDismiss) }
     }
 }
 

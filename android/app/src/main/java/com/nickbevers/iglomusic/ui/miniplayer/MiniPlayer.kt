@@ -32,10 +32,11 @@ import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.output.outputbutton.OutputButton
 import com.nickbevers.iglomusic.ui.playback.PlaybackUiState
-import com.nickbevers.iglomusic.ui.playback.playbackSwipe
 import com.nickbevers.iglomusic.ui.playbackbutton.PlaybackButton
 import com.nickbevers.iglomusic.ui.theme.IgloRadii
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
+import com.nickbevers.iglomusic.ui.verticaldrag.VerticalDragState
+import com.nickbevers.iglomusic.ui.verticaldrag.verticalSurfaceDrag
 
 @Composable
 internal fun MiniPlayer(
@@ -46,6 +47,9 @@ internal fun MiniPlayer(
     offline: OfflineRepository,
     remote: Boolean,
     onOutput: () -> Unit,
+    player: VerticalDragState,
+    travelPx: Float,
+    onPlayerSettled: (Float) -> Unit,
     onOpen: () -> Unit,
 ) {
     val track = state.track
@@ -55,7 +59,7 @@ internal fun MiniPlayer(
         color = scheme.surfaceContainerHigh,
         shape = RoundedCornerShape(IgloRadii.md),
     ) {
-        Column(Modifier.playbackSwipe(horizontal = false) { down -> if (!down) onOpen() }) {
+        Column(Modifier.verticalSurfaceDrag(player, travelPx, onPlayerSettled)) {
             // The line keeps its height but stays empty until playback has moved. A grey bar at
             // 0:00 looked like a broken layout.
             Canvas(Modifier.fillMaxWidth().height(3.dp)) {

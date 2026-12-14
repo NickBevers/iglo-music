@@ -1,6 +1,7 @@
 package com.nickbevers.iglomusic.ui.settings.settingsdialog
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,8 @@ import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.ui.Appearance
 import com.nickbevers.iglomusic.ui.dialog.IgloDialog
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
+import com.nickbevers.iglomusic.ui.downloads.downloadsummary.DownloadSpaceUsed
+import com.nickbevers.iglomusic.ui.downloads.downloadsyncstatus.DownloadSyncStatus
 import com.nickbevers.iglomusic.ui.settings.clearhistorysetting.ClearHistorySetting
 import com.nickbevers.iglomusic.ui.settings.mobiledata.MobileDataSetting
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -74,6 +77,15 @@ internal fun SettingsDialog(
                     }
                 }
             }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
+            Text(
+                text = stringResource(R.string.download_settings_heading),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+            DownloadSpaceUsed(downloads)
+            DownloadSyncStatus(downloads)
         }
         val allowed by downloads.downloadOnMobileData.collectAsStateWithLifecycle()
         val saving by downloads.savingMobileData.collectAsStateWithLifecycle()

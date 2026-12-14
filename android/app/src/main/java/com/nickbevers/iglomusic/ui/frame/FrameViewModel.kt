@@ -29,23 +29,23 @@ internal class FrameViewModel(application: Application) : AndroidViewModel(appli
     init {
         viewModelScope.launch {
             val hasHome = withContext(Dispatchers.IO) { connection.addresses().home != null }
-            if (hasHome) librarySource.value = LibrarySource(connection)
+            if (hasHome) librarySource.value = LibrarySource(connection, viewModelScope)
             startingRoute.value = if (hasHome) Tab.HOME.graph else Routes.CONNECT
         }
     }
 
     fun connected(result: LibraryConnection.Result.Connected) {
-        librarySource.value = LibrarySource(connection)
+        librarySource.value = LibrarySource(connection, viewModelScope)
         connectionNotice.value = result
     }
 
     fun libraryPaired() {
-        librarySource.value = LibrarySource(connection)
+        librarySource.value = LibrarySource(connection, viewModelScope)
         dismissNotice()
     }
 
     fun tokenRemoved() {
-        librarySource.value = librarySource.value?.let { LibrarySource(connection) }
+        librarySource.value = librarySource.value?.let { LibrarySource(connection, viewModelScope) }
         dismissNotice()
     }
 

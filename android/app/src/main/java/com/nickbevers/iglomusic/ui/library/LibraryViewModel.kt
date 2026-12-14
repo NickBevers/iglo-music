@@ -23,7 +23,6 @@ import com.nickbevers.iglomusic.offline.history.ListeningHistory
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
-import com.nickbevers.iglomusic.ui.browsing.observeLibraryNetwork
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
@@ -62,7 +61,7 @@ internal class LibraryViewModel(
     private val history: ListeningHistory? = null,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
-    private val songs = LibraryLoad<List<Track>>(viewModelScope, offline, freshOffline = freshOffline) { tracks() }
+    private val songs = LibraryLoad<List<Track>>(viewModelScope, offline, freshOffline = freshOffline, networks = networks) { tracks() }
     internal val songIndex = songs.state
         .runningFold<LibraryState<List<Track>>, LibraryState<SongIndex>>(LibraryState.Loading) { previous, state ->
             state.mapLoaded { tracks ->
@@ -79,10 +78,11 @@ internal class LibraryViewModel(
     val forYouIndex = combine(songIndex, forYouRanking) { state, ranking ->
         when (state) {
             is LibraryState.Loaded -> if (ranking == null) LibraryState.Loading else withContext(Dispatchers.Default) {
-                LibraryState.Loaded(state.data.withForYou(ranking), state.client)
+                LibraryState.Loaded(state.data.withForYou(ranking), state.client, state.checking)
             }
             LibraryState.NeedsConnection -> LibraryState.NeedsConnection
             LibraryState.Loading -> LibraryState.Loading
+            LibraryState.ReadingDownloads -> LibraryState.ReadingDownloads
             is LibraryState.Error -> state
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
@@ -91,7 +91,7 @@ internal class LibraryViewModel(
         state.mapLoaded { songs -> withContext(Dispatchers.Default) { songs.sortedTracks(sort) } }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
 
-    val artists = LibraryLoad(viewModelScope, offline, freshOffline = freshOffline) {
+    val artists = LibraryLoad(viewModelScope, offline, freshOffline = freshOffline, networks = networks) {
         val entries = artists()
         val firstAlbums = if (entries.isEmpty()) emptyMap() else try {
             firstAlbumsByArtist(albums())
@@ -100,8 +100,8 @@ internal class LibraryViewModel(
         }
         entries.map { artist -> ArtistEntry(artist, firstAlbums[artist.id]) }
     }
-    val albums = LibraryLoad<List<Album>>(viewModelScope, offline, freshOffline = freshOffline) { albums() }
-    val genres = LibraryLoad(viewModelScope, offline, readOffline = { genres() }, freshOffline = freshOffline) {
+    val albums = LibraryLoad<List<Album>>(viewModelScope, offline, freshOffline = freshOffline, networks = networks) { albums() }
+    val genres = LibraryLoad(viewModelScope, offline, readOffline = { genres() }, freshOffline = freshOffline, networks = networks) {
         val entries = genres()
         val coverAlbums = if (entries.isEmpty()) emptyMap() else try {
             withContext(Dispatchers.Default) { coverAlbumsByGenre(albums()) }
@@ -111,7 +111,7 @@ internal class LibraryViewModel(
         entries.map { genre -> genre.copy(coverAlbumId = coverAlbums[genre.name.lowercase()]) }
     }
 
-    val playlists = LibraryLoad(viewModelScope, offline, offlineWithoutSource = true, freshOffline = freshOffline) {}
+    val playlists = LibraryLoad(viewModelScope, offlineWithoutSource = true, networks = networks, offlineValue = { Unit }) {}
     private val refreshing = MutableStateFlow(false)
     val isRefreshing = refreshing.asStateFlow()
     private var refreshJob: Job? = null
@@ -126,18 +126,10 @@ internal class LibraryViewModel(
 
     private var activeLoad: LibraryLoad<*>? = null
     private var visible = true
-    private var networkChanged = false
     private var searchingForYou = false
     private var rankingJob: Job? = null
     private var rankingRefresh = 0
     private var lastRanking: Triple<LocalDate, Int, Int>? = null
-
-    init {
-        viewModelScope.observeLibraryNetwork(networks) {
-            networkChanged = true
-            if (!refreshing.value) revalidateNetwork()
-        }
-    }
 
     fun show(source: LibrarySource?) {
         visible = true
@@ -241,7 +233,6 @@ internal class LibraryViewModel(
             if (refreshJob === job) {
                 refreshJob = null
                 refreshing.value = false
-                if (networkChanged) revalidateNetwork()
             }
         }
         return true
@@ -252,13 +243,6 @@ internal class LibraryViewModel(
         refreshJob = null
         job?.cancel()
         refreshing.value = false
-    }
-
-    private fun revalidateNetwork() {
-        activeLoad?.let {
-            it.revalidate(reconnect = true)
-            networkChanged = false
-        }
     }
 
     private fun selectedLoad(): LibraryLoad<*> =
@@ -281,9 +265,7 @@ internal class LibraryViewModel(
             activeLoad?.hide()
             activeLoad = load
         }
-        val reconnect = load != null && networkChanged
-        load?.show(source, revalidate = revalidate, reconnect = reconnect)
-        if (reconnect) networkChanged = false
+        load?.show(source, revalidate = revalidate)
     }
 
     companion object {
@@ -306,9 +288,10 @@ internal class LibraryViewModel(
 }
 
 private inline fun <T, R> LibraryState<T>.mapLoaded(map: (T) -> R): LibraryState<R> = when (this) {
-    is LibraryState.Loaded -> LibraryState.Loaded(map(data), client)
+    is LibraryState.Loaded -> LibraryState.Loaded(map(data), client, checking)
     LibraryState.NeedsConnection -> LibraryState.NeedsConnection
     LibraryState.Loading -> LibraryState.Loading
+    LibraryState.ReadingDownloads -> LibraryState.ReadingDownloads
     is LibraryState.Error -> this
 }
 

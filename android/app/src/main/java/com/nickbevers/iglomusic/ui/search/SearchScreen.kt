@@ -137,7 +137,7 @@ internal fun SearchScreen(
                     else -> {
                         val visible = expanded?.let(::listOf) ?: groups.visible
                         if (visible.isEmpty()) emptyMessage(R.string.search_no_results)
-                        if (loaded.offline) {
+                        if (loaded.notice != null) {
                             fullWidth("search-offline") {
                                 Text(
                                     stringResource(if (source == null) R.string.search_no_library else R.string.search_downloaded_only),

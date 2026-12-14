@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,7 +48,7 @@ internal class HomeViewModel(
 
     @Volatile private var libraryDates = emptyMap<String, Instant>()
     private val library = LibraryLoad(
-        viewModelScope, offline, offlineWithoutSource = true, freshOffline = freshOffline,
+        viewModelScope, offline, offlineWithoutSource = true, freshOffline = freshOffline, networks = networks,
         readOffline = { HomeCatalog(tracks(), downloadedOnly = true, libraryDates = libraryDates) },
     ) {
         val songs = tracks()
@@ -63,24 +62,6 @@ internal class HomeViewModel(
     private var observing: Job? = null
     private var refreshJob: Job? = null
     private var source: LibrarySource? = null
-    private var networkAvailable = true
-    private var networkChanged = false
-
-    init {
-        viewModelScope.launch {
-            var observedNetwork = false
-            networks.distinctUntilChanged().collect { network ->
-                val available = network != null
-                val changed = observedNetwork || networkAvailable != available
-                observedNetwork = true
-                networkAvailable = available
-                if (changed) {
-                    networkChanged = true
-                    if (observing?.isActive == true && !refreshing.value) loadCatalog()
-                }
-            }
-        }
-    }
 
     fun show(source: LibrarySource?) {
         hide()
@@ -93,26 +74,36 @@ internal class HomeViewModel(
             feed.value = LibraryState.NeedsConnection
             return
         }
-        loadCatalog()
+        library.show(source)
         observing = viewModelScope.launch {
             library.state.collectLatest { state ->
                 when (state) {
                     is LibraryState.Loaded -> {
                         val catalog = state.data
                         if (!state.offline) libraryDates = catalog.dates
-                        combine(playlists, historyChanges.debounce(500)) { previews, _ -> previews }
+                        var firstHistory = true
+                        val updates = historyChanges.debounce {
+                            if (firstHistory) {
+                                firstHistory = false
+                                0L
+                            } else 500L
+                        }
+                        combine(playlists, updates) { previews, _ -> previews }
                             .collectLatest { previews ->
                                 val shelves = withContext(Dispatchers.Default) {
                                     loadHomeShelves(
                                         catalog, catalog.recentlyAdded, previews, state.offline, history, LocalDate.now(),
                                     )
                                 }
-                                val notice = R.string.offline_library_notice.takeIf { state.offline }
-                                feed.value = LibraryState.Loaded(HomeFeed(shelves, notice), state.client)
+                                val notice = state.notice
+                                feed.value = LibraryState.Loaded(HomeFeed(shelves, notice), state.client, state.checking)
                                 renderedCatalog.value = state
                             }
                     }
                     LibraryState.Loading -> if (feed.value !is LibraryState.Loaded) feed.value = LibraryState.Loading
+                    LibraryState.ReadingDownloads -> if (feed.value !is LibraryState.Loaded) {
+                        feed.value = LibraryState.ReadingDownloads
+                    }
                     LibraryState.NeedsConnection -> feed.value = LibraryState.NeedsConnection
                     is LibraryState.Error -> {
                         val previous = feed.value as? LibraryState.Loaded
@@ -124,12 +115,6 @@ internal class HomeViewModel(
                 }
             }
         }
-    }
-
-    private fun loadCatalog() {
-        val activeSource = source.takeIf { networkAvailable }
-        library.show(activeSource, revalidate = networkChanged, reconnect = networkChanged)
-        networkChanged = false
     }
 
     fun refresh(): Boolean {
@@ -147,11 +132,10 @@ internal class HomeViewModel(
             }
         }
         refreshJob = job
-        job.invokeOnCompletion { cause ->
+        job.invokeOnCompletion {
             if (refreshJob === job) {
                 refreshJob = null
                 refreshing.value = false
-                if (cause == null && networkChanged && observing?.isActive == true) loadCatalog()
             }
         }
         return true

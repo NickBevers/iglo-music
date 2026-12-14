@@ -1,6 +1,7 @@
 package com.nickbevers.iglomusic.library.tls
 
 import com.nickbevers.iglomusic.library.LibraryAddress
+import java.io.Closeable
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
@@ -75,13 +76,14 @@ private object ProbeTrustManager : LibraryServerTrustManager() {
     }
 }
 
-internal fun probeFingerprint(address: LibraryAddress, timeoutMs: Int): String {
+internal fun probeFingerprint(address: LibraryAddress, timeoutMs: Int, onSocket: (Closeable) -> Unit = {}): String {
     check(address.isEncrypted)
     val uri = URI(address.url)
     val host = uri.host.removeSurrounding("[", "]")
     val port = if (uri.port == -1) 443 else uri.port
     // This socket only performs a TLS handshake. It has no access to the token.
     return Socket().use { socket ->
+        onSocket(socket)
         socket.connect(InetSocketAddress(host, port), timeoutMs)
         socket.soTimeout = timeoutMs
         val factory = socketFactory(ProbeTrustManager)

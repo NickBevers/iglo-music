@@ -49,6 +49,7 @@ internal fun LoadStatus(
 ) {
     when (state) {
         is LibraryState.Loaded -> Unit
+        LibraryState.ReadingDownloads -> Unit
         LibraryState.Loading -> LoadMessage(R.string.library_loading, modifier, announce = announceLoading)
         LibraryState.NeedsConnection -> LoadMessage(
             R.string.library_needs_connection, modifier, R.string.library_connection_action, onConnect,

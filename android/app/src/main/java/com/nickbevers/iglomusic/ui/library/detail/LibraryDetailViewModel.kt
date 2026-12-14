@@ -11,7 +11,6 @@ import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
-import com.nickbevers.iglomusic.ui.browsing.observeLibraryNetwork
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -34,9 +33,9 @@ internal class LibraryDetailViewModel(
     offline: Flow<LibraryCatalog>,
     networks: Flow<Any?> = emptyFlow(),
 ) : ViewModel() {
-    val groupSongs = LibraryLoad<List<Track>>(viewModelScope) { groupTracks(it) }
+    val groupSongs = LibraryLoad<List<Track>>(viewModelScope, networks = networks) { groupTracks(it) }
     val detail = LibraryLoad(
-        viewModelScope, offline,
+        viewModelScope, offline, networks = networks,
         readOffline = { id ->
             when (val page = page(id)) {
                 is LibraryDetail.Albums -> page.copy(localTracks = groupTracks(id))
@@ -47,19 +46,9 @@ internal class LibraryDetailViewModel(
     private var groupJob: Job? = null
     private var groupId: String? = null
     private var groupSource: LibrarySource? = null
-    private var visible = false
-    private var networkChanged = false
-
-    init {
-        viewModelScope.observeLibraryNetwork(networks) {
-            if (visible) detail.revalidate(reconnect = true) else networkChanged = true
-        }
-    }
 
     fun show(source: LibrarySource?, id: String) {
-        visible = true
-        detail.show(source, id, revalidate = true, reconnect = networkChanged)
-        networkChanged = false
+        detail.show(source, id, revalidate = true)
         if (kind != DetailKind.ARTIST && kind != DetailKind.GENRE) return
         if (groupId != id || groupSource !== source) {
             groupId = id
@@ -82,7 +71,6 @@ internal class LibraryDetailViewModel(
     }
 
     fun hide() {
-        visible = false
         groupJob?.cancel()
         groupJob = null
         groupSongs.hide()

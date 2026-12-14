@@ -6,58 +6,57 @@ import com.nickbevers.iglomusic.library.tls.TestTlsLibrary
 import com.nickbevers.iglomusic.library.tls.fingerprint
 import com.nickbevers.iglomusic.library.tls.testCertificate
 import com.nickbevers.iglomusic.secure.FakeTokenStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class LibraryConnectionTest {
     @Test
-    fun resolvesHomeThenAwayAndRemembersWhichAnswered() = runTest {
-        val requests = ConcurrentLinkedQueue<String>()
-        val homeCode = AtomicInteger(500)
-        val awayCode = AtomicInteger(200)
+    fun resolvesWithTheFirstAnswerAndRemembersWhichAddressAnswered() = runTest {
+        val homeStarted = CountDownLatch(1)
+        val releaseHome = CountDownLatch(1)
         FakeLibrary({
-            requests.add("home")
-            it.reply(homeCode.get(), STATUS_JSON)
+            homeStarted.countDown()
+            releaseHome.await(8, TimeUnit.SECONDS)
         }).use { home ->
             FakeLibrary({
-                requests.add("away")
-                it.reply(awayCode.get(), STATUS_JSON)
+                check(homeStarted.await(3, TimeUnit.SECONDS))
+                it.reply(200, STATUS_JSON)
             }).use { away ->
                 val preferences = memoryPreferences()
-                val store = FakeTokenStore()
-                val connection = LibraryConnection(preferences, store)
+                val connection = LibraryConnection(preferences, FakeTokenStore())
                 connection.save(home.address, away.address)
-
-                val first = connection.resolve() as LibraryConnection.Result.Connected
-                assertEquals(LibraryConnection.Location.AWAY, first.location)
-                assertEquals(away.address, first.address)
-                assertEquals(1, first.status.tracks)
-                assertEquals(listOf("home", "away"), requests.toList())
-
-                requests.clear()
-                val reopened = LibraryConnection(preferences, store)
-                assertEquals(LibraryConnection.Addresses(home.address, away.address), reopened.addresses())
-                homeCode.set(200)
-                val second = reopened.resolve() as LibraryConnection.Result.Connected
-                assertEquals(LibraryConnection.Location.AWAY, second.location)
-                assertEquals(listOf("away"), requests.toList())
-
-                requests.clear()
-                awayCode.set(500)
-                val third = reopened.resolve() as LibraryConnection.Result.Connected
-                assertEquals(LibraryConnection.Location.HOME, third.location)
-                assertEquals(listOf("away", "home"), requests.toList())
-
-                requests.clear()
-                reopened.resolve()
-                assertEquals(listOf("home"), requests.toList())
+                try {
+                    val first = withContext(Dispatchers.IO) {
+                        withTimeout(3_000) { connection.resolve() }
+                    } as LibraryConnection.Result.Connected
+                    assertEquals(LibraryConnection.Location.AWAY, first.location)
+                    assertEquals(away.address, first.address)
+                    assertEquals(1, first.status.tracks)
+                    assertEquals("AWAY", preferences.getString("last_answer", null))
+                } finally {
+                    releaseHome.countDown()
+                }
+            }
+        }
+        val preferences = memoryPreferences()
+        val connection = LibraryConnection(preferences, FakeTokenStore())
+        FakeLibrary({ it.reply(200, STATUS_JSON) }).use { home ->
+            FakeLibrary({ it.reply(500, "{}") }).use { away ->
+                connection.save(home.address, away.address)
+                preferences.edit().putString("last_answer", "AWAY").apply()
+                val result = connection.resolve() as LibraryConnection.Result.Connected
+                assertEquals(LibraryConnection.Location.HOME, result.location)
+                assertEquals("HOME", preferences.getString("last_answer", null))
             }
         }
     }

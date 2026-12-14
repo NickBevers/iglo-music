@@ -5,6 +5,7 @@ import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryCatalog
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.LibraryError
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -94,6 +95,18 @@ internal class LibraryLoad<T>(
         }
     }
 
+    fun refresh(source: LibrarySource, refreshOnline: suspend () -> Unit): Job? {
+        if (!active) return null
+        stopOffline()
+        return load(
+            debounceMs = 0,
+            reconnect = (state.value as? LibraryState.Loaded)?.offline != false,
+            keepData = true,
+            current = source,
+            refreshOnline = refreshOnline,
+        )
+    }
+
     fun hide() {
         active = false
         job?.cancel()
@@ -109,12 +122,17 @@ internal class LibraryLoad<T>(
         mutableState.value = LibraryState.Loading
     }
 
-    private fun load(debounceMs: Long, reconnect: Boolean, keepData: Boolean = false) {
+    private fun load(
+        debounceMs: Long,
+        reconnect: Boolean,
+        keepData: Boolean = false,
+        current: LibrarySource? = source,
+        refreshOnline: (suspend () -> Unit)? = null,
+    ): Job? {
         job?.cancel()
-        val current = source
         if (current == null && !offlineWithoutSource) {
             mutableState.value = LibraryState.NeedsConnection
-            return
+            return null
         }
         val value = checkNotNull(argument)
         if (cacheUnreachable && reconnect && current != null) {
@@ -127,10 +145,10 @@ internal class LibraryLoad<T>(
             if (!keepPreviousResults || state.value !is LibraryState.Loaded) {
                 mutableState.value = LibraryState.Loading
             }
-        } else if ((state.value as? LibraryState.Loaded)?.offline == true) {
+        } else if (refreshOnline == null && (state.value as? LibraryState.Loaded)?.offline == true) {
             observeOffline(value)
         }
-        job = scope.launch {
+        return scope.launch {
             delay(debounceMs)
             if (current == null || current === unreachableSource) {
                 observeOffline(value)
@@ -141,6 +159,7 @@ internal class LibraryLoad<T>(
                 client = current.client(reconnect || current === reconnectSource)
                 if (current === reconnectSource) reconnectSource = null
                 val data = client.read(value)
+                refreshOnline?.invoke()
                 ensureActive()
                 stopOffline()
                 pending = false
@@ -150,24 +169,38 @@ internal class LibraryLoad<T>(
                 if (error is LibraryError.Unreachable && offline != null) {
                     if (cacheUnreachable) unreachableSource = current
                     client?.let { current.forget(it) }
-                    observeOffline(value)
+                    if (refreshOnline == null) {
+                        observeOffline(value)
+                    } else {
+                        val loaded = CompletableDeferred<Boolean>()
+                        observeOffline(value) { loaded.complete(true) }
+                        offlineJob?.invokeOnCompletion { loaded.complete(false) }
+                        if (!loaded.await()) {
+                            ensureActive()
+                            pending = false
+                            mutableState.value = LibraryState.Error(error.stringRes())
+                        }
+                    }
                 } else {
                     stopOffline()
                     pending = false
                     mutableState.value = LibraryState.Error(error.stringRes())
                 }
             }
-        }
+        }.also { job = it }
     }
 
-    private fun observeOffline(value: String) {
+    private fun observeOffline(value: String, onLoaded: (() -> Unit)? = null) {
         val catalogs = offline ?: return
         if (offlineJob?.isActive == true) return
         offlineJob = scope.launch {
+            var firstLoad = onLoaded
             catalogs.collect { catalog ->
                 val data = withContext(Dispatchers.Default) { (readOffline ?: read)(catalog, value) }
                 pending = false
                 mutableState.value = LibraryState.Loaded(data, client = null)
+                firstLoad?.invoke()
+                firstLoad = null
             }
         }
     }

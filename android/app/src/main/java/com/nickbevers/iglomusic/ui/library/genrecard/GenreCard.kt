@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -38,18 +39,21 @@ internal fun GenreCard(genre: Genre, onClick: () -> Unit) {
         border = BorderStroke(1.dp, colors.outline),
     ) {
         Column(
-            Modifier.padding(IgloSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+            Modifier.heightIn(min = 96.dp).padding(IgloSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
         ) {
             Text(
                 genre.name.ifBlank { stringResource(R.string.offline_library_unknown_genre) },
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            GenreCount(R.drawable.ic_music_note, R.plurals.library_track_count, genre.tracks)
-            GenreCount(R.drawable.ic_album, R.plurals.library_album_count, genre.albums)
+            // Songs and albums side by side, so the card reads as one line of facts under the name.
+            Row(horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm)) {
+                GenreCount(R.drawable.ic_music, R.plurals.library_track_count, genre.tracks)
+                GenreCount(R.drawable.ic_disc, R.plurals.library_album_count, genre.albums)
+            }
         }
     }
 }

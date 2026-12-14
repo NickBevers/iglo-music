@@ -22,6 +22,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -46,6 +53,7 @@ internal fun SearchBar(
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(firstOpen) {
         if (firstOpen) {
             withFrameNanos { }
@@ -70,7 +78,14 @@ internal fun SearchBar(
         BasicTextField(
             value = query,
             onValueChange = onQueryChange,
-            modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = label },
+            modifier = Modifier.weight(1f).focusRequester(focus)
+                // The field is one line, so Down has nothing to do in it. It moves to the results below,
+                // like Tab. Without anything below, the key stays with the field.
+                .onPreviewKeyEvent { event ->
+                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown &&
+                        focusManager.moveFocus(FocusDirection.Down)
+                }
+                .semantics { contentDescription = label },
             textStyle = style.copy(color = colors.onSurface),
             cursorBrush = SolidColor(colors.primary),
             singleLine = true,

@@ -25,33 +25,41 @@ import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 
 @Composable
-internal fun BrowseChips(selected: LibraryCategory, onSelect: (LibraryCategory) -> Unit) {
+internal fun BrowseChips(
+    selected: LibraryCategory,
+    onSelect: (LibraryCategory) -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val colors = LocalIgloColors.current
     val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier.selectableGroup().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
-    ) {
-        LibraryCategory.entries.forEach { category ->
-            val active = category == selected
-            Box(
-                Modifier.heightIn(min = 48.dp).selectable(active, role = Role.Tab) { onSelect(category) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    shape = IgloRadii.full,
-                    color = if (active) scheme.primary else colors.card,
-                    contentColor = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
-                    border = if (active) null else BorderStroke(1.dp, colors.outline),
+    // The trailing control stays put while the chips scroll under it.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).selectableGroup().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
+        ) {
+            LibraryCategory.entries.forEach { category ->
+                val active = category == selected
+                Box(
+                    Modifier.heightIn(min = 48.dp).selectable(active, role = Role.Tab) { onSelect(category) },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier.heightIn(min = 32.dp).padding(horizontal = IgloSpacing.md),
-                        contentAlignment = Alignment.Center,
+                    Surface(
+                        shape = IgloRadii.full,
+                        color = if (active) scheme.primary else colors.card,
+                        contentColor = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
+                        border = if (active) null else BorderStroke(1.dp, colors.outline),
                     ) {
-                        Text(stringResource(category.label), style = MaterialTheme.typography.labelLarge)
+                        Box(
+                            Modifier.heightIn(min = 32.dp).padding(horizontal = IgloSpacing.md),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(stringResource(category.label), style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }
         }
+        trailing?.invoke()
     }
 }

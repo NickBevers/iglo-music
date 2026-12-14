@@ -74,8 +74,10 @@ internal fun ArtistRow(
         if (showDivider) {
             HorizontalDivider(
                 modifier = Modifier.padding(start = avatarSize + IgloSpacing.md),
-                thickness = 1.dp,
-                color = LocalIgloColors.current.outline,
+                // A hairline in the soft divider colour, like the song rows. The full outline colour is
+                // for card borders and read too strong between rows.
+                thickness = 0.5.dp,
+                color = LocalIgloColors.current.outlineVariant,
             )
         }
     }

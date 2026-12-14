@@ -281,8 +281,8 @@ internal class LibraryViewModel(
             activeLoad?.hide()
             activeLoad = load
         }
-        val reconnect = networkChanged
-        load.show(source, revalidate = revalidate, reconnect = reconnect)
+        val reconnect = load != null && networkChanged
+        load?.show(source, revalidate = revalidate, reconnect = reconnect)
         if (reconnect) networkChanged = false
     }
 

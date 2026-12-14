@@ -1,22 +1,16 @@
 package com.nickbevers.iglomusic.ui.home.hometile
 
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -30,12 +24,12 @@ import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.downloadedtitle.DownloadedTitle
 import com.nickbevers.iglomusic.ui.home.HomeKind
 import com.nickbevers.iglomusic.ui.home.HomeTile
 import com.nickbevers.iglomusic.ui.home.homeItemLabel
 import com.nickbevers.iglomusic.ui.home.homeplaylistcover.HomePlaylistCover
 import com.nickbevers.iglomusic.ui.home.label
-import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 @Composable
 internal fun HomeTileCard(
@@ -70,28 +64,11 @@ internal fun HomeTileCard(
             )
         }
         Column(Modifier.padding(top = 6.dp).clearAndSetSemantics {}) {
-            Text(tile.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (downloaded) DownloadedMark()
-                Text(
-                    kind, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
+            DownloadedTitle(tile.title, downloaded, MaterialTheme.typography.titleSmall, maxLines = 2)
+            Text(
+                kind, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
-}
-
-/** The check the Library rows show for a downloaded song, for Home's rows and tiles. */
-@Composable
-internal fun DownloadedMark() {
-    Icon(
-        painterResource(R.drawable.ic_download_done),
-        contentDescription = null,
-        modifier = Modifier.size(14.dp),
-        tint = MaterialTheme.colorScheme.primary,
-    )
 }

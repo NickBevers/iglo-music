@@ -17,9 +17,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.downloadedtitle.DownloadedTitle
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 
@@ -31,14 +35,18 @@ internal fun BrowseRow(
     enabled: Boolean = true,
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
+    downloaded: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val doneLabel = stringResource(R.string.download_done)
     val colors = LocalIgloColors.current
     val scheme = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().padding(bottom = IgloSpacing.sm),
+        modifier = Modifier.fillMaxWidth().padding(bottom = IgloSpacing.sm).semantics {
+            if (downloaded) stateDescription = doneLabel
+        },
         shape = MaterialTheme.shapes.medium,
         color = colors.card,
         contentColor = scheme.onSurface,
@@ -56,7 +64,7 @@ internal fun BrowseRow(
         ) {
             leading?.invoke()
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DownloadedTitle(title, downloaded, MaterialTheme.typography.titleMedium)
                 val details = listOfNotNull(
                     subtitle?.takeIf(String::isNotBlank),
                     pluralStringResource(R.plurals.library_track_count, tracks, tracks),

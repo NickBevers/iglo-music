@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.db.PlaylistEntity
 import com.nickbevers.iglomusic.offline.db.PlaylistSummary
 import com.nickbevers.iglomusic.ui.playlists.PlaylistDialog
@@ -17,6 +18,7 @@ import com.nickbevers.iglomusic.ui.sheetactionrow.SheetActionRow
 internal fun PlaylistPickerSheet(
     playlists: List<PlaylistSummary>,
     state: PlaylistDialog,
+    completePins: Set<Pair<PinKind, String>>,
     onChoose: (PlaylistEntity) -> Unit,
     onCreate: () -> Unit,
     onDismiss: () -> Unit,
@@ -46,6 +48,7 @@ internal fun PlaylistPickerSheet(
                 onClick = { onChoose(playlist) },
                 enabled = !state.busy,
                 details = pluralStringResource(R.plurals.library_track_count, trackCount, trackCount),
+                downloaded = (PinKind.PLAYLIST to playlist.localId) in completePins,
             )
         }
     }

@@ -1,6 +1,7 @@
 package com.nickbevers.iglomusic.offline.db
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Upsert
@@ -11,6 +12,11 @@ data class PinProgress(
     val state: DownloadState?,
     val bytes: Long?,
     val error: String?,
+)
+
+data class PinCompletion(
+    @Embedded val pin: PinEntity,
+    val complete: Boolean,
 )
 
 data class TrackPinOwner(val trackId: String, val title: String)
@@ -74,6 +80,17 @@ interface PinDao {
         )
     """)
     fun observePendingPins(): Flow<Boolean>
+
+    @Query("""
+        SELECT pin.*, COUNT(pin_track.trackId) = COUNT(CASE WHEN download.state = 'DONE' THEN 1 END) AS complete
+        FROM pin
+        LEFT JOIN pin_track ON pin_track.kind = pin.kind AND pin_track.`key` = pin.`key`
+        LEFT JOIN download ON download.trackId = pin_track.trackId
+        WHERE pin.kind != 'SONG'
+        GROUP BY pin.kind, pin.`key`
+        ORDER BY pin.createdAt, pin.kind, pin.`key`
+    """)
+    fun observeGroupCompletion(): Flow<List<PinCompletion>>
 
     @Query("SELECT EXISTS(SELECT 1 FROM pin)")
     suspend fun hasPins(): Boolean

@@ -20,13 +20,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.model.Album
 import com.nickbevers.iglomusic.offline.OfflineRepository
+import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.ui.cover.AlbumCover
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.downloadedtitle.DownloadedTitle
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 
@@ -70,10 +76,11 @@ internal fun LazyGridScope.albums(
     client: LibraryClient?,
     covers: CoverLoader,
     offline: OfflineRepository? = null,
+    completePins: Set<Pair<PinKind, String>>,
     onAlbum: (String) -> Unit,
 ) {
     items(albums, key = { "album:${it.id}" }) { album ->
-        AlbumCard(album, client, covers, offline) { onAlbum(album.id) }
+        AlbumCard(album, client, covers, offline, (PinKind.ALBUM to album.id) in completePins) { onAlbum(album.id) }
     }
 }
 
@@ -83,12 +90,16 @@ private fun AlbumCard(
     client: LibraryClient?,
     covers: CoverLoader,
     offline: OfflineRepository?,
+    downloaded: Boolean,
     onClick: () -> Unit,
 ) {
+    val doneLabel = stringResource(R.string.download_done)
     val colors = LocalIgloColors.current
     Surface(
         onClick = onClick,
-        modifier = Modifier.padding(bottom = IgloSpacing.md),
+        modifier = Modifier.padding(bottom = IgloSpacing.md).semantics {
+            if (downloaded) stateDescription = doneLabel
+        },
         color = colors.card,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = MaterialTheme.shapes.medium,
@@ -102,7 +113,7 @@ private fun AlbumCard(
                 covers, client, album.id.takeIf { album.cover != null || offline != null }, null,
                 Modifier.fillMaxWidth(), offline,
             )
-            Text(album.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            DownloadedTitle(album.name, downloaded, MaterialTheme.typography.titleMedium, maxLines = 2)
             if (album.artist.isNotBlank()) {
                 Text(
                     album.artist,

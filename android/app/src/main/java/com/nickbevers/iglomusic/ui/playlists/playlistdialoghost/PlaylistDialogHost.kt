@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.ui.confirmationsheet.ConfirmationSheet
 import com.nickbevers.iglomusic.ui.playlists.PlaylistPrompt
 import com.nickbevers.iglomusic.ui.playlists.PlaylistDialog
@@ -17,7 +18,7 @@ import com.nickbevers.iglomusic.ui.playlists.playlistnamesheet.PlaylistNameSheet
 import com.nickbevers.iglomusic.ui.playlists.playlistpickersheet.PlaylistPickerSheet
 
 @Composable
-internal fun PlaylistDialogHost(model: PlaylistViewModel) {
+internal fun PlaylistDialogHost(model: PlaylistViewModel, offline: OfflineRepository) {
     val dialog by model.dialog.collectAsStateWithLifecycle()
     val state = dialog ?: return
     when (val prompt = state.prompt) {
@@ -28,7 +29,8 @@ internal fun PlaylistDialogHost(model: PlaylistViewModel) {
         }
         is PlaylistPrompt.Pick -> {
             val playlists by model.destinations.collectAsStateWithLifecycle(emptyList())
-            PlaylistPickerSheet(playlists, state, model::choose, { model.newPlaylist(prompt.track) }, model::dismiss)
+            val completePins by offline.completePins.collectAsStateWithLifecycle(emptySet())
+            PlaylistPickerSheet(playlists, state, completePins, model::choose, { model.newPlaylist(prompt.track) }, model::dismiss)
         }
         is PlaylistPrompt.Delete -> {
             val message = remember(model, prompt.playlist) { model.deleteBody(prompt.playlist) }

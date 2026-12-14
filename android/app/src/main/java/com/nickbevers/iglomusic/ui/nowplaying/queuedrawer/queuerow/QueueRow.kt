@@ -1,5 +1,9 @@
 package com.nickbevers.iglomusic.ui.nowplaying.queuedrawer.queuerow
 
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,8 +73,11 @@ internal fun QueueRow(
     val playNext = stringResource(R.string.local_play_next)
     val remove = stringResource(R.string.local_queue_remove)
     val colors = LocalIgloColors.current
+    // The press and focus highlight covers the whole row, the dots included.
+    val interactions = remember { MutableInteractionSource() }
     val actions = if (row.playable) {
         Modifier.combinedClickable(
+            interactionSource = interactions, indication = null,
             role = Role.Button, onClick = onJump, onLongClick = { onMenu(true) }, onLongClickLabel = more,
         )
     } else {
@@ -78,6 +85,7 @@ internal fun QueueRow(
     }
     Row(
         Modifier.fillMaxWidth().background(if (row.current) colors.raisedHover else colors.sheet)
+            .indication(interactions, ripple())
             .padding(start = IgloSpacing.lg, end = IgloSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {

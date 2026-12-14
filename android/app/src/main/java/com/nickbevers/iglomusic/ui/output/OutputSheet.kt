@@ -1,6 +1,7 @@
 package com.nickbevers.iglomusic.ui.output
 
 import android.content.res.Resources
+import com.nickbevers.iglomusic.ui.sheet.SheetHandle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -65,7 +66,12 @@ internal fun OutputSheet(model: OutputViewModel, state: OutputViewModel.Sheet) {
         PlaybackMode.REMOTE -> R.string.remote_continue_pi
         null -> R.string.remote_output_action
     }
-    ModalBottomSheet(onDismissRequest = model::close, sheetState = sheet, containerColor = LocalIgloColors.current.sheet) {
+    ModalBottomSheet(
+        onDismissRequest = model::close,
+        sheetState = sheet,
+        containerColor = LocalIgloColors.current.sheet,
+        dragHandle = { SheetHandle() },
+    ) {
         BindPiVolumeKeys()
         val resources = LocalResources.current
         LazyColumn(

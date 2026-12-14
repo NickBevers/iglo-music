@@ -1,5 +1,9 @@
 package com.nickbevers.iglomusic.ui.library.trackrow
 
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -67,17 +71,22 @@ internal fun TrackRow(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(colors.card),
     ) {
         if (!first) HorizontalDivider(color = colors.outlineVariant)
+        // The press, long press and focus highlight covers the whole row, the dots included.
+        val interactions = remember { MutableInteractionSource() }
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().indication(interactions, ripple()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val play = playback.play
             val menuLabel = stringResource(R.string.download_song_more, title)
             val open = when {
                 play != null && onOpenMenu != null -> Modifier.combinedClickable(
+                    interactionSource = interactions, indication = null,
                     role = Role.Button, onClick = play, onLongClick = onOpenMenu, onLongClickLabel = menuLabel,
                 )
-                play != null -> Modifier.clickable(role = Role.Button, onClick = play)
+                play != null -> Modifier.clickable(
+                    interactionSource = interactions, indication = null, role = Role.Button, onClick = play,
+                )
                 onOpenMenu != null -> Modifier.itemLongPress(menuLabel, onOpenMenu)
                 else -> Modifier
             }

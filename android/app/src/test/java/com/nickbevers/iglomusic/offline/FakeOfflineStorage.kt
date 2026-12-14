@@ -6,6 +6,7 @@ import com.nickbevers.iglomusic.offline.db.DownloadDao
 import com.nickbevers.iglomusic.offline.db.DownloadEntity
 import com.nickbevers.iglomusic.offline.db.DownloadState
 import com.nickbevers.iglomusic.offline.db.OfflineStorage
+import com.nickbevers.iglomusic.offline.db.PinCompletion
 import com.nickbevers.iglomusic.offline.db.PinDao
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
@@ -78,6 +79,14 @@ internal class FakeOfflineStorage : OfflineStorage {
 
         override suspend fun find(kind: PinKind, key: String) = pinRows[kind to key]
         override suspend fun hasPins() = pinRows.isNotEmpty()
+
+        override fun observeGroupCompletion() = observePins().map { pins ->
+            pins.filter { it.kind != PinKind.SONG }
+                .sortedWith(compareBy({ it.createdAt }, { it.kind.name }, { it.key }))
+                .map { pin ->
+                    PinCompletion(pin, linksFor(pin.kind, pin.key).all { downloadRows[it.trackId]?.state == DownloadState.DONE })
+                }
+        }
 
         override fun observePendingPins() = revision.map {
             pinRows.values.any { pin ->

@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.playback.PlayContext
 import com.nickbevers.iglomusic.playback.PlayContextKind
 import com.nickbevers.iglomusic.playback.PlaybackController
@@ -63,6 +64,7 @@ internal fun LibraryScreen(
     LibrarySyncRefresh(downloads, model::refreshOffline)
     val category by model.category.collectAsStateWithLifecycle()
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
+    val completePins by downloads.repository.completePins.collectAsStateWithLifecycle(emptySet())
     LaunchedEffect(category, playlists) {
         if (category == LibraryCategory.PLAYLISTS) playlists.syncIfEmpty()
     }
@@ -92,11 +94,13 @@ internal fun LibraryScreen(
         }
         LibraryCategory.ARTISTS -> model.artists.gridContent(onConnect) {
             if (it.data.isEmpty()) emptyMessage(R.string.library_no_artists)
-            artistRows(it.data, onDetail)
+            artistRows(it.data, completePins, onDetail)
         }
         LibraryCategory.ALBUMS -> model.albums.gridContent(onConnect) { loaded ->
             if (loaded.data.isEmpty()) emptyMessage(R.string.library_no_albums)
-            albums(loaded.data, loaded.client, covers, downloads.repository.takeIf { loaded.offline }, openAlbum)
+            albums(
+                loaded.data, loaded.client, covers, downloads.repository.takeIf { loaded.offline }, completePins, openAlbum,
+            )
         }
         LibraryCategory.GENRES -> model.genres.gridContent(onConnect) {
             if (it.data.isEmpty()) emptyMessage(R.string.library_no_genres)
@@ -110,7 +114,7 @@ internal fun LibraryScreen(
         LibraryCategory.PLAYLISTS -> {
             val summaries by playlists.summaries.collectAsStateWithLifecycle(emptyList())
             LibraryGridContent {
-                playlistBrowse(summaries, playlists) { onDetail(DetailKind.PLAYLIST, it) }
+                playlistBrowse(summaries, playlists, completePins) { onDetail(DetailKind.PLAYLIST, it) }
             }
         }
     }
@@ -170,9 +174,15 @@ private fun <T> LibraryState<T>.gridContent(
     }
 }
 
-private fun LazyGridScope.artistRows(artists: List<Artist>, onDetail: (DetailKind, String) -> Unit) {
+private fun LazyGridScope.artistRows(
+    artists: List<Artist>,
+    completePins: Set<Pair<PinKind, String>>,
+    onDetail: (DetailKind, String) -> Unit,
+) {
     fullWidthItems(artists, key = { "artist:${it.id}" }) { artist ->
-        BrowseRow(artist.name, artist.tracks, artist.albums) { onDetail(DetailKind.ARTIST, artist.id) }
+        BrowseRow(artist.name, artist.tracks, artist.albums, downloaded = (PinKind.ARTIST to artist.id) in completePins) {
+            onDetail(DetailKind.ARTIST, artist.id)
+        }
     }
 }
 

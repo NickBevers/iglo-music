@@ -9,6 +9,7 @@ import com.nickbevers.iglomusic.offline.db.CoverEntity
 import com.nickbevers.iglomusic.offline.db.DownloadEntity
 import com.nickbevers.iglomusic.offline.db.DownloadState
 import com.nickbevers.iglomusic.offline.db.OfflineStorage
+import com.nickbevers.iglomusic.offline.db.PinCompletion
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.db.PinTrackEntity
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
@@ -97,6 +99,14 @@ class OfflineRepository internal constructor(
     val downloadedTrackIds: Flow<Set<String>> =
         downloadDao.observeDoneTrackIds().map { it.toSet() }.distinctUntilChanged()
 
+    internal val completePins: Flow<Set<Pair<PinKind, String>>> =
+        combine(
+            pinDao.observeGroupCompletion().distinctUntilChanged(),
+            playlistDao?.observeAll() ?: flowOf(emptyList()),
+            ::completePinIds,
+        ).distinctUntilChanged()
+            .shareIn(browseScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+
     val songPinIds: Flow<Set<String>> = pins.map { pins ->
         pins.filter { it.kind == PinKind.SONG }.map { it.key }.toSet()
     }.distinctUntilChanged()
@@ -148,6 +158,24 @@ class OfflineRepository internal constructor(
             val playlist = playlists.findPlaylist(key)
             pinned.firstOrNull { it.kind == kind && playlist != null && it.linksTo(playlist) }?.key ?: key
         }.distinctUntilChanged().flatMapLatest { pinState(kind, it) }
+    }
+
+    private fun completePinIds(
+        progress: List<PinCompletion>,
+        playlists: List<PlaylistEntity>,
+    ): Set<Pair<PinKind, String>> = buildSet {
+        for ((pin, complete) in progress) {
+            if (complete) add(pin.kind to pin.key)
+        }
+        val playlistPins = progress.filter { it.pin.kind == PinKind.PLAYLIST }
+        if (playlistPins.isEmpty()) return@buildSet
+        for (playlist in playlists) {
+            val linked = playlistPins.firstOrNull { it.pin.linksTo(playlist) } ?: continue
+            for (id in listOfNotNull(playlist.localId, playlist.serverId)) {
+                if (linked.complete) add(PinKind.PLAYLIST to id)
+                else remove(PinKind.PLAYLIST to id)
+            }
+        }
     }
 
     private fun pinState(kind: PinKind, key: String): Flow<PinState> =

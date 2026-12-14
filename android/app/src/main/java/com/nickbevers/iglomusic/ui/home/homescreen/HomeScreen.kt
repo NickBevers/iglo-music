@@ -67,6 +67,7 @@ internal fun HomeScreen(
     LoadPanel(state, onConnect, model::retry) { loaded ->
         val feed = loaded.data
         val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
+        val completePins by downloads.repository.completePins.collectAsStateWithLifecycle(emptySet())
         val allSongs = remember(feed.shelves) { feed.shelves.flatMap { it.songs() }.distinctBy { it.id } }
         val playback = rememberPlaybackList(controller, allSongs, onQueueAdd)
         Column(Modifier.fillMaxSize()) {
@@ -97,7 +98,7 @@ internal fun HomeScreen(
                             downloads, trackDownloads, onOpen, onPlaylistAdd,
                         )
                         is HomeShelf.Tiles -> HomeTileShelf(
-                            shelf, sectionPlayback, covers, loaded.client, downloads, trackDownloads,
+                            shelf, sectionPlayback, covers, loaded.client, downloads, trackDownloads, completePins,
                             onOpenTile = { tile ->
                                 when (tile.kind) {
                                     HomeKind.ALBUM -> onOpen(DetailKind.ALBUM, tile.id)

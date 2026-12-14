@@ -115,6 +115,7 @@ internal fun LibraryDetailScreen(
     }
 
     LoadPanel(state, onConnect, model.detail::retry) { loaded ->
+        val completePins by downloads.repository.completePins.collectAsStateWithLifecycle(emptySet())
         val offline = downloads.repository.takeIf { loaded.offline }
         AlbumGrid {
             loaded.notice?.let { message ->
@@ -152,7 +153,7 @@ internal fun LibraryDetailScreen(
                         }
                     }
                     if (page.albums.isEmpty()) emptyMessage(R.string.library_no_albums)
-                    albums(page.albums, loaded.client, covers, offline) { onDetail(DetailKind.ALBUM, it) }
+                    albums(page.albums, loaded.client, covers, offline, completePins) { onDetail(DetailKind.ALBUM, it) }
                     if (showTracks) {
                         fullWidth("group-tracks") {
                             ScreenHeading(

@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.playback.PlayContext
 import com.nickbevers.iglomusic.playback.PlayContextKind
 import com.nickbevers.iglomusic.playback.PlaybackController
@@ -65,6 +66,7 @@ internal fun SearchScreen(
     val result by model.results.collectAsStateWithLifecycle()
     val summaries by playlists.summaries.collectAsStateWithLifecycle(emptyList())
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
+    val completePins by downloads.repository.completePins.collectAsStateWithLifecycle(emptySet())
     val loaded = result as? LibraryState.Loaded
     val matches = loaded?.data
     val online = loaded?.offline == false
@@ -144,15 +146,22 @@ internal fun SearchScreen(
                                     BrowseRow(
                                         it.name, it.tracks, subtitle = it.artist,
                                         leading = trackCover(covers, loaded.client, it.id, downloads.repository),
+                                        downloaded = (PinKind.ALBUM to it.id) in completePins,
                                     ) { open(DetailKind.ALBUM, it.id) }
                                 }
                                 SearchGroup.ARTISTS -> fullWidthItems(groups.artists.take(limit), key = { "artist:${it.id}" }) {
-                                    BrowseRow(it.name, it.tracks, it.albums) { open(DetailKind.ARTIST, it.id) }
+                                    BrowseRow(
+                                        it.name, it.tracks, it.albums, downloaded = (PinKind.ARTIST to it.id) in completePins,
+                                    ) { open(DetailKind.ARTIST, it.id) }
                                 }
                                 SearchGroup.PLAYLISTS -> fullWidthItems(
                                     groups.playlists.take(limit), key = { "playlist:${it.playlist.localId}" },
                                 ) {
-                                    BrowseRow(it.playlist.name, it.trackCount) { open(DetailKind.PLAYLIST, it.playlist.localId) }
+                                    val playlist = it.playlist
+                                    BrowseRow(
+                                        playlist.name, it.trackCount,
+                                        downloaded = (PinKind.PLAYLIST to playlist.localId) in completePins,
+                                    ) { open(DetailKind.PLAYLIST, playlist.localId) }
                                 }
                             }
                         }

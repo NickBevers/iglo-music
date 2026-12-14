@@ -122,7 +122,9 @@ class LibraryViewModelsTest {
 
             responseCode.set(200)
             home.retry()
-            val loaded = home.state.awaitResult() as LibraryState.Loaded
+            // The Home state follows the load a step later, so it can still show the old error here.
+            // Wait for the reload itself.
+            val loaded = home.state.awaitValue { it is LibraryState.Loaded && !it.checking } as LibraryState.Loaded
             assertNull(loaded.data.offlineNotice)
             assertEquals(setOf("saved", "remote"), loaded.data.shelves.flatMap { it.songs() }.map { it.id }.toSet())
             home.hide()

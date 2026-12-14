@@ -105,7 +105,7 @@ internal class HomeViewModel(
                                         artwork = artwork,
                                     )
                                 }
-                                val notice = R.string.home_offline_notice.takeIf { state.offline }
+                                val notice = R.string.offline_library_notice.takeIf { state.offline }
                                 feed.value = LibraryState.Loaded(HomeFeed(shelves, notice), state.client)
                             }
                     }

@@ -42,9 +42,11 @@ internal fun AlbumCover(
     val label = if (description == null) Modifier else Modifier.semantics {
         contentDescription = description
     }
+    // The placeholder sits on raisedHover, a step darker than the white rows and cards, so a
+    // missing cover still reads as a tile.
     BoxWithConstraints(
         modifier.aspectRatio(1f).clip(shape)
-            .background(LocalIgloColors.current.raised).then(label),
+            .background(LocalIgloColors.current.raisedHover).then(label),
         contentAlignment = Alignment.Center,
     ) {
         val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="offline_library_notice">Offline. Showing the songs on this phone.</string>
+    <string name="offline_library_notice">Offline</string>
+    <string name="offline_library_retry">Try to reach the library again</string>
     <string name="offline_library_unknown_genre">Unknown genre</string>
     <string name="library_response_read_error">Could not read the library response.</string>
 </resources>

@@ -14,4 +14,5 @@
     <string name="home_artist">Artist</string>
     <string name="home_song">Song</string>
     <string name="home_no_downloads">No downloaded songs yet.</string>
+    <string name="home_refresh">Refresh</string>
 </resources>

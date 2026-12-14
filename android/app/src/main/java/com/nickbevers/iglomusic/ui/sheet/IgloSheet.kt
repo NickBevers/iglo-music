@@ -60,6 +60,7 @@ internal fun IgloSheet(
         sheetState = sheet,
         containerColor = LocalIgloColors.current.sheet,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        dragHandle = { SheetHandle() },
     ) {
         IgloSheetContent(
             title = title,

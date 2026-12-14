@@ -1,5 +1,8 @@
 package com.nickbevers.iglomusic.ui.downloads.downloadrow
 
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -72,11 +75,14 @@ internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, covers:
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, colors.outline),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // The press and long press highlight covers the whole card, the dots included.
+        val interactions = remember { MutableInteractionSource() }
+        Row(Modifier.indication(interactions, ripple()), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f)
                     .heightIn(min = 64.dp)
                     .combinedClickable(
+                        interactionSource = interactions, indication = null,
                         role = Role.Button, onClick = onOpen, onLongClickLabel = menuLabel,
                         onLongClick = if (canOpenMenu) ({ expanded = true }) else null,
                     )

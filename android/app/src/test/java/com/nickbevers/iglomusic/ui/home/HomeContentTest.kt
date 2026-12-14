@@ -69,7 +69,7 @@ class HomeContentTest {
         )
         assertEquals(
             listOf(
-                HomeSection.QUICK_PICKS, HomeSection.JUMP_BACK_IN, HomeSection.MOST_PLAYED,
+                HomeSection.QUICK_PICKS, HomeSection.MOST_PLAYED, HomeSection.JUMP_BACK_IN,
                 HomeSection.PLAYLISTS, HomeSection.RECENTLY_ADDED, HomeSection.REDISCOVER,
             ),
             shelves.map { it.section },

@@ -99,8 +99,8 @@ internal suspend fun loadHomeShelves(
     return buildList {
         if (shelves.recent.isNotEmpty()) add(HomeShelf.Songs(HomeSection.QUICK_PICKS, shelves.recent.mapNotNull { catalog.byId[it.trackId] }))
         val contexts = shelves.contexts.mapNotNull(::contextTile).distinctBy { it.key }
-        if (contexts.isNotEmpty()) add(HomeShelf.Tiles(HomeSection.JUMP_BACK_IN, contexts))
         if (shelves.mostPlayed.isNotEmpty()) add(HomeShelf.Songs(HomeSection.MOST_PLAYED, shelves.mostPlayed.mapNotNull(catalog.byId::get)))
+        if (contexts.isNotEmpty()) add(HomeShelf.Tiles(HomeSection.JUMP_BACK_IN, contexts))
         if (visiblePlaylists.isNotEmpty()) {
             add(HomeShelf.Tiles(HomeSection.PLAYLISTS, visiblePlaylists.map { it.tile(downloadedOnly, artwork) }))
         }

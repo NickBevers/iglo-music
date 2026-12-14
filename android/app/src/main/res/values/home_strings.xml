@@ -7,6 +7,7 @@
     <string name="home_your_playlists">Your playlists</string>
     <string name="home_recently_added">Recently added</string>
     <string name="home_rediscover">Rediscover</string>
+    <string name="home_downloaded">Downloaded</string>
     <string name="home_play_all">Play all</string>
     <string name="home_play_all_section">Play all, %1$s</string>
     <string name="home_album">Album</string>

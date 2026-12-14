@@ -3,7 +3,11 @@
     <string name="download_action">Download</string>
     <string name="download_action_description">Download %1$s %2$s</string>
     <string name="download_done">Downloaded</string>
-    <string name="download_songs_progress">%1$d of %2$d songs downloaded</string>
+    <plurals name="download_count">
+        <item quantity="one">%1$d download</item>
+        <item quantity="other">%1$d downloads</item>
+    </plurals>
+    <string name="download_settings_heading">Downloads</string>
     <string name="download_progress_count">%1$d of %2$d downloaded</string>
     <string name="download_queued_announcement">Queued. %1$d of %2$d downloaded.</string>
     <string name="download_failed_announcement">Download failed. %1$s</string>

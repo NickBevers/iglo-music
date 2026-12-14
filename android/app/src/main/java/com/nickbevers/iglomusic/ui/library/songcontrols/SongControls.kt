@@ -1,12 +1,10 @@
 package com.nickbevers.iglomusic.ui.library.songcontrols
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -32,13 +29,12 @@ internal fun SongControls(
     var expanded by remember { mutableStateOf(false) }
     val label = stringResource(sort.label)
     val description = stringResource(R.string.library_song_sort, label)
-    TextButton(
-        onClick = { expanded = true },
-        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = description },
-    ) {
-        Icon(painterResource(R.drawable.ic_library_sort), null, Modifier.size(18.dp))
-        Spacer(Modifier.size(6.dp))
-        Text(label, Modifier.clearAndSetSemantics {})
+    // An icon next to the category chips. It takes the accent colour when the order isn't the default.
+    IconButton(onClick = { expanded = true }, modifier = Modifier.semantics { contentDescription = description }) {
+        Icon(
+            painterResource(R.drawable.ic_library_sort), null, Modifier.size(22.dp),
+            tint = if (sort == SongSort.TITLE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+        )
     }
     if (expanded) {
         ItemSheet(

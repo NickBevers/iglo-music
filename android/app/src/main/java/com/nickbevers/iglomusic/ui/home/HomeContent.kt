@@ -17,7 +17,8 @@ internal enum class HomeSection(val contextId: String) {
     MOST_PLAYED("most-played"),
     PLAYLISTS("your-playlists"),
     RECENTLY_ADDED("recently-added"),
-    REDISCOVER("rediscover");
+    REDISCOVER("rediscover"),
+    DOWNLOADED("downloaded");
 
     val playContext get() = PlayContext(PlayContextKind.SONGS, contextId)
 }
@@ -99,14 +100,19 @@ internal suspend fun loadHomeShelves(
     return buildList {
         if (shelves.recent.isNotEmpty()) add(HomeShelf.Songs(HomeSection.QUICK_PICKS, shelves.recent.mapNotNull { catalog.byId[it.trackId] }))
         val contexts = shelves.contexts.mapNotNull(::contextTile).distinctBy { it.key }
-        if (contexts.isNotEmpty()) add(HomeShelf.Tiles(HomeSection.JUMP_BACK_IN, contexts))
         if (shelves.mostPlayed.isNotEmpty()) add(HomeShelf.Songs(HomeSection.MOST_PLAYED, shelves.mostPlayed.mapNotNull(catalog.byId::get)))
+        if (contexts.isNotEmpty()) add(HomeShelf.Tiles(HomeSection.JUMP_BACK_IN, contexts))
         if (visiblePlaylists.isNotEmpty()) {
             add(HomeShelf.Tiles(HomeSection.PLAYLISTS, visiblePlaylists.map { it.tile(downloadedOnly, artwork) }))
         }
         val added = recentlyAdded.tiles(downloaded, catalog.albums)
         if (added.isNotEmpty()) add(HomeShelf.Tiles(HomeSection.RECENTLY_ADDED, added))
         if (shelves.rediscover.isNotEmpty()) add(HomeShelf.Songs(HomeSection.REDISCOVER, shelves.rediscover))
+        // Offline, the shelves above only show downloads that the history points at. Without
+        // history, Home would look empty while songs are on the phone, so list those instead.
+        if (isEmpty() && downloadedOnly && catalog.songs.isNotEmpty()) {
+            add(HomeShelf.Songs(HomeSection.DOWNLOADED, catalog.songs))
+        }
     }
 }
 

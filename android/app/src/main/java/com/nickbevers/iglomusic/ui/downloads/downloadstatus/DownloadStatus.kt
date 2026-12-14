@@ -51,33 +51,38 @@ internal fun DownloadStatusLabel(status: DownloadStatus) {
         is DownloadStatus.Progress -> stringResource(R.string.download_progress_count, status.done, status.total)
         is DownloadStatus.Failure -> status.reason
     }
-    val color = when (status) {
-        is DownloadStatus.Failure -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurface
-    }
     Row(
         Modifier.clearAndSetSemantics {},
         horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        when (status) {
-            is DownloadStatus.Progress -> CircularProgressIndicator(
-                progress = { status.fraction },
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-            )
-            else -> Icon(
-                painterResource(
-                    when (status) {
-                        is DownloadStatus.Label -> status.icon
-                        else -> R.drawable.ic_download_warning
-                    },
-                ),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = color,
-            )
-        }
-        Text(label, color = color, style = MaterialTheme.typography.labelLarge)
+        DownloadStatusIcon(status, Modifier.size(18.dp))
+        Text(label, color = status.color(), style = MaterialTheme.typography.labelLarge)
     }
 }
+
+@Composable
+internal fun DownloadStatusIcon(status: DownloadStatus, modifier: Modifier = Modifier) {
+    when (status) {
+        is DownloadStatus.Progress -> CircularProgressIndicator(
+            progress = { status.fraction },
+            modifier = modifier.clearAndSetSemantics {},
+            strokeWidth = 2.dp,
+        )
+        else -> Icon(
+            painterResource(
+                when (status) {
+                    is DownloadStatus.Label -> status.icon
+                    else -> R.drawable.ic_download_warning
+                },
+            ),
+            contentDescription = null,
+            modifier = modifier,
+            tint = status.color(),
+        )
+    }
+}
+
+@Composable
+private fun DownloadStatus.color() =
+    if (this is DownloadStatus.Failure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface

@@ -54,6 +54,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.nickbevers.iglomusic.library.SongSort
 import androidx.navigation.navigation
 import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.R
@@ -516,14 +517,23 @@ internal fun IgloFrame(
                 detailPages(Routes.DOWNLOADS)
             }
             navigation(startDestination = Routes.SEARCH, route = Routes.SEARCH_GRAPH) {
-                composable(Routes.SEARCH) {
+                composable(Routes.SEARCH) { searchEntry ->
                     val source by model.source.collectAsStateWithLifecycle()
+                    val libraryEntry = remember(searchEntry) {
+                        navController.previousBackStackEntry?.takeIf { it.destination.route == Routes.LIBRARY }
+                    }
+                    val library = libraryEntry?.let {
+                        viewModel<LibraryViewModel>(it, factory = LibraryViewModel.Factory)
+                    }
                     val search = viewModel {
                         SearchViewModel(
                             createSavedStateHandle(),
                             RecentSearchStore(app.getSharedPreferences("recent_searches", Context.MODE_PRIVATE)),
                             app.offlineRepository.downloadedLibrary,
                             app.defaultNetwork,
+                            library?.takeIf {
+                                it.category.value == LibraryCategory.SONGS && it.songSort.value == SongSort.FOR_YOU
+                            },
                         )
                     }
                     SearchScreen(

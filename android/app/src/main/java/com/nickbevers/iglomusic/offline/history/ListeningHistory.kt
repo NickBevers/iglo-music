@@ -18,6 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -49,6 +51,8 @@ internal class ListeningHistory(
     private val warn: (Exception) -> Unit = { Log.w("ListeningHistory", "Could not update listening history.") },
 ) {
     private val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    private val clearCount = MutableStateFlow(0)
+    val clears = clearCount.asStateFlow()
 
     init {
         writes.trySend { pruneIfDue() }
@@ -116,6 +120,7 @@ internal class ListeningHistory(
             try {
                 dao.clear()
                 markCleared(clock())
+                clearCount.value++
                 reclaimSpace()
                 result.complete(Unit)
             } catch (error: Exception) {
@@ -135,6 +140,17 @@ internal class ListeningHistory(
             if (overflow > 0) dao.deleteOldest(overflow)
         }
         markPruned(now)
+    }
+
+    suspend fun rankingEvents(): List<PlayScore> = withContext(io) {
+        try {
+            dao.scores(clock() - 365 * HISTORY_DAY_MS)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            warn(error)
+            emptyList()
+        }
     }
 
     suspend fun homeShelves(
@@ -206,11 +222,7 @@ internal class ListeningHistory(
     private fun mostPlayed(events: List<PlayScore>, now: Long): List<PlayScore> =
         events.groupBy { it.trackId }.values
             .map { plays ->
-                val score = plays.sumOf { event ->
-                    val ageDays = (now - event.playedAt).coerceAtLeast(0).toDouble() / HISTORY_DAY_MS
-                    val weight = 0.5.pow(ageDays / 14)
-                    (if (event.played) weight else 0.0) - (if (event.skipped) weight / 2 else 0.0)
-                }
+                val score = plays.sumOf { it.decayedWeight(now, halfLifeDays = 14) }
                 (plays.firstOrNull { it.played } ?: plays.first()) to score
             }.filter { it.second > 0 }
             .sortedWith(compareByDescending<Pair<PlayScore, Double>> { it.second }
@@ -248,6 +260,12 @@ internal class ListeningHistory(
 
 private const val PAGE_SIZE = 32
 private const val ID_BATCH_SIZE = 400
+
+internal fun PlayScore.decayedWeight(now: Long, halfLifeDays: Int): Double {
+    val ageDays = (now - playedAt).coerceAtLeast(0).toDouble() / HISTORY_DAY_MS
+    val weight = 0.5.pow(ageDays / halfLifeDays)
+    return (if (played) weight else 0.0) - (if (skipped) weight / 2 else 0.0)
+}
 
 internal fun PlayEvent.contextSnapshot(): HistoryContext? {
     val kind = contextKind

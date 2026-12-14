@@ -50,10 +50,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +75,9 @@ import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 import com.nickbevers.iglomusic.ui.verticaldrag.VerticalDragState
 import com.nickbevers.iglomusic.ui.verticaldrag.dragOnPull
 import com.nickbevers.iglomusic.ui.verticaldrag.verticalSurfaceDrag
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.nickbevers.iglomusic.ui.hiddenlayer.hiddenLayer
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -96,6 +97,7 @@ internal fun QueueDrawer(
     cardHeight: Int,
     onCardHeight: (Int) -> Unit,
     onSettled: (Float) -> Unit,
+    queueFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     val queueFlow = remember(controller) { controller.state.map(QueueDrawerState::from).distinctUntilChanged() }
@@ -113,7 +115,7 @@ internal fun QueueDrawer(
     val title = stringResource(R.string.local_queue)
     val expandLabel = stringResource(R.string.local_queue_expand)
     val collapseLabel = stringResource(R.string.local_queue_collapse)
-    val hidden = Modifier.clearAndSetSemantics { hideFromAccessibility() }
+    val previewFocus = remember { FocusRequester() }
 
     BackHandler(enabled = active, onBack = close)
     LaunchedEffect(active, queue.currentIndex) {
@@ -178,7 +180,7 @@ internal fun QueueDrawer(
                     Box(Modifier.fillMaxWidth().verticalSurfaceDrag(drawer, travel, onSettled)) {
                         Column(
                             sheetWidth.graphicsLayer { alpha = queueContentAlpha(drawer.position) }
-                                .then(if (expanded) Modifier else hidden),
+                                .hiddenLayer(!expanded, previewFocus),
                         ) {
                             Box(
                                 Modifier.fillMaxWidth().height(queueHandleHeight)
@@ -197,8 +199,9 @@ internal fun QueueDrawer(
                             Modifier.padding(horizontal = IgloSpacing.pageMargin)
                                 .onSizeChanged { onCardHeight(it.height) }
                                 .graphicsLayer { alpha = queuePreviewAlpha(drawer.position) }
+                                .focusRequester(previewFocus)
                                 .then(
-                                    if (active) hidden else Modifier
+                                    if (active) Modifier.hiddenLayer(true, queueFocus) else Modifier
                                         .clickable(role = Role.Button, onClick = open)
                                         .semantics {
                                             customActions = listOf(CustomAccessibilityAction(expandLabel) {
@@ -210,7 +213,7 @@ internal fun QueueDrawer(
                                 .padding(top = previewHandleHeight),
                         )
                     }
-                    val queueContent = sheetWidth.then(if (expanded) Modifier else hidden)
+                    val queueContent = sheetWidth.hiddenLayer(!expanded, previewFocus)
                     if (queue.tracks.isEmpty()) {
                         Text(
                             stringResource(R.string.local_queue_empty),
@@ -220,7 +223,8 @@ internal fun QueueDrawer(
                         LazyColumn(
                             Modifier.fillMaxWidth().weight(1f)
                                 .dragOnPull(drawer, travel, onSettled)
-                                .then(queueContent),
+                                .then(queueContent)
+                                .focusRequester(queueFocus),
                             state = list,
                             contentPadding = PaddingValues(bottom = IgloSpacing.sm),
                         ) {

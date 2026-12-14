@@ -1,6 +1,7 @@
 package com.nickbevers.iglomusic.ui.nowplaying
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -41,6 +44,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.focus.focusProperties
+import com.nickbevers.iglomusic.ui.hiddenlayer.hiddenLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.heading
@@ -89,7 +94,9 @@ internal fun NowPlaying(
     onPlayerSettled: (Float) -> Unit,
     onCollapse: () -> Unit,
     onDetail: (DetailKind, String) -> Unit,
+    focus: FocusRequester,
 ) {
+    val queueFocus = remember { FocusRequester() }
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     val drawer = rememberVerticalDragState(if (queueOpen) 0f else 1f, queueAnchors)
     val queueActive = drawer.moving || drawer.settledAnchor == 0f
@@ -101,6 +108,8 @@ internal fun NowPlaying(
     val scheme = MaterialTheme.colorScheme
     Box(
         Modifier.fillMaxSize()
+            .focusRequester(focus)
+            .focusGroup()
             .graphicsLayer { translationY = player.position * travelPx }
             .semantics { if (player.settledAnchor == 0f) paneTitle = title }
             .pointerInput(Unit) { awaitCancellation() }
@@ -110,9 +119,7 @@ internal fun NowPlaying(
         Column(
             Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                .then(
-                    if (queueActive) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier,
-                ),
+                .hiddenLayer(queueActive, queueFocus),
         ) {
             Column(Modifier.fillMaxWidth().weight(1f)) {
                 Row(
@@ -267,6 +274,8 @@ internal fun NowPlaying(
             Box(
                 Modifier.matchParentSize()
                     .drawBehind { drawRect(scheme.scrim, alpha = 0.32f * (1f - drawer.position)) }
+                    // A tap outside closes the queue. The keyboard uses Close queue or Back instead.
+                    .focusProperties { canFocus = false }
                     .clickable(interactionSource = null, indication = null) {
                         drawer.animateTo(1f) { queueOpen = false }
                     }
@@ -279,6 +288,7 @@ internal fun NowPlaying(
                 cardHeight = cardHeight,
                 onCardHeight = { cardHeight = it },
                 onSettled = { queueOpen = it == 0f },
+                queueFocus = queueFocus,
                 modifier = Modifier.matchParentSize(),
             )
         }

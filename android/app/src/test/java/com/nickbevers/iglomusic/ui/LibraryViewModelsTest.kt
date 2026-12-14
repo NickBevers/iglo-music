@@ -10,6 +10,7 @@ import com.nickbevers.iglomusic.library.LibraryAddress
 import com.nickbevers.iglomusic.library.LibraryConnection
 import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.library.STATUS_JSON
+import com.nickbevers.iglomusic.library.SongSort
 import com.nickbevers.iglomusic.library.tls.LIBRARY_PIN
 import com.nickbevers.iglomusic.library.tls.TestTlsLibrary
 import com.nickbevers.iglomusic.library.tls.fingerprint
@@ -79,6 +80,9 @@ import org.junit.rules.TemporaryFolder
 import java.lang.reflect.Proxy
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -764,6 +768,70 @@ class LibraryViewModelsTest {
             } finally {
                 release.countDown()
             }
+        }
+    }
+
+    @Test
+    fun forYouKeepsPlaybackAndSearchOnOneOrderUntilRefreshAndClear() = runViewModelTest {
+        val now = Instant.parse("2026-12-14T12:00:00Z")
+        val time = now.toEpochMilli()
+        val dao = MemoryPlayEventDao()
+        val history = ListeningHistory(
+            dao, { it() }, testScope.backgroundScope, { time }, { time }, {},
+            hasTrack = { true }, io = StandardTestDispatcher(testScope.testScheduler),
+        )
+        val offline = offlineRepository(testScope.backgroundScope).downloadedLibrary
+        val tracks = listOf("saved", "songA", "songB", "songC", "songD", "songE")
+        val response = tracks.joinToString(",", "[", "]", transform = ::libraryTrackJson)
+        FakeLibrary({ request ->
+            when (request.requestURI.path) {
+                "/api/status" -> request.reply(200, STATUS_JSON)
+                "/api/tracks" -> request.reply(200, response)
+                "/api/search" -> request.reply(200, """{"artists":[],"albums":[],"tracks":$response}""")
+                else -> request.reply(404, "{}")
+            }
+        }).use { server ->
+            val source = LibrarySource(connection(server.address, FakeTokenStore()))
+            val library = LibraryViewModel(
+                memoryPreferences(), offline, history = history, clock = Clock.fixed(now, ZoneOffset.UTC),
+            ).track()
+            library.show(source)
+            assertEquals(SongSort.TITLE, library.songSort.value)
+            library.sortSongs(SongSort.FOR_YOU)
+            val fallback = (library.songResults.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded)
+                .data.map { it.id }
+            val favorite = fallback.last()
+            history.record(PlayEvent(
+                "play", favorite, time, 30_000, true, false, PlayOutput.PHONE,
+                null, null, favorite, "Artist", "Album", "album", 60_000,
+            ))
+            testScope.runCurrent()
+            assertEquals(1, dao.scoreReads)
+
+            library.hide()
+            library.show(source)
+            val ranked = (library.songResults.awaitValue {
+                it is LibraryState.Loaded && it.data.first().id == favorite
+            } as LibraryState.Loaded).data.map { it.id }
+            assertEquals(2, dao.scoreReads)
+
+            library.hide()
+            val search = SearchViewModel(
+                SavedStateHandle(), RecentSearchStore(memoryPreferences()), offline, emptyFlow(), library,
+            ).track()
+            search.show(source)
+            search.updateQuery("song")
+            val matches = search.results.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
+            assertEquals(ranked.filter { it.startsWith("song") }, matches.data.result.tracks.map { it.id })
+            assertEquals(2, dao.scoreReads)
+
+            history.clear()
+            library.songResults.awaitValue { it is LibraryState.Loaded && it.data.map { track -> track.id } == fallback }
+            assertEquals(3, dao.scoreReads)
+            search.show(null)
+            search.updateQuery("saved")
+            val downloaded = search.results.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
+            assertEquals(listOf("saved"), downloaded.data.result.tracks.map { it.id })
         }
     }
 

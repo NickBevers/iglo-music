@@ -3,6 +3,11 @@ package com.nickbevers.iglomusic.ui.library
 import com.nickbevers.iglomusic.library.SongIndex
 import com.nickbevers.iglomusic.library.SongSort
 import com.nickbevers.iglomusic.library.model.Track
+import com.nickbevers.iglomusic.offline.db.PlayScore
+import com.nickbevers.iglomusic.offline.history.ForYouRanking
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -35,7 +40,7 @@ class SongIndexTest {
             ),
             Locale.forLanguageTag("sv"),
         )
-        SongSort.entries.forEach { sort ->
+        listOf(SongSort.TITLE, SongSort.ARTIST, SongSort.ALBUM).forEach { sort ->
             assertEquals(listOf("Zebra", "Älg"), swedish.filter(sort, "").map { it.title })
         }
     }
@@ -48,6 +53,17 @@ class SongIndexTest {
         assertEquals(listOf("c"), ids(SongSort.TITLE, "CAFE sessions"))
         assertEquals(emptyList<String>(), ids(SongSort.TITLE, "alex best"))
         assertEquals(ids(SongSort.ARTIST), ids(SongSort.ARTIST, " "))
+    }
+
+    @Test
+    fun filteringKeepsTheForYouOrder() {
+        val now = Instant.parse("2026-12-14T12:00:00Z")
+        val ranking = ForYouRanking(Clock.fixed(now, ZoneOffset.UTC)) { 8 }.snapshot(
+            listOf(PlayScore("play", "a", now.toEpochMilli(), played = true, skipped = false)),
+        )
+        val ranked = songs.withForYou(ranking)
+        assertEquals(listOf("a", "c"), ranked.filter(SongSort.FOR_YOU, "alpha").map { it.id })
+        assertEquals(ranked.sortedTracks(SongSort.FOR_YOU), ranked.filter(SongSort.FOR_YOU, " "))
     }
 
     private fun ids(sort: SongSort, query: String = "") = songs.filter(sort, query).map { it.id }

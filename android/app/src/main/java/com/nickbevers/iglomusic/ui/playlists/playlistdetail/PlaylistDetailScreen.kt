@@ -1,8 +1,5 @@
 package com.nickbevers.iglomusic.ui.playlists.playlistdetail
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -10,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -90,40 +86,38 @@ internal fun PlaylistDetailScreen(
             return@AlbumGrid
         }
         fullWidth("playlist-heading") {
-            FlowRow(
-                Modifier.fillMaxWidth().padding(bottom = IgloSpacing.md),
-                horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
-                verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
-            ) {
-                val heading = Modifier.align(Alignment.CenterVertically)
-                ScreenHeading(
-                    title,
-                    if (hasMenu) heading.itemLongPress(stringResource(R.string.playlist_more, title)) { menu.value = true }
-                    else heading,
+            ScreenHeading(
+                title,
+                if (hasMenu) Modifier.itemLongPress(stringResource(R.string.playlist_more, title)) { menu.value = true }
+                else Modifier,
+            )
+        }
+        if (playlist?.deleted != true) {
+            fullWidth("playlist-play-actions") {
+                val pin = playlist?.let { PinEntity(PinKind.PLAYLIST, it.localId, title, null, 0, null) } ?: savedPin
+                PlayActions(
+                    playback.canStart, playback::start,
+                    download = { if (pin != null) DownloadButton(pin, downloads, covers, client, iconOnly = true) },
+                    more = {
+                        val downloaded = if (pin != null && menu.value) {
+                            val state = remember(pin.kind, pin.key) { downloads.repository.state(pin.kind, pin.key) }
+                            state.collectAsStateWithLifecycle(null).value == PinState.Done
+                        } else false
+                        PlaylistHeaderMenu(
+                            title, menu,
+                            cover = {
+                                val albumIds = remember(tracks) {
+                                    tracks.mapNotNull { it?.albumId?.takeIf(String::isNotBlank) }.distinct()
+                                }
+                                HomePlaylistCover(albumIds, covers, client, downloads.repository)
+                            },
+                            downloaded = downloaded,
+                            onRename = if (editable) ({ model.rename(playlist) }) else null,
+                            onDelete = if (editable) ({ model.delete(playlist) }) else null,
+                            onQueueAdd = if (tracks.isNotEmpty()) ({ next -> playback.add(next) }) else null,
+                        )
+                    },
                 )
-                val pin = playlist?.takeUnless { it.deleted }?.let {
-                    PinEntity(PinKind.PLAYLIST, it.localId, title, null, 0, null)
-                } ?: savedPin
-                if (pin != null) DownloadButton(pin, downloads, covers, client)
-                if (playlist?.deleted != true) {
-                    val downloaded = if (pin != null && menu.value) {
-                        val state = remember(pin.kind, pin.key) { downloads.repository.state(pin.kind, pin.key) }
-                        state.collectAsStateWithLifecycle(null).value == PinState.Done
-                    } else false
-                    PlaylistHeaderMenu(
-                        title, menu,
-                        cover = {
-                            val albumIds = remember(tracks) {
-                                tracks.mapNotNull { it?.albumId?.takeIf(String::isNotBlank) }.distinct()
-                            }
-                            HomePlaylistCover(albumIds, covers, client, downloads.repository)
-                        },
-                        downloaded = downloaded,
-                        onRename = if (editable && playlist != null) ({ model.rename(playlist) }) else null,
-                        onDelete = if (editable && playlist != null) ({ model.delete(playlist) }) else null,
-                        onQueueAdd = if (tracks.isNotEmpty()) ({ next -> playback.add(next) }) else null,
-                    )
-                }
             }
         }
         playlist?.conflict?.let { conflict ->
@@ -131,7 +125,6 @@ internal fun PlaylistDetailScreen(
         }
         if (playlist?.deleted == true) return@AlbumGrid
 
-        fullWidth("playlist-play-actions") { PlayActions(playback) }
         if (copy == null) {
             trackList(playback, downloads, trackDownloads, model::add, covers, client, showAlbum = true, onDetail = onDetail)
         } else {

@@ -48,6 +48,20 @@
     <string name="library_no_matches">Nothing matches that search.</string>
     <string name="library_cover_description">Cover for %1$s</string>
     <string name="library_duration">%1$d:%2$02d</string>
+    <string name="library_album_type">Album</string>
+    <string name="library_album_meta_separator">" · "</string>
+    <plurals name="library_album_song_count">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="library_album_minutes">
+        <item quantity="one">%d min</item>
+        <item quantity="other">%d min</item>
+    </plurals>
+    <plurals name="library_album_seconds">
+        <item quantity="one">%d sec</item>
+        <item quantity="other">%d sec</item>
+    </plurals>
     <plurals name="library_track_count">
         <item quantity="one">%d track</item>
         <item quantity="other">%d tracks</item>

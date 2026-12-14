@@ -45,6 +45,24 @@ class HomeContentTest {
     }
 
     @Test
+    fun offlineWithEveryDownloadSkippedListsTheDownloads() = runTest {
+        // Both songs were only skipped, so no history shelf takes them. Home must still show them.
+        val first = song("first", "album", 0)
+        val second = song("second", "album", 1)
+        val history = fixture(skipped("first", 10), skipped("second", 20)).history
+        val shelves = loadHomeShelves(
+            HomeCatalog(listOf(first, second)), RecentlyAdded(emptyList()), emptyList(), true, history, today,
+        )
+        assertEquals(listOf(HomeSection.DOWNLOADED), shelves.map { it.section })
+        assertEquals(listOf("first", "second"), shelves.songIds(HomeSection.DOWNLOADED))
+
+        val online = loadHomeShelves(
+            HomeCatalog(listOf(first, second)), RecentlyAdded(emptyList()), emptyList(), false, history, today,
+        )
+        assertTrue(HomeSection.DOWNLOADED !in online.map { it.section })
+    }
+
+    @Test
     fun offlineFiltersEveryShelfAndKeepsContextsWithADownloadedSong() = runTest {
         val local = song("local", "album", 0)
         val localSingle = song("local-single", "other", 2)
@@ -221,6 +239,11 @@ class HomeContentTest {
 
     private companion object {
         val today: LocalDate = LocalDate.of(2026, 12, 13)
+
+        fun skipped(id: String, secondsAgo: Long) = PlayEvent(
+            "$id:skip:$secondsAgo", id, HOME_NOW.minusSeconds(secondsAgo).toEpochMilli(), 2_000, false, true,
+            PlayOutput.PHONE, null, null, id, "artist", "album", "album", 90_000,
+        )
 
         fun played(id: String, album: String, kind: PlayContextKind, contextId: String, secondsAgo: Long) = PlayEvent(
             "$id:$secondsAgo", id, HOME_NOW.minusSeconds(secondsAgo).toEpochMilli(), 60_000, false, false,

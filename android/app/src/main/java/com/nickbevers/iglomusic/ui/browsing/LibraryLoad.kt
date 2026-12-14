@@ -6,7 +6,9 @@ import com.nickbevers.iglomusic.library.LibraryCatalog
 import com.nickbevers.iglomusic.library.LibraryClient
 import com.nickbevers.iglomusic.library.LibraryError
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -14,15 +16,18 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal sealed interface LibraryState<out T> {
     data object NeedsConnection : LibraryState<Nothing>
     data object Loading : LibraryState<Nothing>
-    data class Loaded<T>(val data: T, val client: LibraryClient?) : LibraryState<T> {
+    data object ReadingDownloads : LibraryState<Nothing>
+    data class Loaded<T>(val data: T, val client: LibraryClient?, val checking: Boolean = false) : LibraryState<T> {
         val offline: Boolean get() = client == null
-        @get:StringRes val notice: Int? get() = R.string.offline_library_notice.takeIf { offline }
+        @get:StringRes val notice: Int? get() = R.string.offline_library_notice.takeIf { offline && !checking }
     }
     data class Error(@get:StringRes val message: Int) : LibraryState<Nothing>
 }
@@ -32,9 +37,11 @@ internal class LibraryLoad<T>(
     private val offline: Flow<LibraryCatalog>? = null,
     private val offlineWithoutSource: Boolean = false,
     private val keepPreviousResults: Boolean = false,
-    private val cacheUnreachable: Boolean = false,
+    private val networks: Flow<Any?> = emptyFlow(),
+    private val offlineDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val readOffline: (suspend LibraryCatalog.(String) -> T)? = null,
     private val freshOffline: Flow<LibraryCatalog>? = offline,
+    private val offlineValue: (() -> T)? = null,
     private val read: suspend LibraryCatalog.(String) -> T,
 ) {
     private val mutableState = MutableStateFlow<LibraryState<T>>(LibraryState.Loading)
@@ -45,43 +52,60 @@ internal class LibraryLoad<T>(
     private var active = false
     private var offlineJob: Job? = null
     private var pending = false
-    private var unreachableSource: LibrarySource? = null
-    private var reconnectSource: LibrarySource? = null
+    private var visibilityJob: Job? = null
+    private var manual = false
+    private var awaitingRetry = false
+    private var queuedProbe: Result<LibraryClient>? = null
 
     fun show(
         source: LibrarySource?,
         argument: String = "",
         debounceMs: Long = 0,
         revalidate: Boolean = false,
-        reconnect: Boolean = false,
     ) {
         val returning = !active
+        val sourceChanged = this.source !== source
+        val sameRequest = !sourceChanged && this.argument == argument
         active = true
-        if (this.source === source && this.argument == argument) {
+        this.source = source
+        this.argument = argument
+        if (returning || sourceChanged) {
+            visibilityJob?.cancel()
+            val stopWatching = source?.watch(networks) { result ->
+                if (!active || this.source !== source) return@watch
+                if (manual && job?.isActive == true) {
+                    if (!awaitingRetry) queuedProbe = result
+                } else {
+                    reload(result)
+                }
+            }
+            visibilityJob = scope.coroutineContext[Job]?.let { parent ->
+                Job(parent).apply { invokeOnCompletion { stopWatching?.invoke() } }
+            }
+        }
+        if (sameRequest) {
             val current = state.value
             when {
-                (revalidate || reconnect) && source != null -> {
-                    if (keepPreviousResults) load(debounceMs, reconnect) else revalidate(reconnect)
-                }
+                revalidate && source != null -> revalidate()
                 keepPreviousResults && returning && pending -> load(debounceMs, reconnect = false)
                 current is LibraryState.Loaded && current.offline && returning -> {
                     if (source == null) load(debounceMs, reconnect = false) else refreshOffline()
                 }
-                current is LibraryState.Loaded && offline != null && !current.offline &&
+                current is LibraryState.Loaded && !current.offline &&
                     source?.isCurrent(current.client) == false -> load(debounceMs, reconnect = false, keepData = true)
-                current == LibraryState.Loading && job == null -> load(debounceMs, reconnect = false)
+                pending && job == null -> load(debounceMs, reconnect = false)
             }
             return
         }
-        this.source = source
-        this.argument = argument
-        load(debounceMs, reconnect = reconnect)
+        load(debounceMs, reconnect = false)
     }
 
     fun retry() {
         when (val current = state.value) {
             is LibraryState.Error -> if (active) load(debounceMs = 0, reconnect = true)
-            is LibraryState.Loaded -> if (current.offline) refreshOffline()
+            is LibraryState.Loaded -> if (current.offline && active && source != null) {
+                load(debounceMs = 0, reconnect = true, keepData = true)
+            }
             else -> Unit
         }
     }
@@ -90,9 +114,9 @@ internal class LibraryLoad<T>(
         if ((state.value as? LibraryState.Loaded)?.offline == true) revalidate()
     }
 
-    fun revalidate(reconnect: Boolean = false) {
-        if (active && source != null) {
-            load(debounceMs = 0, reconnect = reconnect, keepData = !keepPreviousResults)
+    private fun revalidate() {
+        if (active && source != null && job?.isActive != true) {
+            load(debounceMs = 0, reconnect = false, keepData = true)
         }
     }
 
@@ -107,7 +131,7 @@ internal class LibraryLoad<T>(
         stopOffline()
         return load(
             debounceMs = 0,
-            reconnect = reconnect || (state.value as? LibraryState.Loaded)?.offline != false,
+            reconnect = reconnect || source?.unreachable == true || (state.value as? LibraryState.Loaded)?.offline != false,
             keepData = true,
             current = source,
             refreshOnline = refreshOnline,
@@ -118,6 +142,9 @@ internal class LibraryLoad<T>(
 
     fun hide() {
         active = false
+        queuedProbe = null
+        visibilityJob?.cancel()
+        visibilityJob = null
         job?.cancel()
         job = null
         stopOffline()
@@ -139,58 +166,58 @@ internal class LibraryLoad<T>(
         refreshOnline: (suspend () -> Unit)? = null,
         keepOnError: Boolean = false,
         reloadDownloads: Boolean = false,
+        probeResult: Result<LibraryClient>? = null,
     ): Job? {
+        queuedProbe = null
         job?.cancel()
         if (current == null && !offlineWithoutSource) {
             mutableState.value = LibraryState.NeedsConnection
             return null
         }
         val value = checkNotNull(argument)
-        if (cacheUnreachable && reconnect && current != null) {
-            unreachableSource = null
-            reconnectSource = current
-        }
+        val offlineOnly = current == null || (current.unreachable && !reconnect && probeResult == null)
+        manual = reconnect || refreshOnline != null
+        awaitingRetry = reconnect
         pending = true
         if (!keepData) {
             stopOffline()
             if (!keepPreviousResults || state.value !is LibraryState.Loaded) {
-                mutableState.value = LibraryState.Loading
+                mutableState.value = if (offlineOnly) LibraryState.ReadingDownloads else LibraryState.Loading
             }
-        } else if (refreshOnline == null && (state.value as? LibraryState.Loaded)?.offline == true) {
-            observeOffline(value)
         }
-        return scope.launch {
+        return scope.launch(start = CoroutineStart.LAZY) {
             delay(debounceMs)
             val offlineRead = if (reloadDownloads) refreshOfflineCatalog(value) else null
-            if (current == null || current === unreachableSource) {
-                if (offlineRead != null) offlineRead.await() else observeOffline(value)
+            if (offlineOnly || (current?.unreachable == true && !reconnect && probeResult == null)) {
+                if (state.value == LibraryState.Loading) mutableState.value = LibraryState.ReadingDownloads
+                showOffline(value, offlineRead)
                 return@launch
             }
+            val connectedSource = checkNotNull(current)
+            val preview = if (offline != null && (!keepData || state.value !is LibraryState.Loaded)) launch {
+                delay(EARLY_OFFLINE_MS)
+                val catalog = offline.firstOrNull { it.tracks().isNotEmpty() } ?: return@launch
+                val data = withContext(offlineDispatcher) { (readOffline ?: read)(catalog, value) }
+                if (data != null) mutableState.value = LibraryState.Loaded(data, client = null, checking = true)
+            } else null
             var client: LibraryClient? = null
             try {
-                client = current.client(reconnect || current === reconnectSource)
-                if (current === reconnectSource) reconnectSource = null
+                client = probeResult?.getOrThrow() ?: connectedSource.client(reconnect)
+                awaitingRetry = false
                 val data = client.read(value)
                 refreshOnline?.invoke()
                 offlineRead?.await()
                 ensureActive()
+                preview?.cancel()
                 stopOffline()
                 pending = false
                 mutableState.value = LibraryState.Loaded(data, client)
             } catch (error: LibraryError) {
                 ensureActive()
-                if (error is LibraryError.Unreachable && offline != null) {
-                    if (cacheUnreachable) unreachableSource = current
-                    client?.let { current.forget(it) }
-                    if (refreshOnline == null) {
-                        observeOffline(value)
-                    } else {
-                        if (!(offlineRead ?: refreshOfflineCatalog(value)).await()) {
-                            ensureActive()
-                            pending = false
-                            mutableState.value = LibraryState.Error(error.stringRes())
-                        }
-                    }
+                preview?.cancel()
+                if (error is LibraryError.Unreachable) {
+                    client?.let(connectedSource::forget)
+                    showOffline(value, offlineRead, fresh = refreshOnline != null)
                 } else {
                     val downloaded = offlineRead?.await() == true
                     if (!downloaded) stopOffline()
@@ -200,33 +227,55 @@ internal class LibraryLoad<T>(
                     }
                 }
             }
-        }.also { job = it }
+        }.also { loading ->
+            job = loading
+            loading.invokeOnCompletion { cause ->
+                if (cause == null && job === loading) queuedProbe?.let(::reload)
+            }
+            loading.start()
+        }
     }
 
-    private fun refreshOfflineCatalog(value: String): CompletableDeferred<Boolean> {
+    private fun reload(probe: Result<LibraryClient>) {
+        load(debounceMs = 0, reconnect = false, keepData = true, probeResult = probe)
+    }
+
+    private suspend fun showOffline(value: String, offlineRead: CompletableDeferred<Boolean>?, fresh: Boolean = false) {
+        val loaded = offlineRead ?: if (fresh) refreshOfflineCatalog(value) else readOfflineCatalog(value, offline)
+        if (!loaded.await()) {
+            pending = false
+            mutableState.value = LibraryState.Error(LibraryError.Unreachable().stringRes())
+        }
+    }
+
+    private fun refreshOfflineCatalog(value: String) = readOfflineCatalog(value, freshOffline)
+
+    private fun readOfflineCatalog(value: String, catalogs: Flow<LibraryCatalog>?): CompletableDeferred<Boolean> {
+        stopOffline()
         val loaded = CompletableDeferred<Boolean>()
-        observeOffline(value, freshOffline) { loaded.complete(true) }
-        offlineJob?.invokeOnCompletion { loaded.complete(false) } ?: loaded.complete(false)
+        if (offlineValue != null) {
+            pending = false
+            mutableState.value = LibraryState.Loaded(offlineValue(), client = null)
+            loaded.complete(true)
+            return loaded
+        }
+        if (catalogs == null) {
+            loaded.complete(false)
+            return loaded
+        }
+        offlineJob = scope.launch {
+            catalogs.collect { catalog ->
+                val data = withContext(offlineDispatcher) { (readOffline ?: read)(catalog, value) }
+                pending = false
+                mutableState.value = LibraryState.Loaded(data, client = null)
+                loaded.complete(true)
+            }
+        }.also { it.invokeOnCompletion { loaded.complete(false) } }
         return loaded
     }
 
-    private fun observeOffline(
-        value: String,
-        catalogs: Flow<LibraryCatalog>? = offline,
-        onLoaded: (() -> Unit)? = null,
-    ) {
-        if (catalogs == null) return
-        if (offlineJob?.isActive == true) return
-        offlineJob = scope.launch {
-            var firstLoad = onLoaded
-            catalogs.collect { catalog ->
-                val data = withContext(Dispatchers.Default) { (readOffline ?: read)(catalog, value) }
-                pending = false
-                mutableState.value = LibraryState.Loaded(data, client = null)
-                firstLoad?.invoke()
-                firstLoad = null
-            }
-        }
+    private companion object {
+        const val EARLY_OFFLINE_MS = 1_500L
     }
 
     private fun stopOffline() {

@@ -137,7 +137,7 @@ internal fun LibraryScreen(
         LibraryCategory.PLAYLISTS -> {
             val summaries by playlists.summaries.collectAsStateWithLifecycle(emptyList())
             val connection by model.playlists.state.collectAsStateWithLifecycle()
-            LibraryGridContent(offline = source != null && (connection as? LibraryState.Loaded)?.offline == true) {
+            LibraryGridContent(offline = source != null && (connection as? LibraryState.Loaded)?.notice != null) {
                 playlistBrowse(summaries, playlists, completePins) { onDetail(DetailKind.PLAYLIST, it) }
             }
         }
@@ -187,7 +187,7 @@ private fun <T> LibraryState<T>.gridContent(
     onRetry: () -> Unit,
     content: LazyGridScope.(LibraryState.Loaded<T>) -> Unit,
 ): LibraryGridContent = when (this) {
-    is LibraryState.Loaded -> LibraryGridContent(offline = offline) {
+    is LibraryState.Loaded -> LibraryGridContent(offline = notice != null) {
         content(this@gridContent)
     }
     else -> LibraryGridContent {

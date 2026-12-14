@@ -69,7 +69,9 @@ internal fun LibraryDetailScreen(
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
     val state by model.detail.state.collectAsStateWithLifecycle()
     val loaded = state as? LibraryState.Loaded
-    val fallback = savedPin?.takeIf { state == LibraryState.Loading || state == LibraryState.NeedsConnection }
+    val fallback = savedPin?.takeIf {
+        state == LibraryState.Loading || state == LibraryState.ReadingDownloads || state == LibraryState.NeedsConnection
+    }
     val localTracks = rememberPinnedTracks(fallback)
     val groupSongs by model.groupSongs.state.collectAsStateWithLifecycle()
     val tracks = when (val page = loaded?.data) {
@@ -87,7 +89,7 @@ internal fun LibraryDetailScreen(
         },
     )
 
-    OfflineNoticeLayout(loaded?.offline == true, model.detail::retry) {
+    OfflineNoticeLayout(loaded?.notice != null, model.detail::retry) {
         if (fallback != null) {
             AlbumGrid(topPadding = 0.dp) {
                 if (kind != DetailKind.ARTIST) fullWidth("saved-heading") { ScreenHeading(fallback.title) }

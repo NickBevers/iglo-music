@@ -9,7 +9,11 @@ import com.nickbevers.iglomusic.library.tls.PinStore
 import com.nickbevers.iglomusic.library.tls.PinnedTls
 import com.nickbevers.iglomusic.secure.KeystoreTokenStore
 import com.nickbevers.iglomusic.secure.TokenStore
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
@@ -115,11 +119,12 @@ class LibraryConnection internal constructor(
         val endpoints = if (playbackNetwork != null) {
             Addresses(savedAddresses.home?.takeIf { it.isEncrypted }, savedAddresses.away?.takeIf { it.isEncrypted })
         } else savedAddresses
-        val result = probe(endpoints, awayFirst) { address ->
+        val result = raceEndpoints(endpoints, awayFirst) { address ->
             if (playbackNetwork == null) client(address) else client(address, playbackNetwork)
         }
         if (result is Result.Connected) {
             synchronized(lock) {
+                ensureActive()
                 val answered = result.location.name
                 if (addresses() == savedAddresses && preferences.getString(LAST_ANSWER, null) != answered) {
                     preferences.edit().putString(LAST_ANSWER, answered).apply()
@@ -137,20 +142,59 @@ class LibraryConnection internal constructor(
         fingerprint: String? = null,
     ): Result {
         val tls by lazy { fingerprint?.let(::PinnedTls) ?: pins.tls() }
-        return probe(Addresses(home, away), awayFirst = first == Location.AWAY) { address ->
+        return testEndpoints(Addresses(home, away), awayFirst = first == Location.AWAY) { address ->
             LibraryClient(address, { token ?: tokenStore.read() }, { tls })
         }
     }
 
-    private suspend fun probe(
+    private suspend fun raceEndpoints(
+        addresses: Addresses,
+        awayFirst: Boolean,
+        createClient: (LibraryAddress) -> LibraryClient,
+    ): Result = coroutineScope {
+        val endpoints = endpoints(addresses, awayFirst).filter { it.second != null }
+        val answers = Channel<Result>(endpoints.size)
+        val probes = endpoints.map { (location, address) ->
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                val target = checkNotNull(address)
+                val result = try {
+                    val (fingerprint, status) = createClient(target).probeForResolution()
+                    if (fingerprint != null) Result.NeedsTrust(location, target, fingerprint)
+                    else Result.Connected(location, target, checkNotNull(status))
+                } catch (error: LibraryError) {
+                    if (location == Location.HOME) Result.Failed(error, null) else Result.Failed(null, error)
+                }
+                answers.send(result)
+            }
+        }
+        try {
+            var home: LibraryError? = null
+            var away: LibraryError? = null
+            repeat(endpoints.size) {
+                val result = answers.receive()
+                if (result !is Result.Failed) return@coroutineScope result
+                home = result.home ?: home
+                away = result.away ?: away
+            }
+            Result.Failed(home, away)
+        } finally {
+            probes.forEach { it.cancel() }
+        }
+    }
+
+    private fun endpoints(addresses: Addresses, awayFirst: Boolean): List<Pair<Location, LibraryAddress?>> {
+        val homeAndAway = listOf(Location.HOME to addresses.home, Location.AWAY to addresses.away)
+        return if (awayFirst) homeAndAway.asReversed() else homeAndAway
+    }
+
+    private suspend fun testEndpoints(
         addresses: Addresses,
         awayFirst: Boolean,
         createClient: (LibraryAddress) -> LibraryClient,
     ): Result {
-        val endpoints = listOf(Location.HOME to addresses.home, Location.AWAY to addresses.away)
         var homeError: LibraryError? = null
         var awayError: LibraryError? = null
-        for ((location, address) in if (awayFirst) endpoints.asReversed() else endpoints) {
+        for ((location, address) in endpoints(addresses, awayFirst)) {
             if (address == null) continue
             try {
                 val client = createClient(address)

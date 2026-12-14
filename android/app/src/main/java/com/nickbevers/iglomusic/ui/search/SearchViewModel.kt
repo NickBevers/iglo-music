@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,7 +34,7 @@ internal class SearchViewModel(
 ) : ViewModel() {
     private val load = LibraryLoad(
         viewModelScope, offline, offlineWithoutSource = true,
-        keepPreviousResults = true, cacheUnreachable = true,
+        keepPreviousResults = true, networks = networks,
     ) { SearchMatches(it, search(it)) }
     val results = if (forYouLibrary == null) load.state else {
         val downloadedOrder = combine(offline, forYouLibrary.forYouRanking) { catalog, ranking ->
@@ -66,28 +65,13 @@ internal class SearchViewModel(
     val recents = recent.asStateFlow()
 
     private var source: LibrarySource? = null
-    private var connectedToNetwork = true
     private var visible = false
-    private var networkChanged = false
 
     init {
         viewModelScope.launch {
             results.collect { state ->
                 if (state is LibraryState.Loaded && expandedQuery.value?.let { it != state.data.query } == true) {
                     collapseGroup()
-                }
-            }
-        }
-        viewModelScope.launch {
-            var observedNetwork = false
-            networks.distinctUntilChanged().collect { network ->
-                val available = network != null
-                val changed = observedNetwork || connectedToNetwork != available
-                observedNetwork = true
-                connectedToNetwork = available
-                if (changed) {
-                    networkChanged = true
-                    if (visible) search()
                 }
             }
         }
@@ -145,10 +129,7 @@ internal class SearchViewModel(
             load.reset()
             return
         }
-        val activeSource = source.takeIf { connectedToNetwork }
-        val reconnect = networkChanged && activeSource != null
-        load.show(activeSource, text, debounceMs = 250, reconnect = reconnect)
-        if (reconnect) networkChanged = false
+        load.show(source, text, debounceMs = 250)
     }
 }
 

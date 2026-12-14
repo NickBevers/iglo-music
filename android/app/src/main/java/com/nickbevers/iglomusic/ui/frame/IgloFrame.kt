@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.repeatOnLifecycle
@@ -65,7 +66,9 @@ import com.nickbevers.iglomusic.offline.download.DownloadNotification
 import com.nickbevers.iglomusic.playback.PlaybackMode
 import com.nickbevers.iglomusic.ui.Appearance
 import com.nickbevers.iglomusic.ui.addbutton.AddButton
+import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
+import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.connect.ConnectScreen
 import com.nickbevers.iglomusic.ui.connect.ConnectViewModel
 import com.nickbevers.iglomusic.ui.dialog.IgloDialog
@@ -101,10 +104,8 @@ import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
 import com.nickbevers.iglomusic.ui.playlists.playlistdetail.PlaylistDetailScreen
 import com.nickbevers.iglomusic.ui.playlists.playlistdialoghost.PlaylistDialogHost
 import com.nickbevers.iglomusic.ui.verticaldrag.rememberVerticalDragState
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -636,24 +637,14 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.frameTransitionDur
 
 private val fastRoutes = setOf(Routes.SEARCH, Routes.SETTINGS)
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 private fun rememberLibraryReachable(source: LibrarySource?, networks: Flow<Network?>): Boolean {
-    if (source == null) return false
-    val reachability = remember(source, networks) {
-        networks.transformLatest { network ->
-            emit(false)
-            if (network != null) {
-                val reachable = try {
-                    source.client(reconnect = true)
-                    true
-                } catch (_: LibraryError) {
-                    false
-                }
-                emit(reachable)
-            }
-        }
+    val scope = rememberCoroutineScope()
+    val load = remember(source, networks, scope) { LibraryLoad(scope, networks = networks) {} }
+    LifecycleResumeEffect(load) {
+        load.show(source, revalidate = true)
+        onPauseOrDispose { load.hide() }
     }
-    val reachable by reachability.collectAsStateWithLifecycle(false)
-    return reachable
+    val state by load.state.collectAsStateWithLifecycle()
+    return (state as? LibraryState.Loaded)?.client != null
 }

@@ -16,18 +16,25 @@ import com.nickbevers.iglomusic.library.tls.PeerKeyChanged
 import com.nickbevers.iglomusic.library.tls.PinnedTls
 import com.nickbevers.iglomusic.library.tls.probeFingerprint
 import com.nickbevers.iglomusic.secure.TokenStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HttpsURLConnection
+import kotlin.coroutines.EmptyCoroutineContext
 
 class LibraryClient internal constructor(
     private val address: LibraryAddress,
@@ -42,12 +49,41 @@ class LibraryClient internal constructor(
         onError: (LibraryError) -> Unit = {},
     ) : this(address, tokenStore::read, onError = onError)
 
-    internal suspend fun probeKey(): String? = withContext(Dispatchers.IO) {
+    internal suspend fun probeKey(onSocket: (Closeable) -> Unit = {}): String? = withContext(Dispatchers.IO) {
         if (!address.isEncrypted || pinnedTls() != null) return@withContext null
         try {
-            probeFingerprint(address, TIMEOUT_MS)
+            probeFingerprint(address, TIMEOUT_MS, onSocket)
         } catch (_: IOException) {
             fail(LibraryError.Unreachable())
+        }
+    }
+
+    // A blocked HTTP read can outlive coroutine cancellation. Release the caller and close the transport.
+    internal suspend fun probeForResolution(): Pair<String?, Status?> = suspendCancellableCoroutine { result ->
+        val transport = AtomicReference<Closeable>()
+        fun closeTransport() {
+            transport.getAndSet(null)?.let { connection ->
+                Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { runCatching { connection.close() } })
+            }
+        }
+        fun register(connection: Closeable) {
+            transport.set(connection)
+            if (!result.isActive) closeTransport()
+        }
+
+        val worker = CoroutineScope(Dispatchers.IO).launch {
+            result.resumeWith(runCatching {
+                val fingerprint = probeKey(::register)
+                ensureActive()
+                val status = if (fingerprint == null) {
+                    obj("status", Status::fromJson, onConnection = { register(Closeable(it::disconnect)) })
+                } else null
+                fingerprint to status
+            })
+        }
+        result.invokeOnCancellation {
+            worker.cancel()
+            closeTransport()
         }
     }
 
@@ -149,7 +185,8 @@ class LibraryClient internal constructor(
         path: String,
         parse: (JSONObject) -> T,
         onNotFound: (() -> T)? = null,
-    ): T = request(path, onNotFound = onNotFound) {
+        onConnection: (HttpURLConnection) -> Unit = {},
+    ): T = request(path, onNotFound = onNotFound, onConnection = onConnection) {
         parse(readJson(it.inputStream.readBody()) as? JSONObject ?: throw LibraryError.NotALibrary())
     }
 
@@ -176,12 +213,15 @@ class LibraryClient internal constructor(
         acceptUnsatisfiedRange: Boolean = false,
         body: String? = null,
         onResponse: ((Int, HttpURLConnection) -> T?)? = null,
+        onConnection: (HttpURLConnection) -> Unit = {},
         read: suspend (HttpURLConnection) -> T,
     ): T = withContext(Dispatchers.IO) {
         var receivedResponse = false
         try {
             val connection = openRequest(path, method, headers)
             try {
+                onConnection(connection)
+                ensureActive()
                 if (body != null) {
                     connection.doOutput = true
                     connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }

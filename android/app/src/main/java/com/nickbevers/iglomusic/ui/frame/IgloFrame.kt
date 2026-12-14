@@ -34,12 +34,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.nickbevers.iglomusic.ui.hiddenlayer.hiddenLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -222,6 +223,7 @@ internal fun IgloFrame(
         if (!hasPlayer) resetPlayer()
     }
     val showNowPlaying = hasPlayer && (player.moving || player.settledAnchor == 0f)
+    val nowPlayingFocus = remember { FocusRequester() }
     val navController = rememberNavController()
     LaunchedEffect(outputSheet.pairing) {
         if (outputSheet.pairing) {
@@ -349,7 +351,7 @@ internal fun IgloFrame(
 
     Scaffold(
         modifier = Modifier.onSizeChanged { playerTravel = it.height.coerceAtLeast(1) }
-            .then(if (showNowPlaying) Modifier.clearAndSetSemantics {} else Modifier)
+            .hiddenLayer(showNowPlaying, nowPlayingFocus)
             .then(if (searching) Modifier.imePadding() else Modifier),
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { if (!showNowPlaying) SnackbarHost(snackbar) },
@@ -591,6 +593,7 @@ internal fun IgloFrame(
             app.offlineRepository,
             snackbar,
             onPlaylistAdd = playlists::add,
+            focus = nowPlayingFocus,
             remote = remote,
             onOutput = output::open,
             player = player,

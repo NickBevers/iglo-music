@@ -56,7 +56,10 @@ internal fun MiniPlayer(
         shape = RoundedCornerShape(IgloRadii.md),
     ) {
         Column(Modifier.playbackSwipe(horizontal = false) { down -> if (!down) onOpen() }) {
+            // The line keeps its height but stays empty until playback has moved. A grey bar at
+            // 0:00 looked like a broken layout.
             Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+                if (track == null || state.progress <= 0f) return@Canvas
                 drawRect(scheme.outline)
                 val width = size.width * state.progress
                 val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width

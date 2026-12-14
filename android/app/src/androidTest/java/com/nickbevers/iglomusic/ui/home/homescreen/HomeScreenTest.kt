@@ -27,7 +27,7 @@ class HomeScreenTest {
         val context = instrumentation.targetContext.applicationContext
         val automation = instrumentation.uiAutomation
         ActivityScenario.launch(MainActivity::class.java).use {
-            val text = context.getString(R.string.home_offline_notice)
+            val text = context.getString(R.string.offline_library_notice)
             val deadline = SystemClock.uptimeMillis() + 5_000
             do {
                 val nodes = descendants(automation.rootInActiveWindow).toList()

@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,7 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -47,6 +44,7 @@ import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineLibraryNotice
 import com.nickbevers.iglomusic.ui.library.songcontrols.SongControls
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
 import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
+import com.nickbevers.iglomusic.ui.addbutton.AddButton
 import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
 import com.nickbevers.iglomusic.ui.playlists.playlistbrowse.playlistBrowse
 import kotlinx.coroutines.flow.Flow
@@ -141,18 +139,23 @@ internal fun LibraryScreen(
         val scrollWidth = maxWidth
         AlbumGrid(state = resultsScroll, columnCount = columns, topPadding = 0.dp) {
             fullWidth("library-categories") {
-                BrowseChips(category, model::select, Modifier.requiredWidth(scrollWidth)) {
-                    when (category) {
-                        LibraryCategory.SONGS -> SongControls(sort, onSort = {
-                            if (it != sort) songScroll.requestScrollToItem(0)
-                            model.sortSongs(it)
-                        })
-                        LibraryCategory.PLAYLISTS -> IconButton(onClick = { playlists.newPlaylist() }) {
-                            Icon(painterResource(R.drawable.ic_add), stringResource(R.string.playlist_new))
+                BrowseChips(
+                    category, model::select, Modifier.requiredWidth(scrollWidth),
+                    trailing = when (category) {
+                        LibraryCategory.SONGS -> {
+                            {
+                                SongControls(sort, onSort = {
+                                    if (it != sort) songScroll.requestScrollToItem(0)
+                                    model.sortSongs(it)
+                                })
+                            }
                         }
-                        else -> Unit
-                    }
-                }
+                        LibraryCategory.PLAYLISTS -> {
+                            { AddButton(stringResource(R.string.playlist_new), onClick = { playlists.newPlaylist() }) }
+                        }
+                        else -> null
+                    },
+                )
             }
             results.notice?.let { notice ->
                 fullWidth("offline-notice") { OfflineLibraryNotice(notice.message, notice.retry) }

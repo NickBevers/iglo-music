@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="home_offline_notice">Offline, showing downloads</string>
     <string name="home_quick_picks">Quick picks</string>
     <string name="home_jump_back_in">Jump back in</string>
     <string name="home_most_played">Most played</string>

@@ -135,7 +135,7 @@ class LibraryViewModelsTest {
         home.show(LibrarySource(connection))
         val loaded = home.state.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
         assertTrue(loaded.offline)
-        assertEquals(R.string.home_offline_notice, loaded.data.offlineNotice)
+        assertEquals(R.string.offline_library_notice, loaded.data.offlineNotice)
         assertEquals(listOf("saved"), (loaded.data.shelves.single() as HomeShelf.Songs).tracks.map { it.id })
 
         home.hide()
@@ -159,7 +159,7 @@ class LibraryViewModelsTest {
             val home = homeModel(networks = network)
             home.show(LibrarySource(connection(server.address, FakeTokenStore())))
             val offline = home.state.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
-            assertEquals(R.string.home_offline_notice, offline.data.offlineNotice)
+            assertEquals(R.string.offline_library_notice, offline.data.offlineNotice)
             assertEquals(listOf("saved"), offline.data.shelves.flatMap { it.songs() }.map { it.id })
             assertTrue(requests.isEmpty())
 
@@ -171,7 +171,7 @@ class LibraryViewModelsTest {
 
             network.value = null
             val offlineAgain = home.state.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
-            assertEquals(R.string.home_offline_notice, offlineAgain.data.offlineNotice)
+            assertEquals(R.string.offline_library_notice, offlineAgain.data.offlineNotice)
             assertEquals(listOf("saved"), offlineAgain.data.shelves.flatMap { it.songs() }.map { it.id })
             assertEquals(listOf("/api/status", "/api/tracks"), requests.toList())
         }

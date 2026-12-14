@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineLibraryNotice
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
@@ -70,15 +71,7 @@ internal fun HomeScreen(
         val allSongs = remember(feed.shelves) { feed.shelves.flatMap { it.songs() }.distinctBy { it.id } }
         val playback = rememberPlaybackList(controller, allSongs, onQueueAdd)
         Column(Modifier.fillMaxSize()) {
-            feed.offlineNotice?.let { notice ->
-                Text(
-                    stringResource(notice),
-                    modifier = Modifier.padding(horizontal = IgloSpacing.lg, vertical = IgloSpacing.xs)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+            feed.offlineNotice?.let { notice -> OfflineLibraryNotice(notice, model::retry) }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = scroll,

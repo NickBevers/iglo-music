@@ -1,16 +1,20 @@
 package com.nickbevers.iglomusic.offline.db
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Query
 import androidx.room.Upsert
+
+data class DownloadedTrack(@Embedded val track: TrackEntity, val downloadedAt: Long)
 
 @Dao
 interface TrackDao {
     @Query("""
-        SELECT track.* FROM track JOIN download ON download.trackId = track.id
+        SELECT track.*, download.updatedAt AS downloadedAt
+        FROM track JOIN download ON download.trackId = track.id
         WHERE download.state = 'DONE'
     """)
-    suspend fun downloaded(): List<TrackEntity>
+    suspend fun downloaded(): List<DownloadedTrack>
 
     @Query("SELECT * FROM track WHERE id = :id")
     suspend fun find(id: String): TrackEntity?

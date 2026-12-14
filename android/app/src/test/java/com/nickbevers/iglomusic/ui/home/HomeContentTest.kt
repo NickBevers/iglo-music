@@ -53,7 +53,7 @@ class HomeContentTest {
         val shelves = loadHomeShelves(
             HomeCatalog(listOf(first, second)), RecentlyAdded(emptyList()), emptyList(), true, history, today,
         )
-        assertEquals(listOf(HomeSection.DOWNLOADED), shelves.map { it.section })
+        assertEquals(listOf(HomeSection.DOWNLOADED, HomeSection.ALBUMS, HomeSection.ARTISTS), shelves.map { it.section })
         assertEquals(listOf("first", "second"), shelves.songIds(HomeSection.DOWNLOADED))
 
         val online = loadHomeShelves(
@@ -63,13 +63,9 @@ class HomeContentTest {
     }
 
     @Test
-    fun offlineFiltersEveryShelfAndKeepsContextsWithADownloadedSong() = runTest {
+    fun offlineFiltersEveryShelfToDownloads() = runTest {
         val local = song("local", "album", 0)
         val localSingle = song("local-single", "other", 2)
-        val all = listOf(
-            local, localSingle, song("remote", "album", 1), song("remote-second", "album", 3),
-            song("remote-single", "remote-album", 3, "other-artist"),
-        )
         val previews = listOf(
             PlaylistPreview("remote-list", null, "Remote", 100, "remote-album", null),
             PlaylistPreview("local-list", "server-local", "Local", 50, "remote-album", "album"),
@@ -81,14 +77,16 @@ class HomeContentTest {
             played("remote-single", "remote-album", PlayContextKind.PLAYLIST, "remote-list", 4),
             played("remote-single", "remote-album", PlayContextKind.ALBUM, "remote-album", 5),
             played("remote-single", "remote-album", PlayContextKind.ARTIST, "other-artist", 6),
+            played("local", "album", PlayContextKind.ALBUM, "album", 7),
+            played("local", "album", PlayContextKind.PLAYLIST, "server-local", 8),
         )
         val shelves = loadHomeShelves(
-            HomeCatalog(listOf(local, localSingle)), RecentlyAdded(all), previews, true, fixture.history, today,
+            HomeCatalog(listOf(local, localSingle)), RecentlyAdded(listOf(local, localSingle)), previews, true, fixture.history, today,
         )
         assertEquals(
             listOf(
                 HomeSection.QUICK_PICKS, HomeSection.MOST_PLAYED, HomeSection.JUMP_BACK_IN,
-                HomeSection.PLAYLISTS, HomeSection.RECENTLY_ADDED, HomeSection.REDISCOVER,
+                HomeSection.PLAYLISTS, HomeSection.RECENTLY_ADDED, HomeSection.REDISCOVER, HomeSection.ALBUMS, HomeSection.ARTISTS,
             ),
             shelves.map { it.section },
         )
@@ -97,7 +95,7 @@ class HomeContentTest {
         assertEquals(listOf("local-single"), shelves.songIds(HomeSection.REDISCOVER))
         assertEquals(listOf("artist", "album", "local-list"), shelves.tiles(HomeSection.JUMP_BACK_IN).map { it.id })
         assertEquals(listOf("local-list"), shelves.tiles(HomeSection.PLAYLISTS).map { it.id })
-        assertEquals(listOf("album", "local-single"), shelves.tiles(HomeSection.RECENTLY_ADDED).map { it.id })
+        assertEquals(listOf("local", "local-single"), shelves.tiles(HomeSection.RECENTLY_ADDED).map { it.id })
         assertEquals("album", shelves.tiles(HomeSection.PLAYLISTS).single().albumId)
         assertEquals(1, fixture.dao.scoreReads)
     }

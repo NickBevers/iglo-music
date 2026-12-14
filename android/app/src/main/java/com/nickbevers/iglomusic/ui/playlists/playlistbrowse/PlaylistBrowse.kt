@@ -6,8 +6,8 @@ import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.offline.db.PlaylistSummary
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidthItems
+import com.nickbevers.iglomusic.ui.albumgrid.emptyMessage
 import com.nickbevers.iglomusic.ui.library.browserow.BrowseRow
-import com.nickbevers.iglomusic.ui.library.emptyMessage
 import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
 import com.nickbevers.iglomusic.ui.playlists.playlistconflictnotice.PlaylistConflictNotice
 

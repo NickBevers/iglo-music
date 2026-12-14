@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.FakeLibrary
+import com.nickbevers.iglomusic.library.LibraryCatalog
 import com.nickbevers.iglomusic.library.LibraryAddress
 import com.nickbevers.iglomusic.library.LibraryConnection
 import com.nickbevers.iglomusic.library.LibraryError
@@ -18,12 +19,15 @@ import com.nickbevers.iglomusic.offline.OfflineFileStore
 import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.offline.db.DownloadEntity
 import com.nickbevers.iglomusic.offline.db.DownloadState
+import com.nickbevers.iglomusic.offline.db.PlayEvent
 import com.nickbevers.iglomusic.offline.db.PlaylistEntity
 import com.nickbevers.iglomusic.offline.db.PlaylistPreview
 import com.nickbevers.iglomusic.offline.db.PlaylistSummary
 import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.download.NoOpDownloadScheduler
 import com.nickbevers.iglomusic.offline.history.ListeningHistory
+import com.nickbevers.iglomusic.playback.PlayContextKind
+import com.nickbevers.iglomusic.playback.PlayOutput
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.secure.FakeTokenStore
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
@@ -56,6 +60,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -124,7 +129,7 @@ class LibraryViewModelsTest {
     }
 
     @Test
-    fun homeShowsDownloadsAndOfflineNoticeWhenTheLibraryIsUnreachable() = runViewModelTest {
+    fun homeBuildsAnOfflineDashboardWithoutHistory() = runViewModelTest {
         val port = ServerSocket().use {
             it.bind(InetSocketAddress("127.0.0.1", 0))
             it.localPort
@@ -138,12 +143,65 @@ class LibraryViewModelsTest {
         val loaded = home.state.awaitValue { it is LibraryState.Loaded } as LibraryState.Loaded
         assertTrue(loaded.offline)
         assertEquals(R.string.offline_library_notice, loaded.data.offlineNotice)
-        assertEquals(listOf("saved"), (loaded.data.shelves.single() as HomeShelf.Songs).tracks.map { it.id })
+        assertEquals(
+            listOf(HomeSection.RECENTLY_ADDED, HomeSection.DOWNLOADED, HomeSection.ALBUMS, HomeSection.ARTISTS),
+            loaded.data.shelves.map { it.section },
+        )
+        val songs = loaded.data.shelves.single { it.section == HomeSection.DOWNLOADED } as HomeShelf.Songs
+        assertEquals(listOf("saved"), songs.tracks.map { it.id })
+        val recent = loaded.data.shelves.single { it.section == HomeSection.RECENTLY_ADDED }
+        assertEquals("saved", recent.songs().single().id)
 
         home.hide()
         changes.value++
         testScope.runCurrent()
         assertEquals(1, dao.scoreReads)
+    }
+
+    @Test
+    fun homeBuildsHistoryShelvesFromDownloadedSongsOnly() = runViewModelTest {
+        val history = MemoryPlayEventDao(listOf(
+            homePlay("saved", PlayContextKind.ARTIST, "server-artist"),
+            homePlay("remote", PlayContextKind.ALBUM, "album"),
+        ))
+        val home = homeModel(
+            networks = flowOf(null),
+            dao = history,
+            playlists = flowOf(listOf(PlaylistPreview("mix", null, "Mix", 100, "album", "album", "saved,remote"))),
+        )
+        val files = OfflineFileStore(folder.root)
+        files.song("missing", "flac").writeBytes(byteArrayOf(1))
+        home.show(LibrarySource(connection(LibraryAddress.parse("http://127.0.0.1:1"), FakeTokenStore())))
+        val loaded = home.state.awaitResult() as LibraryState.Loaded
+
+        assertTrue(loaded.offline)
+        val shelves = loaded.data.shelves.associateBy { it.section }
+        assertEquals(setOf(
+            HomeSection.QUICK_PICKS, HomeSection.MOST_PLAYED, HomeSection.JUMP_BACK_IN, HomeSection.PLAYLISTS,
+            HomeSection.RECENTLY_ADDED, HomeSection.REDISCOVER, HomeSection.ALBUMS, HomeSection.ARTISTS,
+        ), shelves.keys)
+        assertEquals("saved", shelves.getValue(HomeSection.MOST_PLAYED).songs().single().id)
+        assertEquals("missing", shelves.getValue(HomeSection.REDISCOVER).songs().single().id)
+        val artist = (shelves.getValue(HomeSection.ARTISTS) as HomeShelf.Tiles).tiles.single()
+        val jumpBack = (shelves.getValue(HomeSection.JUMP_BACK_IN) as HomeShelf.Tiles).tiles.single()
+        assertEquals(artist, jumpBack)
+        val playlist = (shelves.getValue(HomeSection.PLAYLISTS) as HomeShelf.Tiles).tiles.single()
+        assertEquals(listOf("album"), playlist.playlistCoverCandidates)
+    }
+
+    @Test
+    fun homeKeepsTheOfflineEmptyStateWithoutDownloads() = runViewModelTest {
+        val home = homeModel(
+            networks = flowOf(null),
+            playlists = flowOf(listOf(PlaylistPreview("missing", null, "Missing", 100, "album", "album"))),
+        )
+        assertTrue(OfflineFileStore(folder.root).song("saved", "flac").delete())
+        home.show(LibrarySource(connection(LibraryAddress.parse("http://127.0.0.1:1"), FakeTokenStore())))
+        val loaded = home.state.awaitResult() as LibraryState.Loaded
+
+        assertTrue(loaded.offline)
+        assertEquals(R.string.offline_library_notice, loaded.data.offlineNotice)
+        assertTrue(loaded.data.shelves.isEmpty())
     }
 
     @Test
@@ -162,7 +220,7 @@ class LibraryViewModelsTest {
             home.show(LibrarySource(connection(server.address, FakeTokenStore())))
             val offline = home.state.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
             assertEquals(R.string.offline_library_notice, offline.data.offlineNotice)
-            assertEquals(listOf("saved"), offline.data.shelves.flatMap { it.songs() }.map { it.id })
+            assertEquals(listOf("saved"), offline.data.shelves.flatMap { it.songs() }.map { it.id }.distinct())
             assertTrue(requests.isEmpty())
 
             network.value = Any()
@@ -174,7 +232,7 @@ class LibraryViewModelsTest {
             network.value = null
             val offlineAgain = home.state.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
             assertEquals(R.string.offline_library_notice, offlineAgain.data.offlineNotice)
-            assertEquals(listOf("saved"), offlineAgain.data.shelves.flatMap { it.songs() }.map { it.id })
+            assertEquals(listOf("saved"), offlineAgain.data.shelves.flatMap { it.songs() }.map { it.id }.distinct())
             assertEquals(listOf("/api/status", "/api/tracks"), requests.toList())
         }
     }
@@ -251,32 +309,47 @@ class LibraryViewModelsTest {
     }
 
     @Test
-    fun homeRefreshWhileOfflineTriesTheLibraryAndCanFinishOffline() = runViewModelTest {
+    fun homeRefreshWhileOfflineRereadsDownloadsAndWaitsForTheLibrary() = runViewModelTest {
         val requests = AtomicInteger()
         val reachable = AtomicBoolean(false)
+        val attemptedTracks = CompletableDeferred<Unit>()
+        val finishDownloadRead = CompletableDeferred<Unit>()
+        val repo = offlineRepository(testScope.backgroundScope)
         FakeLibrary({ request ->
             requests.incrementAndGet()
             when (request.requestURI.path) {
                 "/api/status" -> request.reply(200, STATUS_JSON)
-                "/api/tracks" -> if (reachable.get()) request.reply(200, "[${libraryTrackJson("remote")}]") else Unit
+                "/api/tracks" -> {
+                    attemptedTracks.complete(Unit)
+                    if (reachable.get()) request.reply(200, "[${libraryTrackJson("remote")}]")
+                }
                 else -> request.reply(404, "{}")
             }
         }).use { server ->
-            val home = homeModel(networks = MutableStateFlow<Any?>(null))
+            testScope.backgroundScope.launch { repo.downloadedLibrary.collect {} }
+            val home = homeModel(
+                networks = MutableStateFlow<Any?>(null),
+                repo = repo,
+                freshOffline = repo.freshDownloadedLibrary.onStart { finishDownloadRead.await() },
+            )
             home.show(LibrarySource(connection(server.address, FakeTokenStore())))
             val previous = home.state.awaitResult() as LibraryState.Loaded
             assertTrue(previous.offline)
             assertEquals(0, requests.get())
+            OfflineFileStore(folder.root).song("missing", "flac").writeBytes(byteArrayOf(1))
 
             assertTrue(home.refresh())
+            withContext(Dispatchers.Default) { withTimeout(5_000) { attemptedTracks.await() } }
             assertTrue(home.isRefreshing.value)
             assertSame(previous, home.state.value)
+            finishDownloadRead.complete(Unit)
             home.isRefreshing.awaitValue { !it }
 
             val current = home.state.value as LibraryState.Loaded
             assertTrue(current.offline)
             assertEquals(R.string.offline_library_notice, current.data.offlineNotice)
-            assertEquals(previous.data.shelves, current.data.shelves)
+            val downloaded = current.data.shelves.single { it.section == HomeSection.DOWNLOADED }
+            assertEquals(setOf("missing", "saved"), downloaded.songs().map { it.id }.toSet())
             assertTrue(requests.get() >= 2)
 
             reachable.set(true)
@@ -591,6 +664,57 @@ class LibraryViewModelsTest {
         assertEquals(SearchGroup.ALBUMS, restored.expanded.value)
         restored.collapseGroup()
         assertNull(restored.expanded.value)
+    }
+
+    @Test
+    fun libraryRefreshKeepsSongsVisibleAndReloadsOnlineAndOffline() = runViewModelTest {
+        val reads = AtomicInteger()
+        val reloading = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val repo = offlineRepository(testScope.backgroundScope)
+        FakeLibrary({ request ->
+            when (request.requestURI.path) {
+                "/api/status" -> request.reply(200, STATUS_JSON)
+                "/api/tracks" -> when (reads.incrementAndGet()) {
+                    1 -> request.reply(200, "[${libraryTrackJson("first")}]")
+                    2 -> {
+                        reloading.complete(Unit)
+                        release.await(5, TimeUnit.SECONDS)
+                        request.reply(200, "[${libraryTrackJson("updated")}]")
+                    }
+                    else -> Unit
+                }
+                else -> request.reply(404, "{}")
+            }
+        }).use { server ->
+            val model = LibraryViewModel(
+                memoryPreferences(), repo.downloadedLibrary, freshOffline = repo.freshDownloadedLibrary,
+            ).track()
+            model.show(LibrarySource(connection(server.address, FakeTokenStore())))
+            val previous = model.songResults.awaitResult()
+            try {
+                assertTrue(model.refresh())
+                withContext(Dispatchers.Default) { withTimeout(5_000) { reloading.await() } }
+                assertTrue(model.isRefreshing.value)
+                assertFalse(model.refresh())
+                assertSame(previous, model.songResults.value)
+            } finally {
+                release.countDown()
+            }
+            model.isRefreshing.awaitValue { !it }
+            model.songResults.awaitValue { it is LibraryState.Loaded && it.data.single().id == "updated" }
+
+            assertTrue(model.refresh())
+            model.isRefreshing.awaitValue { !it }
+            val saved = model.songResults.awaitValue { it is LibraryState.Loaded && it.offline } as LibraryState.Loaded
+            assertEquals(listOf("saved"), saved.data.map { it.id })
+            OfflineFileStore(folder.root).song("missing", "flac").writeBytes(byteArrayOf(1))
+            assertTrue(model.refresh())
+            model.isRefreshing.awaitValue { !it }
+            val refreshed = model.songResults.awaitValue { it is LibraryState.Loaded && it.data.size == 2 } as LibraryState.Loaded
+            assertTrue(refreshed.offline)
+            assertEquals(setOf("missing", "saved"), refreshed.data.map { it.id }.toSet())
+        }
     }
 
     @Test
@@ -1010,15 +1134,18 @@ class LibraryViewModelsTest {
         networks: Flow<Any?> = emptyFlow(),
         playlists: Flow<List<PlaylistPreview>> = flowOf(emptyList()),
         refreshPlaylists: suspend () -> Unit = {},
+        repo: OfflineRepository? = null,
+        freshOffline: Flow<LibraryCatalog>? = null,
     ): HomeViewModel {
+        val repository = repo ?: offlineRepository(testScope.backgroundScope)
         val history = ListeningHistory(
             dao, { it() }, testScope.backgroundScope, { 1000L }, { 1000L }, {},
             hasTrack = { false },
             io = StandardTestDispatcher(testScope.testScheduler),
         )
         return HomeViewModel(
-            offlineRepository(testScope.backgroundScope).downloadedLibrary,
-            playlists, changes, history, networks, refreshPlaylists,
+            repository.downloadedLibrary, playlists, changes, history, networks, refreshPlaylists,
+            freshOffline ?: repository.freshDownloadedLibrary,
         ).track()
     }
 
@@ -1038,6 +1165,10 @@ class LibraryViewModelsTest {
         }
         return OfflineRepository(storage, files, { error("Unused client") }, NoOpDownloadScheduler, browseScope = scope)
     }
+
+    private fun homePlay(id: String, kind: PlayContextKind, contextId: String) = PlayEvent(
+        id, id, 1000, 60_000, false, false, PlayOutput.PHONE, kind, contextId, id, "Artist", "Album", "album", 90_000,
+    )
 
     private fun libraryTrackJson(id: String) =
         """{"id":"$id","path":"$id.flac","title":"$id","artist":"Artist",

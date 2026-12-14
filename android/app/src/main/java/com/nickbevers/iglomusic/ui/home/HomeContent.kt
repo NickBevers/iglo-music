@@ -7,6 +7,7 @@ import com.nickbevers.iglomusic.offline.history.ListeningHistory
 import com.nickbevers.iglomusic.playback.PlayContext
 import com.nickbevers.iglomusic.playback.PlayContextKind
 import com.nickbevers.iglomusic.playback.PlaybackTrack
+import java.time.Instant
 import java.time.LocalDate
 
 internal enum class HomeKind { ALBUM, PLAYLIST, ARTIST, SONG }
@@ -18,7 +19,9 @@ internal enum class HomeSection(val contextId: String) {
     PLAYLISTS("your-playlists"),
     RECENTLY_ADDED("recently-added"),
     REDISCOVER("rediscover"),
-    DOWNLOADED("downloaded");
+    DOWNLOADED("downloaded"),
+    ALBUMS("albums"),
+    ARTISTS("artists");
 
     val playContext get() = PlayContext(PlayContextKind.SONGS, contextId)
 }
@@ -45,16 +48,23 @@ internal fun HomeShelf.songs(): List<PlaybackTrack> = when (this) {
     is HomeShelf.Tiles -> tiles.mapNotNull { it.song }
 }
 
-internal class HomeCatalog(tracks: List<Track>) {
+internal class HomeCatalog(
+    tracks: List<Track>,
+    downloadedOnly: Boolean = false,
+    libraryDates: Map<String, Instant> = emptyMap(),
+) {
     val songs = tracks.map(PlaybackTrack::from)
     val byId = songs.associateBy { it.id }
     val albums = tracks.representatives(Track::albumId)
     val artists = tracks.representatives(Track::artistId)
     // The library reports album art when any track on that album has a cover.
     val playlistArtwork = tracks.asSequence()
-        .filter { it.albumId.isNotBlank() && (it.cover || albums[it.albumId]?.cover == true) }
+        .filter { it.albumId.isNotBlank() && (downloadedOnly || it.cover || albums[it.albumId]?.cover == true) }
         .associate { it.id to it.albumId }
-    val recentlyAdded = RecentlyAdded(tracks)
+    val recentlyAdded = RecentlyAdded(tracks, libraryDates)
+    val dates = if (downloadedOnly) emptyMap() else buildMap {
+        for (track in tracks) track.added?.let { put(track.id, it) }
+    }
 }
 
 internal suspend fun loadHomeShelves(
@@ -66,7 +76,7 @@ internal suspend fun loadHomeShelves(
     today: LocalDate,
     artwork: Map<String, String> = catalog.playlistArtwork,
 ): List<HomeShelf> {
-    val downloaded = catalog.byId.keys.takeIf { downloadedOnly }
+    if (downloadedOnly && catalog.songs.isEmpty()) return emptyList()
     val visiblePlaylists = playlists.filter { !downloadedOnly || it.downloadedAlbumId != null }
         .sortedWith(compareByDescending<PlaylistPreview> { it.updatedAt }.thenBy { it.localId })
     val playlistsById = buildMap {
@@ -82,21 +92,19 @@ internal suspend fun loadHomeShelves(
             PlayContextKind.ALBUM -> {
                 val track = catalog.albums[id]
                 if (downloadedOnly && track == null) return null
-                HomeTile(HomeKind.ALBUM, id, "album:$id", track?.album ?: last.album, track?.owner ?: last.artist, id)
+                track?.albumTile() ?: HomeTile(HomeKind.ALBUM, id, "album:$id", last.album, last.artist, id)
             }
             PlayContextKind.PLAYLIST -> playlistsById[id]?.tile(downloadedOnly, artwork)
             PlayContextKind.ARTIST -> {
-                val track = catalog.artists[id]
-                if (downloadedOnly && track == null) return null
-                HomeTile(
-                    HomeKind.ARTIST, id, "artist:$id", track?.owner ?: last.artist,
-                    null, track?.albumId ?: last.albumId,
-                )
+                val track = if (downloadedOnly) {
+                    catalog.byId[last.trackId]?.artistId?.let(catalog.artists::get) ?: return null
+                } else catalog.artists[id]
+                track?.artistTile() ?: HomeTile(HomeKind.ARTIST, id, "artist:$id", last.artist, null, last.albumId)
             }
             PlayContextKind.SONGS -> null
         }
     }
-    val shelves = history.homeShelves(catalog.songs, today, catalog.byId.keys) { contextTile(it) != null }
+    val shelves = history.homeShelves(catalog.songs, today, catalog.byId.keys, downloadedOnly) { contextTile(it) != null }
     return buildList {
         if (shelves.recent.isNotEmpty()) add(HomeShelf.Songs(HomeSection.QUICK_PICKS, shelves.recent.mapNotNull { catalog.byId[it.trackId] }))
         val contexts = shelves.contexts.mapNotNull(::contextTile).distinctBy { it.key }
@@ -105,16 +113,28 @@ internal suspend fun loadHomeShelves(
         if (visiblePlaylists.isNotEmpty()) {
             add(HomeShelf.Tiles(HomeSection.PLAYLISTS, visiblePlaylists.map { it.tile(downloadedOnly, artwork) }))
         }
-        val added = recentlyAdded.tiles(downloaded, catalog.albums)
+        val added = recentlyAdded.tiles()
         if (added.isNotEmpty()) add(HomeShelf.Tiles(HomeSection.RECENTLY_ADDED, added))
-        if (shelves.rediscover.isNotEmpty()) add(HomeShelf.Songs(HomeSection.REDISCOVER, shelves.rediscover))
-        // Offline, the shelves above only show downloads that the history points at. Without
-        // history, Home would look empty while songs are on the phone, so list those instead.
-        if (isEmpty() && downloadedOnly && catalog.songs.isNotEmpty()) {
+        val hasHistory = shelves.recent.isNotEmpty() || shelves.mostPlayed.isNotEmpty() || contexts.isNotEmpty()
+        if (downloadedOnly && !hasHistory) {
             add(HomeShelf.Songs(HomeSection.DOWNLOADED, catalog.songs))
+        } else if (shelves.rediscover.isNotEmpty()) {
+            add(HomeShelf.Songs(HomeSection.REDISCOVER, shelves.rediscover))
+        }
+        if (downloadedOnly) {
+            if (catalog.albums.isNotEmpty()) {
+                add(HomeShelf.Tiles(HomeSection.ALBUMS, catalog.albums.values.map(Track::albumTile)))
+            }
+            if (catalog.artists.isNotEmpty()) {
+                add(HomeShelf.Tiles(HomeSection.ARTISTS, catalog.artists.values.map(Track::artistTile)))
+            }
         }
     }
 }
+
+private fun Track.albumTile() = HomeTile(HomeKind.ALBUM, albumId, "album:$albumId", album, owner, albumId)
+
+private fun Track.artistTile() = HomeTile(HomeKind.ARTIST, artistId, "artist:$artistId", owner, null, albumId)
 
 private val Track.owner get() = albumArtist.ifBlank { artist }
 

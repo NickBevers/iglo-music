@@ -3,6 +3,7 @@ package com.nickbevers.iglomusic.offline
 import com.nickbevers.iglomusic.offline.db.CoverDao
 import com.nickbevers.iglomusic.offline.db.CoverEntity
 import com.nickbevers.iglomusic.offline.db.DownloadDao
+import com.nickbevers.iglomusic.offline.db.DownloadedTrack
 import com.nickbevers.iglomusic.offline.db.DownloadEntity
 import com.nickbevers.iglomusic.offline.db.DownloadState
 import com.nickbevers.iglomusic.offline.db.OfflineStorage
@@ -129,9 +130,12 @@ internal class FakeOfflineStorage : OfflineStorage {
     }
 
     override fun tracks(): TrackDao = object : TrackDao {
-        override suspend fun downloaded(): List<TrackEntity> {
+        override suspend fun downloaded(): List<DownloadedTrack> {
             downloadedQueries++
-            return trackRows.values.filter { downloadRows[it.id]?.state == DownloadState.DONE }
+            return trackRows.values.mapNotNull { track ->
+                downloadRows[track.id]?.takeIf { it.state == DownloadState.DONE }
+                    ?.let { DownloadedTrack(track, it.updatedAt) }
+            }
         }
         override suspend fun find(id: String) = trackRows[id]
 

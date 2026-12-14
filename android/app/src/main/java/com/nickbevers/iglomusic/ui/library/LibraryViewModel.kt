@@ -23,6 +23,7 @@ import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.browsing.observeLibraryNetwork
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,8 +46,10 @@ internal class LibraryViewModel(
     private val preferences: SharedPreferences,
     offline: Flow<LibraryCatalog>? = null,
     networks: Flow<Any?> = emptyFlow(),
+    freshOffline: Flow<LibraryCatalog>? = offline,
+    private val refreshPlaylists: suspend () -> Unit = {},
 ) : ViewModel() {
-    private val songs = LibraryLoad<List<Track>>(viewModelScope, offline) { tracks() }
+    private val songs = LibraryLoad<List<Track>>(viewModelScope, offline, freshOffline = freshOffline) { tracks() }
     internal val songIndex = songs.state
         .runningFold<LibraryState<List<Track>>, LibraryState<SongIndex>>(LibraryState.Loading) { previous, state ->
             state.mapLoaded { tracks ->
@@ -61,7 +64,7 @@ internal class LibraryViewModel(
         state.mapLoaded { index -> withContext(Dispatchers.Default) { index.sortedTracks(sort) } }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
 
-    val artists = LibraryLoad(viewModelScope, offline) {
+    val artists = LibraryLoad(viewModelScope, offline, freshOffline = freshOffline) {
         val entries = artists()
         val firstAlbums = if (entries.isEmpty()) emptyMap() else try {
             firstAlbumsByArtist(albums())
@@ -70,8 +73,8 @@ internal class LibraryViewModel(
         }
         entries.map { artist -> ArtistEntry(artist, firstAlbums[artist.id]) }
     }
-    val albums = LibraryLoad<List<Album>>(viewModelScope, offline) { albums() }
-    val genres = LibraryLoad(viewModelScope, offline, readOffline = { genres() }) {
+    val albums = LibraryLoad<List<Album>>(viewModelScope, offline, freshOffline = freshOffline) { albums() }
+    val genres = LibraryLoad(viewModelScope, offline, readOffline = { genres() }, freshOffline = freshOffline) {
         val entries = genres()
         val coverAlbums = if (entries.isEmpty()) emptyMap() else try {
             withContext(Dispatchers.Default) { coverAlbumsByGenre(albums()) }
@@ -80,6 +83,11 @@ internal class LibraryViewModel(
         }
         entries.map { genre -> genre.copy(coverAlbumId = coverAlbums[genre.name.lowercase()]) }
     }
+
+    val playlists = LibraryLoad(viewModelScope, offline, offlineWithoutSource = true, freshOffline = freshOffline) {}
+    private val refreshing = MutableStateFlow(false)
+    val isRefreshing = refreshing.asStateFlow()
+    private var refreshJob: Job? = null
 
     private val currentCategory = MutableStateFlow(
         preferences.getString(CATEGORY, null).let { saved ->
@@ -96,10 +104,7 @@ internal class LibraryViewModel(
     init {
         viewModelScope.observeLibraryNetwork(networks) {
             networkChanged = true
-            activeLoad?.let {
-                it.revalidate(reconnect = true)
-                networkChanged = false
-            }
+            if (!refreshing.value) revalidateNetwork()
         }
     }
 
@@ -111,12 +116,14 @@ internal class LibraryViewModel(
             artists.reset()
             albums.reset()
             genres.reset()
+            playlists.reset()
         }
         loadSelection(revalidate = true)
     }
 
     fun hide() {
         visible = false
+        stopRefresh()
         activeLoad?.hide()
         activeLoad = null
     }
@@ -135,27 +142,64 @@ internal class LibraryViewModel(
     fun retrySongs() = songs.retry()
 
     fun refreshOffline() {
-        activeLoad?.refreshOffline()
+        if (!refreshing.value) activeLoad?.refreshOffline()
     }
 
-    private fun selectedLoad(): LibraryLoad<*>? =
+    fun refresh(): Boolean {
+        val load = activeLoad ?: return false
+        if (!visible || refreshing.value) return false
+        refreshing.value = true
+        val job = load.refresh(source, keepOnError = true, reconnect = load === playlists) {
+            if (load === playlists) refreshPlaylists()
+        }
+        if (job == null) {
+            refreshing.value = false
+            return false
+        }
+        refreshJob = job
+        job.invokeOnCompletion {
+            if (refreshJob === job) {
+                refreshJob = null
+                refreshing.value = false
+                if (networkChanged) revalidateNetwork()
+            }
+        }
+        return true
+    }
+
+    private fun stopRefresh() {
+        val job = refreshJob
+        refreshJob = null
+        job?.cancel()
+        refreshing.value = false
+    }
+
+    private fun revalidateNetwork() {
+        activeLoad?.let {
+            it.revalidate(reconnect = true)
+            networkChanged = false
+        }
+    }
+
+    private fun selectedLoad(): LibraryLoad<*> =
         when (category.value) {
             LibraryCategory.SONGS -> songs
             LibraryCategory.ARTISTS -> artists
             LibraryCategory.ALBUMS -> albums
             LibraryCategory.GENRES -> genres
-            LibraryCategory.PLAYLISTS -> null
+            LibraryCategory.PLAYLISTS -> playlists
         }
 
     private fun loadSelection(revalidate: Boolean = false) {
         if (!visible) return
         val load = selectedLoad()
         if (activeLoad !== load) {
+            stopRefresh()
             activeLoad?.hide()
             activeLoad = load
         }
-        val reconnect = load != null && networkChanged
-        load?.show(source, revalidate = revalidate, reconnect = reconnect)
+        val reconnect = networkChanged
+        load.show(source, revalidate = revalidate, reconnect = reconnect)
         if (reconnect) networkChanged = false
     }
 
@@ -169,6 +213,8 @@ internal class LibraryViewModel(
                     app.getSharedPreferences("library_browse", Context.MODE_PRIVATE),
                     app.offlineRepository.downloadedLibrary,
                     app.defaultNetwork,
+                    app.offlineRepository.freshDownloadedLibrary,
+                    app.pinSync::run,
                 )
             }
         }

@@ -141,13 +141,14 @@ internal class ListeningHistory(
         candidates: List<PlaybackTrack>,
         today: LocalDate,
         available: Set<String>,
+        downloadedOnly: Boolean = false,
         showContext: (HistoryContext) -> Boolean,
     ): HistoryShelves = withContext(io) {
         val now = clock()
         val scored = dao.scores(now - 90 * HISTORY_DAY_MS).filter { it.trackId in available }
         HistoryShelves(
             recentSongs(now, available),
-            contexts(now, showContext),
+            contexts(now, available.takeIf { downloadedOnly }, showContext),
             mostPlayed(scored, now).map { it.trackId },
             rediscover(scored, candidates, today, available, now),
         )
@@ -173,19 +174,26 @@ internal class ListeningHistory(
     }
 
     suspend fun jumpBackIn(downloaded: Set<String>? = null): List<HistoryContext> = withContext(io) {
-        val now = clock()
-        if (downloaded == null) contexts(now) { true }
-        else downloaded.chunked(ID_BATCH_SIZE).flatMap { ids ->
-            dao.contexts(now - 365 * HISTORY_DAY_MS, false, ids, SHELF_SIZE, 0).mapNotNull(PlayEvent::contextSnapshot)
+        contexts(clock(), downloaded) { true }
+    }
+
+    private suspend fun contexts(
+        now: Long, allowed: Set<String>?, show: (HistoryContext) -> Boolean,
+    ): List<HistoryContext> {
+        val since = now - 365 * HISTORY_DAY_MS
+        if (allowed == null) return contextPage(since, allTracks = true, emptyList(), show)
+        return allowed.chunked(ID_BATCH_SIZE).flatMap { ids ->
+            contextPage(since, allTracks = false, ids, show)
         }.sortedWith(compareByDescending<HistoryContext> { it.lastPlay.playedAt }.thenByDescending { it.lastPlay.id })
             .distinctBy { it.context }.take(SHELF_SIZE)
     }
 
-    private suspend fun contexts(now: Long, show: (HistoryContext) -> Boolean): List<HistoryContext> =
-        collectShelf { offset ->
-            val rows = dao.contexts(now - 365 * HISTORY_DAY_MS, true, emptyList(), PAGE_SIZE, offset)
-            rows.size to rows.mapNotNull(PlayEvent::contextSnapshot).filter(show)
-        }
+    private suspend fun contextPage(
+        since: Long, allTracks: Boolean, ids: List<String>, show: (HistoryContext) -> Boolean,
+    ): List<HistoryContext> = collectShelf { offset ->
+        val rows = dao.contexts(since, allTracks, ids, PAGE_SIZE, offset)
+        rows.size to rows.mapNotNull(PlayEvent::contextSnapshot).filter(show)
+    }
 
     private suspend fun <T> collectShelf(page: suspend (Int) -> Pair<Int, List<T>>): List<T> = buildList {
         var offset = 0

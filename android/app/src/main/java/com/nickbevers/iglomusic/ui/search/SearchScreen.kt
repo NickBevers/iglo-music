@@ -28,13 +28,13 @@ import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
 import com.nickbevers.iglomusic.ui.library.trackrow.trackCover
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidthItems
+import com.nickbevers.iglomusic.ui.albumgrid.emptyMessage
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.library.browserow.BrowseRow
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
-import com.nickbevers.iglomusic.ui.library.emptyMessage
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
 import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult

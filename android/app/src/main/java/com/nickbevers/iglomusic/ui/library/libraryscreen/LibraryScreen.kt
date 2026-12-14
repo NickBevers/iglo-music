@@ -1,12 +1,10 @@
-package com.nickbevers.iglomusic.ui.library
+package com.nickbevers.iglomusic.ui.library.libraryscreen
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,19 +29,23 @@ import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
 import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
 import com.nickbevers.iglomusic.ui.albumgrid.albums
+import com.nickbevers.iglomusic.ui.albumgrid.emptyMessage
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidthItems
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.browsing.LibrarySyncRefresh
+import com.nickbevers.iglomusic.ui.browsing.refreshablelibrary.RefreshableLibrary
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.library.browsechips.BrowseChips
 import com.nickbevers.iglomusic.ui.library.artistrow.ArtistRow
 import com.nickbevers.iglomusic.ui.library.genrecard.GenreCard
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
-import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineLibraryNotice
+import com.nickbevers.iglomusic.ui.library.LibraryCategory
+import com.nickbevers.iglomusic.ui.library.LibraryViewModel
+import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineNoticeLayout
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
 import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
 import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
@@ -69,6 +71,7 @@ internal fun LibraryScreen(
     }
     LibrarySyncRefresh(downloads, model::refreshOffline)
     val category by model.category.collectAsStateWithLifecycle()
+    val isRefreshing by model.isRefreshing.collectAsStateWithLifecycle()
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
     val completePins by downloads.repository.completePins.collectAsStateWithLifecycle(emptySet())
     LaunchedEffect(category, playlists) {
@@ -133,7 +136,8 @@ internal fun LibraryScreen(
         }
         LibraryCategory.PLAYLISTS -> {
             val summaries by playlists.summaries.collectAsStateWithLifecycle(emptyList())
-            LibraryGridContent {
+            val connection by model.playlists.state.collectAsStateWithLifecycle()
+            LibraryGridContent(offline = source != null && (connection as? LibraryState.Loaded)?.offline == true) {
                 playlistBrowse(summaries, playlists, completePins) { onDetail(DetailKind.PLAYLIST, it) }
             }
         }
@@ -146,26 +150,28 @@ internal fun LibraryScreen(
         LibraryCategory.ALBUMS, LibraryCategory.GENRES -> 3
         else -> null
     }
-    BoxWithConstraints {
-        val scrollWidth = maxWidth
-        AlbumGrid(state = resultsScroll, columnCount = columns, topPadding = 0.dp) {
-            fullWidth("library-categories") {
-                BrowseChips(category, model::select, Modifier.requiredWidth(scrollWidth))
+    val refresh: () -> Boolean = model::refresh
+    OfflineNoticeLayout(results.offline, { refresh() }) {
+        RefreshableLibrary(isRefreshing, refresh, enabled = source != null || category == LibraryCategory.PLAYLISTS) { refreshAction ->
+            BoxWithConstraints {
+                val scrollWidth = maxWidth
+                AlbumGrid(
+                    state = resultsScroll, columnCount = columns, topPadding = 0.dp, gridModifier = refreshAction,
+                ) {
+                    fullWidth("library-categories") {
+                        BrowseChips(category, model::select, Modifier.requiredWidth(scrollWidth))
+                    }
+                    results.items(this)
+                }
             }
-            results.notice?.let { notice ->
-                fullWidth("offline-notice") { OfflineLibraryNotice(notice.message, notice.retry) }
-            }
-            results.items(this)
         }
     }
 }
 
 private class LibraryGridContent(
-    val notice: OfflineNotice? = null,
+    val offline: Boolean = false,
     val items: LazyGridScope.() -> Unit,
 )
-
-private class OfflineNotice(val message: Int, val retry: () -> Unit)
 
 @Composable
 private fun <T> LibraryLoad<T>.gridContent(
@@ -181,16 +187,10 @@ private fun <T> LibraryState<T>.gridContent(
     onRetry: () -> Unit,
     content: LazyGridScope.(LibraryState.Loaded<T>) -> Unit,
 ): LibraryGridContent = when (this) {
-    is LibraryState.Loaded -> LibraryGridContent(notice = notice?.let { OfflineNotice(it, onRetry) }) {
+    is LibraryState.Loaded -> LibraryGridContent(offline = offline) {
         content(this@gridContent)
     }
     else -> LibraryGridContent {
         fullWidth("library-status") { LoadStatus(this@gridContent, onConnect, onRetry) }
-    }
-}
-
-internal fun LazyGridScope.emptyMessage(message: Int) {
-    fullWidth("empty-message") {
-        Text(stringResource(message), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

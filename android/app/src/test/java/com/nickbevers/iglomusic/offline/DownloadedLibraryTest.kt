@@ -3,8 +3,10 @@ package com.nickbevers.iglomusic.offline
 import com.nickbevers.iglomusic.library.LibraryCatalog
 import com.nickbevers.iglomusic.offline.db.DownloadEntity
 import com.nickbevers.iglomusic.offline.db.DownloadState
+import com.nickbevers.iglomusic.offline.db.DownloadedTrack
 import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.download.NoOpDownloadScheduler
+import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -56,6 +58,7 @@ class DownloadedLibraryTest {
         val updated = firstCatalogs.receive()
         assertSame(updated, secondCatalogs.receive())
         assertEquals(setOf("pending", "saved"), updated.tracks().map { it.id }.toSet())
+        assertEquals(Instant.ofEpochMilli(3), updated.tracks().single { it.id == "pending" }.added)
         assertEquals(2, storage.downloadedQueries)
 
         first.cancelAndJoin()
@@ -93,7 +96,7 @@ class DownloadedLibraryTest {
         writeSong(files, "b")
         val first = track("a").copy(artist = "\tThe\u0085Band\r", genre = "Hip\u000B\u2003Hop")
         val second = track("b").copy(artist = "the band", genre = "hip hop")
-        val catalog = DownloadedLibrary.load(listOf(first, second), files)
+        val catalog = DownloadedLibrary.load(listOf(DownloadedTrack(first, 1), DownloadedTrack(second, 2)), files)
         assertEquals(2, catalog.artists().single().tracks)
         assertEquals(2, catalog.genres().single().tracks)
     }

@@ -36,17 +36,22 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -115,11 +120,20 @@ class OfflineRepository internal constructor(
         buildMap { owners.forEach { putIfAbsent(it.trackId, it.title) } }
     }.distinctUntilChanged()
 
-    internal val downloadedLibrary by lazy {
-        combine(downloadedTrackIds, storage.trackChanges()) { ids, _ ->
-            if (ids.isEmpty()) emptyList() else trackDao.downloaded()
-        }.distinctUntilChanged().map { DownloadedLibrary.load(it, files) }
+    private val catalogRevision = MutableStateFlow(0L)
+    private val downloadedCatalogs by lazy {
+        combine(downloadedTrackIds, storage.trackChanges(), catalogRevision) { ids, _, revision ->
+            val rows = if (ids.isEmpty()) emptyList() else trackDao.downloaded()
+            revision to rows
+        }.distinctUntilChanged().map { (revision, rows) -> revision to DownloadedLibrary.load(rows, files) }
             .shareIn(browseScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+    }
+
+    internal val downloadedLibrary by lazy { downloadedCatalogs.map { it.second } }
+
+    internal val freshDownloadedLibrary = flow {
+        val revision = catalogRevision.updateAndGet { it + 1 }
+        emitAll(downloadedCatalogs.filter { it.first >= revision }.map { it.second })
     }
 
     internal val savedSongs = pinDao.observeSavedSongs().distinctUntilChanged()

@@ -77,7 +77,7 @@ import com.nickbevers.iglomusic.ui.help.HelpDialog
 import com.nickbevers.iglomusic.ui.home.HomeViewModel
 import com.nickbevers.iglomusic.ui.home.homescreen.HomeScreen
 import com.nickbevers.iglomusic.ui.library.LibraryCategory
-import com.nickbevers.iglomusic.ui.library.LibraryScreen
+import com.nickbevers.iglomusic.ui.library.libraryscreen.LibraryScreen
 import com.nickbevers.iglomusic.ui.library.LibraryViewModel
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.library.detail.LibraryDetailScreen

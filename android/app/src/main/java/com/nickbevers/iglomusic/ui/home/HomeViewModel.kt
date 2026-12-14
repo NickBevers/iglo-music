@@ -11,6 +11,7 @@ import com.nickbevers.iglomusic.offline.history.ListeningHistory
 import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
+import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -39,13 +40,18 @@ internal class HomeViewModel(
     private val history: ListeningHistory,
     networks: Flow<Any?>,
     private val refreshPlaylists: suspend () -> Unit = {},
+    freshOffline: Flow<LibraryCatalog> = offline,
 ) : ViewModel() {
     constructor(app: IgloMusicApplication) : this(
         app.offlineRepository.downloadedLibrary, app.playlistRepository.previews, app.historyChanges,
-        app.listeningHistory, app.defaultNetwork, app.syncScheduler::syncNow,
+        app.listeningHistory, app.defaultNetwork, app.syncScheduler::syncNow, app.offlineRepository.freshDownloadedLibrary,
     )
 
-    private val library = LibraryLoad(viewModelScope, offline, offlineWithoutSource = true) {
+    @Volatile private var libraryDates = emptyMap<String, Instant>()
+    private val library = LibraryLoad(
+        viewModelScope, offline, offlineWithoutSource = true, freshOffline = freshOffline,
+        readOffline = { HomeCatalog(tracks(), downloadedOnly = true, libraryDates = libraryDates) },
+    ) {
         val songs = tracks()
         withContext(Dispatchers.Default) { HomeCatalog(songs) }
     }
@@ -57,8 +63,6 @@ internal class HomeViewModel(
     private var observing: Job? = null
     private var refreshJob: Job? = null
     private var source: LibrarySource? = null
-    private var recentlyAdded: RecentlyAdded? = null
-    private var lastPlaylistArtwork = emptyMap<String, String>()
     private var networkAvailable = true
     private var networkChanged = false
 
@@ -82,8 +86,7 @@ internal class HomeViewModel(
         hide()
         if (this.source !== source) {
             this.source = source
-            recentlyAdded = null
-            lastPlaylistArtwork = emptyMap()
+            libraryDates = emptyMap()
             feed.value = LibraryState.Loading
         }
         if (source == null) {
@@ -95,20 +98,13 @@ internal class HomeViewModel(
             library.state.collectLatest { state ->
                 when (state) {
                     is LibraryState.Loaded -> {
-                        if (!state.offline) {
-                            recentlyAdded = state.data.recentlyAdded
-                            lastPlaylistArtwork = state.data.playlistArtwork
-                        }
-                        val added = recentlyAdded ?: state.data.recentlyAdded
-                        val artwork = if (state.offline) withContext(Dispatchers.Default) {
-                            lastPlaylistArtwork.filterKeys { it in state.data.byId }
-                        } else state.data.playlistArtwork
+                        val catalog = state.data
+                        if (!state.offline) libraryDates = catalog.dates
                         combine(playlists, historyChanges.debounce(500)) { previews, _ -> previews }
                             .collectLatest { previews ->
                                 val shelves = withContext(Dispatchers.Default) {
                                     loadHomeShelves(
-                                        state.data, added, previews, state.offline, history, LocalDate.now(),
-                                        artwork = artwork,
+                                        catalog, catalog.recentlyAdded, previews, state.offline, history, LocalDate.now(),
                                     )
                                 }
                                 val notice = R.string.offline_library_notice.takeIf { state.offline }
@@ -138,10 +134,13 @@ internal class HomeViewModel(
 
     fun refresh(): Boolean {
         val source = source ?: return false
-        if (refreshing.value || observing?.isActive != true || feed.value !is LibraryState.Loaded) return false
+        val current = feed.value as? LibraryState.Loaded ?: return false
+        if (refreshing.value || observing?.isActive != true) return false
         refreshing.value = true
         val job = viewModelScope.launch {
-            val load = library.refresh(source, refreshPlaylists) ?: return@launch
+            val load = library.refresh(
+                source, reloadDownloads = current.data.offlineNotice != null, refreshOnline = refreshPlaylists,
+            ) ?: return@launch
             load.join()
             if (!load.isCancelled) {
                 combine(renderedCatalog, library.state) { rendered, latest -> rendered == latest }.first { it }

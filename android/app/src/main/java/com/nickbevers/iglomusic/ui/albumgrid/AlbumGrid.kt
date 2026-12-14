@@ -11,8 +11,11 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.library.LibraryClient
@@ -29,11 +32,13 @@ internal fun AlbumGrid(
     state: LazyGridState = rememberLazyGridState(),
     columnCount: Int? = null,
     topPadding: Dp = IgloSpacing.sm,
+    gridModifier: Modifier = Modifier,
     content: LazyGridScope.() -> Unit,
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val columns = columnCount ?: (maxWidth / 180.dp).toInt().coerceAtLeast(if (maxWidth < 280.dp) 1 else 2)
         LazyVerticalGrid(
+            modifier = gridModifier,
             columns = GridCells.Fixed(columns),
             state = state,
             contentPadding = PaddingValues(
@@ -70,5 +75,11 @@ internal fun LazyGridScope.albums(
 ) {
     items(albums, key = { "album:${it.id}" }) { album ->
         AlbumCard(album, client, covers, offline, (PinKind.ALBUM to album.id) in completePins) { onAlbum(album.id) }
+    }
+}
+
+internal fun LazyGridScope.emptyMessage(message: Int) {
+    fullWidth("empty-message") {
+        Text(stringResource(message), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

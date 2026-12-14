@@ -12,17 +12,19 @@ import com.nickbevers.iglomusic.library.model.Genre
 import com.nickbevers.iglomusic.library.model.GenreView
 import com.nickbevers.iglomusic.library.model.SearchResult
 import com.nickbevers.iglomusic.library.model.Track
+import com.nickbevers.iglomusic.offline.db.DownloadedTrack
 import com.nickbevers.iglomusic.offline.db.TrackEntity
+import java.time.Instant
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal class DownloadedLibrary private constructor(rows: List<TrackEntity>) : LibraryCatalog {
+internal class DownloadedLibrary private constructor(rows: List<DownloadedTrack>) : LibraryCatalog {
     private val songs = run {
         val artistIds = mutableMapOf<String, String>()
-        rows.map { row ->
+        rows.map { (row, downloadedAt) ->
             val owner = row.albumArtist?.ifBlank { row.artist } ?: row.artist
-            val track = row.libraryTrack(owner, artistIds.getOrPut(owner) { groupId("artist", owner) })
+            val track = row.libraryTrack(owner, artistIds.getOrPut(owner) { groupId("artist", owner) }, downloadedAt)
             OrderedTrack(track, sortKey(owner), sortKey(track.album), sortKey(track.title))
         }.sortedWith(trackOrder).map { it.track }
     }
@@ -98,18 +100,18 @@ internal class DownloadedLibrary private constructor(rows: List<TrackEntity>) : 
     companion object {
         private const val UNKNOWN_GENRE_ID = "unknown-genre"
 
-        suspend fun load(rows: List<TrackEntity>, files: FileStore): DownloadedLibrary {
+        suspend fun load(rows: List<DownloadedTrack>, files: FileStore): DownloadedLibrary {
             val present = withContext(Dispatchers.IO) {
-                rows.filter { files.song(it.id, it.extension).isRegularFile() }
+                rows.filter { files.song(it.track.id, it.track.extension).isRegularFile() }
             }
             return withContext(Dispatchers.Default) { DownloadedLibrary(present) }
         }
     }
 }
 
-private fun TrackEntity.libraryTrack(owner: String, artistId: String): Track = Track(
+private fun TrackEntity.libraryTrack(owner: String, artistId: String, downloadedAt: Long): Track = Track(
     id, "$id.$extension", title, artist, owner, album, albumId, artistId,
-    listOfNotNull(genre?.takeIf(String::isNotBlank)), number, disc ?: 0, year ?: 0, durationSec, cover = false, bpm = 0.0, size = size,
+    listOfNotNull(genre?.takeIf(String::isNotBlank)), number, disc ?: 0, year ?: 0, durationSec, cover = false, bpm = 0.0, size = size, added = Instant.ofEpochMilli(downloadedAt),
 )
 
 private data class OrderedTrack(val track: Track, val artistKey: String, val albumKey: String, val titleKey: String)

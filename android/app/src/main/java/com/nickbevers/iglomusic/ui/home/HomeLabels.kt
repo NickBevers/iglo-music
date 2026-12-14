@@ -12,6 +12,8 @@ internal val HomeSection.label: Int get() = when (this) {
     HomeSection.RECENTLY_ADDED -> R.string.home_recently_added
     HomeSection.REDISCOVER -> R.string.home_rediscover
     HomeSection.DOWNLOADED -> R.string.home_downloaded
+    HomeSection.ALBUMS -> R.string.library_albums
+    HomeSection.ARTISTS -> R.string.library_artists
 }
 
 @get:StringRes

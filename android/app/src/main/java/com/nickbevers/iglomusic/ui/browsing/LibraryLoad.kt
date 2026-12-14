@@ -34,6 +34,7 @@ internal class LibraryLoad<T>(
     private val keepPreviousResults: Boolean = false,
     private val cacheUnreachable: Boolean = false,
     private val readOffline: (suspend LibraryCatalog.(String) -> T)? = null,
+    private val freshOffline: Flow<LibraryCatalog>? = offline,
     private val read: suspend LibraryCatalog.(String) -> T,
 ) {
     private val mutableState = MutableStateFlow<LibraryState<T>>(LibraryState.Loading)
@@ -95,15 +96,23 @@ internal class LibraryLoad<T>(
         }
     }
 
-    fun refresh(source: LibrarySource, refreshOnline: suspend () -> Unit): Job? {
-        if (!active) return null
+    fun refresh(
+        source: LibrarySource?,
+        keepOnError: Boolean = false,
+        reconnect: Boolean = false,
+        reloadDownloads: Boolean = (state.value as? LibraryState.Loaded)?.offline == true,
+        refreshOnline: suspend () -> Unit = {},
+    ): Job? {
+        if (!active || (source == null && !offlineWithoutSource)) return null
         stopOffline()
         return load(
             debounceMs = 0,
-            reconnect = (state.value as? LibraryState.Loaded)?.offline != false,
+            reconnect = reconnect || (state.value as? LibraryState.Loaded)?.offline != false,
             keepData = true,
             current = source,
             refreshOnline = refreshOnline,
+            keepOnError = keepOnError,
+            reloadDownloads = reloadDownloads || source == null,
         )
     }
 
@@ -128,6 +137,8 @@ internal class LibraryLoad<T>(
         keepData: Boolean = false,
         current: LibrarySource? = source,
         refreshOnline: (suspend () -> Unit)? = null,
+        keepOnError: Boolean = false,
+        reloadDownloads: Boolean = false,
     ): Job? {
         job?.cancel()
         if (current == null && !offlineWithoutSource) {
@@ -150,8 +161,9 @@ internal class LibraryLoad<T>(
         }
         return scope.launch {
             delay(debounceMs)
+            val offlineRead = if (reloadDownloads) refreshOfflineCatalog(value) else null
             if (current == null || current === unreachableSource) {
-                observeOffline(value)
+                if (offlineRead != null) offlineRead.await() else observeOffline(value)
                 return@launch
             }
             var client: LibraryClient? = null
@@ -160,6 +172,7 @@ internal class LibraryLoad<T>(
                 if (current === reconnectSource) reconnectSource = null
                 val data = client.read(value)
                 refreshOnline?.invoke()
+                offlineRead?.await()
                 ensureActive()
                 stopOffline()
                 pending = false
@@ -172,26 +185,37 @@ internal class LibraryLoad<T>(
                     if (refreshOnline == null) {
                         observeOffline(value)
                     } else {
-                        val loaded = CompletableDeferred<Boolean>()
-                        observeOffline(value) { loaded.complete(true) }
-                        offlineJob?.invokeOnCompletion { loaded.complete(false) }
-                        if (!loaded.await()) {
+                        if (!(offlineRead ?: refreshOfflineCatalog(value)).await()) {
                             ensureActive()
                             pending = false
                             mutableState.value = LibraryState.Error(error.stringRes())
                         }
                     }
                 } else {
-                    stopOffline()
+                    val downloaded = offlineRead?.await() == true
+                    if (!downloaded) stopOffline()
                     pending = false
-                    mutableState.value = LibraryState.Error(error.stringRes())
+                    if (!downloaded && (!keepOnError || state.value !is LibraryState.Loaded)) {
+                        mutableState.value = LibraryState.Error(error.stringRes())
+                    }
                 }
             }
         }.also { job = it }
     }
 
-    private fun observeOffline(value: String, onLoaded: (() -> Unit)? = null) {
-        val catalogs = offline ?: return
+    private fun refreshOfflineCatalog(value: String): CompletableDeferred<Boolean> {
+        val loaded = CompletableDeferred<Boolean>()
+        observeOffline(value, freshOffline) { loaded.complete(true) }
+        offlineJob?.invokeOnCompletion { loaded.complete(false) } ?: loaded.complete(false)
+        return loaded
+    }
+
+    private fun observeOffline(
+        value: String,
+        catalogs: Flow<LibraryCatalog>? = offline,
+        onLoaded: (() -> Unit)? = null,
+    ) {
+        if (catalogs == null) return
         if (offlineJob?.isActive == true) return
         offlineJob = scope.launch {
             var firstLoad = onLoaded

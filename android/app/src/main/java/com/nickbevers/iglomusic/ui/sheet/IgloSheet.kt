@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -90,14 +91,18 @@ private fun IgloSheetContent(
     var focusClose by remember(title) { mutableStateOf(true) }
     LazyColumn(
         modifier,
-        contentPadding = PaddingValues(start = IgloSpacing.xl, end = IgloSpacing.xl, bottom = IgloSpacing.xl),
+        contentPadding = PaddingValues(start = IgloSpacing.xl, end = IgloSpacing.xl, bottom = IgloSpacing.xs),
         verticalArrangement = Arrangement.spacedBy(itemSpacing),
     ) {
         item("heading") {
             if (header != null) {
                 header()
             } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
                         Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                         if (explanation != null) {
@@ -127,7 +132,7 @@ private fun IgloSheetContent(
         content()
     }
     if (footer != null) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = IgloSpacing.xl).padding(bottom = IgloSpacing.xl)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = IgloSpacing.xl).padding(bottom = IgloSpacing.xs)) {
             footer()
         }
     }

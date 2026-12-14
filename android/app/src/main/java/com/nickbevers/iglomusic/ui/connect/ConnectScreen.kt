@@ -3,6 +3,7 @@ package com.nickbevers.iglomusic.ui.connect
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -13,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -24,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -83,15 +86,6 @@ internal fun ConnectScreen(
         verticalArrangement = Arrangement.spacedBy(IgloSpacing.md),
     ) {
         ScreenHeading(stringResource(R.string.library_connection_action))
-        ChoiceTile(
-            icon = R.drawable.ic_scan_qr,
-            label = R.string.library_scan_tv_code,
-            enabled = enabled,
-            onClick = {
-                focus.clearFocus()
-                onScanTvCode(if (away.isBlank()) "" else LibraryAddress.parseOrNull(away)?.url)
-            },
-        )
         AddressField(home, {
             home = it
             model.clearMessage()
@@ -167,6 +161,29 @@ internal fun ConnectScreen(
             enabled = enabled,
         ) { Text(stringResource(R.string.library_test_action)) }
         ConnectMessage(state)
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = IgloSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val divider = LocalIgloColors.current.outlineVariant
+            HorizontalDivider(Modifier.weight(1f), color = divider)
+            Text(
+                stringResource(R.string.library_connection_or),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            HorizontalDivider(Modifier.weight(1f), color = divider)
+        }
+        ChoiceTile(
+            icon = R.drawable.ic_scan_qr,
+            label = R.string.library_scan_tv_code,
+            enabled = enabled,
+            onClick = {
+                focus.clearFocus()
+                onScanTvCode(if (away.isBlank()) "" else LibraryAddress.parseOrNull(away)?.url)
+            },
+        )
     }
 }
 

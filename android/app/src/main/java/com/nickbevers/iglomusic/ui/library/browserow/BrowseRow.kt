@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.ui.downloadedtitle.DownloadedTitle
+import com.nickbevers.iglomusic.ui.library.artistrow.ArtistRow
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 
@@ -38,6 +39,10 @@ internal fun BrowseRow(
     downloaded: Boolean = false,
     onClick: () -> Unit,
 ) {
+    if (albums != null) {
+        ArtistRow(title, tracks, albums, downloaded = downloaded, enabled = enabled, onClick = onClick)
+        return
+    }
     val doneLabel = stringResource(R.string.download_done)
     val colors = LocalIgloColors.current
     val scheme = MaterialTheme.colorScheme
@@ -68,7 +73,6 @@ internal fun BrowseRow(
                 val details = listOfNotNull(
                     subtitle?.takeIf(String::isNotBlank),
                     pluralStringResource(R.plurals.library_track_count, tracks, tracks),
-                    albums?.let { pluralStringResource(R.plurals.library_album_count, it, it) },
                 )
                 Text(
                     details.joinToString(" · "),

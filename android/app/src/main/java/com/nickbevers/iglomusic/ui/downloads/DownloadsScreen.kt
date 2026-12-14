@@ -63,7 +63,7 @@ internal fun DownloadsScreen(
     LazyColumn(
         state = scroll,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(IgloSpacing.pageMargin),
+        contentPadding = PaddingValues(horizontal = IgloSpacing.pageMargin, vertical = IgloSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
     ) {
         item("heading") {

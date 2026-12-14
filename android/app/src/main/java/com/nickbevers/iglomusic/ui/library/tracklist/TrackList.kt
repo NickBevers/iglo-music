@@ -74,6 +74,7 @@ internal fun LazyGridScope.trackList(
             TrackDownloadMenu(
                 track.id, track.title, track.artist, track.album, downloads, trackDownloads,
                 menuState = menu,
+                showButton = false,
                 cover = trackCover(covers, client, track.albumId, downloads.repository, 56.dp),
                 onQueueAdd = { next -> playback.add(next, index) },
                 onPlaylistAdd = { onPlaylistAdd(track) },

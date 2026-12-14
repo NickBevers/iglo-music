@@ -10,6 +10,8 @@
     <string name="cancel_action">Cancel</string>
     <string name="settings_action">Settings</string>
     <string name="settings_title">Settings</string>
+    <string name="settings_playback_heading">Playback</string>
+    <string name="settings_history_heading">Listening history</string>
     <string name="theme_label">Theme</string>
     <string name="theme_system_short">System</string>
     <string name="theme_light_short">Light</string>

@@ -4,12 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,12 +40,12 @@ internal fun HomeSectionHeading(section: HomeSection, canPlay: Boolean = true, o
         )
         if (onPlayAll != null) {
             val label = stringResource(R.string.home_play_all_section, title)
-            OutlinedButton(
+            TextButton(
                 onClick = onPlayAll,
                 enabled = canPlay,
-                modifier = Modifier.minimumInteractiveComponentSize().height(36.dp)
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .semantics { contentDescription = label },
-                contentPadding = PaddingValues(horizontal = IgloSpacing.sm),
+                contentPadding = PaddingValues(horizontal = IgloSpacing.md),
             ) {
                 Text(
                     stringResource(R.string.home_play_all), Modifier.clearAndSetSemantics {},

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
@@ -66,7 +68,7 @@ internal fun TrackRow(
     ) {
         if (!first) HorizontalDivider(color = colors.outlineVariant)
         Row(
-            Modifier.fillMaxWidth().padding(end = IgloSpacing.xs),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val play = playback.play
@@ -99,19 +101,27 @@ internal fun TrackRow(
                     val state = listOfNotNull(nowPlaying.takeIf { playback.nowPlaying }, statusDescription)
                     if (state.isNotEmpty()) stateDescription = state.joinToString(". ")
                 }.alpha(if (unavailable == null) 1f else 0.72f)
-                    .heightIn(min = 52.dp).padding(horizontal = IgloSpacing.md, vertical = 2.dp),
+                    .heightIn(min = 48.dp).padding(IgloSpacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (number != null) {
-                    Text(
-                        number.toString(),
-                        Modifier.widthIn(min = 20.dp),
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            number.toString(),
+                            Modifier.widthIn(min = 16.dp),
+                            color = scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                            textAlign = TextAlign.Center,
+                        )
+                        cover?.invoke()
+                    }
+                } else {
+                    cover?.invoke()
                 }
-                cover?.invoke()
                 Column(Modifier.weight(1f)) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
@@ -163,6 +173,11 @@ internal fun TrackRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+            if (onOpenMenu != null) {
+                IconButton(onClick = onOpenMenu, modifier = Modifier.size(48.dp)) {
+                    Icon(painterResource(R.drawable.ic_more_vert), menuLabel, Modifier.size(20.dp))
                 }
             }
             menu()

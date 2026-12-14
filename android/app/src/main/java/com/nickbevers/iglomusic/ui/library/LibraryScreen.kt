@@ -1,6 +1,11 @@
 package com.nickbevers.iglomusic.ui.library
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -9,7 +14,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -21,7 +29,6 @@ import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
-import com.nickbevers.iglomusic.library.model.Artist
 import com.nickbevers.iglomusic.ui.albumgrid.AlbumGrid
 import com.nickbevers.iglomusic.ui.albumgrid.albums
 import com.nickbevers.iglomusic.ui.albumgrid.fullWidth
@@ -33,7 +40,8 @@ import com.nickbevers.iglomusic.ui.browsing.LibrarySyncRefresh
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.library.browsechips.BrowseChips
-import com.nickbevers.iglomusic.ui.library.browserow.BrowseRow
+import com.nickbevers.iglomusic.ui.library.artistrow.ArtistRow
+import com.nickbevers.iglomusic.ui.library.genrecard.GenreCard
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
 import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineLibraryNotice
 import com.nickbevers.iglomusic.ui.library.songcontrols.SongControls
@@ -93,7 +101,14 @@ internal fun LibraryScreen(
         }
         LibraryCategory.ARTISTS -> model.artists.gridContent(onConnect) {
             if (it.data.isEmpty()) emptyMessage(R.string.library_no_artists)
-            artistRows(it.data, completePins, onDetail)
+            fullWidthItems(it.data, key = { entry -> "artist:${entry.artist.id}" }) { entry ->
+                val artist = entry.artist
+                val albumId = entry.firstAlbum?.takeIf { album -> it.offline || album.cover != null }?.id
+                ArtistRow(
+                    artist.name, artist.tracks, artist.albums, albumId, it.client, covers, downloads.repository,
+                    downloaded = (PinKind.ARTIST to artist.id) in completePins,
+                ) { onDetail(DetailKind.ARTIST, artist.id) }
+            }
         }
         LibraryCategory.ALBUMS -> model.albums.gridContent(onConnect) { loaded ->
             if (loaded.data.isEmpty()) emptyMessage(R.string.library_no_albums)
@@ -103,11 +118,8 @@ internal fun LibraryScreen(
         }
         LibraryCategory.GENRES -> model.genres.gridContent(onConnect) {
             if (it.data.isEmpty()) emptyMessage(R.string.library_no_genres)
-            fullWidthItems(it.data, key = { genre -> "genre:${genre.id}" }) { genre ->
-                val name = genre.name.ifBlank { stringResource(R.string.offline_library_unknown_genre) }
-                BrowseRow(name, genre.tracks, genre.albums) {
-                    onDetail(DetailKind.GENRE, genre.id)
-                }
+            items(it.data, key = { genre -> "genre:${genre.id}" }) { genre ->
+                GenreCard(genre) { onDetail(DetailKind.GENRE, genre.id) }
             }
         }
         LibraryCategory.PLAYLISTS -> {
@@ -121,24 +133,32 @@ internal fun LibraryScreen(
     LaunchedEffect(scrollToTop, resultsScroll) {
         scrollToTop.collect { resultsScroll.requestScrollToItem(0) }
     }
-    AlbumGrid(state = resultsScroll) {
-        fullWidth("library-categories") {
-            BrowseChips(
-                category, model::select,
-                trailing = if (category == LibraryCategory.SONGS) {
-                    {
-                        SongControls(sort, onSort = {
+    val columns = when (category) {
+        LibraryCategory.ALBUMS, LibraryCategory.GENRES -> 3
+        else -> null
+    }
+    BoxWithConstraints {
+        val scrollWidth = maxWidth
+        AlbumGrid(state = resultsScroll, columnCount = columns, topPadding = 0.dp) {
+            fullWidth("library-categories") {
+                BrowseChips(category, model::select, Modifier.requiredWidth(scrollWidth)) {
+                    when (category) {
+                        LibraryCategory.SONGS -> SongControls(sort, onSort = {
                             if (it != sort) songScroll.requestScrollToItem(0)
                             model.sortSongs(it)
                         })
+                        LibraryCategory.PLAYLISTS -> IconButton(onClick = { playlists.newPlaylist() }) {
+                            Icon(painterResource(R.drawable.ic_add), stringResource(R.string.playlist_new))
+                        }
+                        else -> Unit
                     }
-                } else null,
-            )
+                }
+            }
+            results.notice?.let { notice ->
+                fullWidth("offline-notice") { OfflineLibraryNotice(notice.message, notice.retry) }
+            }
+            results.items(this)
         }
-        results.notice?.let { notice ->
-            fullWidth("offline-notice") { OfflineLibraryNotice(notice.message, notice.retry) }
-        }
-        results.items(this)
     }
 }
 
@@ -168,18 +188,6 @@ private fun <T> LibraryState<T>.gridContent(
     }
     else -> LibraryGridContent {
         fullWidth("library-status") { LoadStatus(this@gridContent, onConnect, onRetry) }
-    }
-}
-
-private fun LazyGridScope.artistRows(
-    artists: List<Artist>,
-    completePins: Set<Pair<PinKind, String>>,
-    onDetail: (DetailKind, String) -> Unit,
-) {
-    fullWidthItems(artists, key = { "artist:${it.id}" }) { artist ->
-        BrowseRow(artist.name, artist.tracks, artist.albums, downloaded = (PinKind.ARTIST to artist.id) in completePins) {
-            onDetail(DetailKind.ARTIST, artist.id)
-        }
     }
 }
 

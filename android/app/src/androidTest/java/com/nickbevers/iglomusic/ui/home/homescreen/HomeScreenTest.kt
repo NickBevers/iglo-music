@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.nickbevers.iglomusic.MainActivity
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryAddress
+import com.nickbevers.iglomusic.ui.library.SearchTestServer
 import com.nickbevers.iglomusic.withTestLibraryConnection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,6 +46,35 @@ class HomeScreenTest {
             } while (SystemClock.uptimeMillis() < deadline)
             error("The offline notice was missing.")
         }
+    }
+
+    @Test
+    fun albumTileLongPressOpensItsSheetBeforeNavigation() = SearchTestServer(withAddedDates = true).use { server ->
+        withTestLibraryConnection(server.address) {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val tile = awaitNode { node ->
+                    node.isLongClickable && node.contentDescription?.toString()?.contains("Record") == true
+                }
+                assertTrue(tile.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+                val open = awaitNode { node ->
+                    val label = context.getString(R.string.item_go_to_album)
+                    node.isClickable && (node.text?.toString() == label || node.contentDescription?.toString() == label)
+                }
+                assertTrue(open.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                awaitNode { node -> node.text?.toString() == "Album detail" }
+            }
+        }
+    }
+
+    private fun awaitNode(matches: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        do {
+            descendants(automation.rootInActiveWindow).firstOrNull(matches)?.let { return it }
+            SystemClock.sleep(50)
+        } while (SystemClock.uptimeMillis() < deadline)
+        error("The expected accessibility node was missing.")
     }
 
     private fun descendants(node: AccessibilityNodeInfo?): Sequence<AccessibilityNodeInfo> = sequence {

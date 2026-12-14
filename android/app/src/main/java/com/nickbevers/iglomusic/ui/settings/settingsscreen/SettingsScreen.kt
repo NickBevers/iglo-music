@@ -1,14 +1,19 @@
-package com.nickbevers.iglomusic.ui.settings.settingsdialog
+package com.nickbevers.iglomusic.ui.settings.settingsscreen
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -28,7 +33,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.ui.Appearance
-import com.nickbevers.iglomusic.ui.dialog.IgloDialog
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.downloadsummary.DownloadSpaceUsed
 import com.nickbevers.iglomusic.ui.downloads.downloadsyncstatus.DownloadSyncStatus
@@ -37,20 +41,23 @@ import com.nickbevers.iglomusic.ui.settings.mobiledata.MobileDataSetting
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 @Composable
-internal fun SettingsDialog(
+internal fun SettingsScreen(
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit,
     downloads: DownloadsViewModel,
-    onDismiss: () -> Unit,
 ) {
-    IgloDialog(R.string.settings_title, onDismiss) {
-        val scheme = MaterialTheme.colorScheme
-        Column {
-            Text(
-                text = stringResource(R.string.theme_label),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() }.padding(bottom = IgloSpacing.sm),
-            )
+    val app = LocalContext.current.applicationContext as IgloMusicApplication
+    val streaming = app.streamingSettings
+    val streamOnMobileData by streaming.streamOnMobileData.collectAsStateWithLifecycle()
+    val allowed by downloads.downloadOnMobileData.collectAsStateWithLifecycle()
+    val saving by downloads.savingMobileData.collectAsStateWithLifecycle()
+    val scheme = MaterialTheme.colorScheme
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(IgloSpacing.pageMargin),
+        verticalArrangement = Arrangement.spacedBy(IgloSpacing.xl),
+    ) {
+        SettingsSection(R.string.theme_label) {
             Column(Modifier.selectableGroup()) {
                 for (theme in Appearance.entries) {
                     val selected = appearance == theme
@@ -78,34 +85,40 @@ internal fun SettingsDialog(
                 }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
-            Text(
-                text = stringResource(R.string.download_settings_heading),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() },
-            )
+        SettingsSection(R.string.download_settings_heading) {
             DownloadSpaceUsed(downloads)
             DownloadSyncStatus(downloads)
+            MobileDataSetting(
+                R.string.download_mobile_data,
+                R.string.download_mobile_data_explanation,
+                allowed,
+                !saving,
+                downloads::setDownloadOnMobileData,
+            )
         }
-        val allowed by downloads.downloadOnMobileData.collectAsStateWithLifecycle()
-        val saving by downloads.savingMobileData.collectAsStateWithLifecycle()
-        MobileDataSetting(
-            R.string.download_mobile_data,
-            R.string.download_mobile_data_explanation,
-            allowed,
-            !saving,
-            downloads::setDownloadOnMobileData,
+        SettingsSection(R.string.settings_playback_heading) {
+            MobileDataSetting(
+                R.string.stream_mobile_data,
+                R.string.stream_mobile_data_explanation,
+                streamOnMobileData,
+                true,
+                streaming::setStreamOnMobileData,
+            )
+        }
+        SettingsSection(R.string.settings_history_heading) {
+            ClearHistorySetting(app.listeningHistory)
+        }
+    }
+}
+
+@Composable
+private fun SettingsSection(@StringRes title: Int, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm)) {
+        Text(
+            text = stringResource(title),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
         )
-        val app = LocalContext.current.applicationContext as IgloMusicApplication
-        val streaming = app.streamingSettings
-        val streamOnMobileData by streaming.streamOnMobileData.collectAsStateWithLifecycle()
-        MobileDataSetting(
-            R.string.stream_mobile_data,
-            R.string.stream_mobile_data_explanation,
-            streamOnMobileData,
-            true,
-            streaming::setStreamOnMobileData,
-        )
-        ClearHistorySetting(app.listeningHistory)
+        content()
     }
 }

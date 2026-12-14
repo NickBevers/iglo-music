@@ -85,7 +85,7 @@ internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, covers:
                         if (announcement.isNotEmpty()) stateDescription = announcement
                         liveRegion = LiveRegionMode.Polite
                     }
-                    .padding(start = IgloSpacing.md, top = IgloSpacing.md, bottom = IgloSpacing.md),
+                    .padding(IgloSpacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -131,8 +131,9 @@ internal fun DownloadRow(item: PinEntity, downloads: DownloadsViewModel, covers:
                     modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_download_more),
+                        painterResource(R.drawable.ic_more_vert),
                         menuLabel,
+                        Modifier.size(20.dp),
                     )
                 }
                 DownloadMenu(item, downloads, covers, null, state, expanded, { expanded = false }, R.string.download_refresh)

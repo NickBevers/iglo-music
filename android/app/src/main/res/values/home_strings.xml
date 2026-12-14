@@ -12,6 +12,7 @@
     <string name="home_play_all_section">Play all, %1$s</string>
     <string name="home_album">Album</string>
     <string name="home_playlist">Playlist</string>
+    <string name="home_open_playlist">Go to playlist</string>
     <string name="home_artist">Artist</string>
     <string name="home_song">Song</string>
     <string name="home_no_downloads">No downloaded songs yet.</string>

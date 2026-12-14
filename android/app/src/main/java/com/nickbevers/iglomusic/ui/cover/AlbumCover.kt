@@ -31,7 +31,7 @@ import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 
 @Composable
 internal fun AlbumCover(
-    loader: CoverLoader,
+    loader: CoverLoader?,
     client: LibraryClient?,
     albumId: String?,
     description: String?,
@@ -48,7 +48,7 @@ internal fun AlbumCover(
         contentAlignment = Alignment.Center,
     ) {
         val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
-        val bitmap = if (albumId == null) null else key(client, albumId, pixels, offline) {
+        val bitmap = if (albumId == null || loader == null) null else key(client, albumId, pixels, offline) {
             val image by produceState(loader.cached(client, albumId, pixels, offline != null)) {
                 value = loader.load(client, albumId, pixels, offline)
             }

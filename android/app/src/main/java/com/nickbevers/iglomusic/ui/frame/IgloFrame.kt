@@ -88,7 +88,7 @@ import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.search.RecentSearchStore
 import com.nickbevers.iglomusic.ui.search.SearchScreen
 import com.nickbevers.iglomusic.ui.search.SearchViewModel
-import com.nickbevers.iglomusic.ui.settings.settingsdialog.SettingsDialog
+import com.nickbevers.iglomusic.ui.settings.settingsscreen.SettingsScreen
 import com.nickbevers.iglomusic.ui.playlists.PlaylistEvent
 import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
 import com.nickbevers.iglomusic.ui.playlists.playlistdetail.PlaylistDetailScreen
@@ -106,6 +106,7 @@ object Routes {
     const val SEARCH_GRAPH = "search_graph"
     const val LIBRARY = "library"
     const val DOWNLOADS = "downloads"
+    const val SETTINGS = "settings"
     const val CONNECT = "connect"
     const val PLAYER_CONNECT = "player_connect"
 }
@@ -115,8 +116,6 @@ internal enum class Tab(val graph: String, val root: String, val label: Int, val
     LIBRARY("library_tab", Routes.LIBRARY, R.string.library_tab, R.drawable.ic_tab_library),
     DOWNLOADS("downloads_tab", Routes.DOWNLOADS, R.string.downloads_tab, R.drawable.ic_tab_downloads),
 }
-
-private enum class FrameDialog { SETTINGS, HELP }
 
 private val playerAnchors = listOf(0f, 1f)
 
@@ -244,12 +243,13 @@ internal fun IgloFrame(
     val currentTab = Tab.entries.firstOrNull { tab ->
         destination?.hierarchy?.any { it.route == tab.graph } == true
     }
+    val settings = destination?.route == Routes.SETTINGS
     val searching = destination?.route == Routes.SEARCH
     val inSearch = destination?.hierarchy?.any { it.route == Routes.SEARCH_GRAPH } == true
     var tabHistory by rememberSaveable(
         stateSaver = listSaver<List<String>, String>(save = { it }, restore = { it }),
     ) { mutableStateOf(emptyList()) }
-    var dialog by rememberSaveable { mutableStateOf<FrameDialog?>(null) }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
     var connectFromMenu by rememberSaveable { mutableStateOf(false) }
 
     fun openTab(previousGraph: String, nextGraph: String) {
@@ -307,7 +307,7 @@ internal fun IgloFrame(
     val showBack = when {
         currentTab != null -> destination?.route != currentTab.root
         destination?.route == Routes.CONNECT -> connectFromMenu && navController.previousBackStackEntry != null
-        destination?.route == Routes.PLAYER_CONNECT || inSearch -> true
+        settings || destination?.route == Routes.PLAYER_CONNECT || inSearch -> true
         else -> false
     }
 
@@ -347,14 +347,19 @@ internal fun IgloFrame(
         snackbarHost = { if (!showNowPlaying) SnackbarHost(snackbar) },
         topBar = {
             if (!searching) FrameTopBar(
-                title = if (currentTab == Tab.LIBRARY) R.string.library_tab else R.string.app_name,
+                title = when {
+                    settings -> R.string.settings_title
+                    currentTab == Tab.LIBRARY -> R.string.library_tab
+                    else -> R.string.app_name
+                },
                 onSearch = if (currentTab != null) {
                     { navController.navigate(Routes.SEARCH_GRAPH) { launchSingleTop = true } }
                 } else null,
                 showBack = showBack,
+                showMenu = !settings,
                 onBack = ::goBack,
-                onSettings = { dialog = FrameDialog.SETTINGS },
-                onHelp = { dialog = FrameDialog.HELP },
+                onSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                onHelp = { showHelp = true },
                 onConnect = { openConnect(fromMenu = true) },
                 onOutput = output::open,
             )
@@ -505,6 +510,9 @@ internal fun IgloFrame(
                 }
                 detailPages(Routes.SEARCH)
             }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(appearance, onAppearanceChange, downloads)
+            }
             composable(Routes.PLAYER_CONNECT) { playerEntry ->
                 val scanFromLibrary = playerEntry.savedStateHandle.contains(SCAN_FROM_LIBRARY)
                 val draftAway = playerEntry.savedStateHandle.get<String>(SCAN_FROM_LIBRARY)
@@ -585,15 +593,13 @@ internal fun IgloFrame(
 
     PlaylistDialogHost(playlists, downloads.repository)
 
-    when (dialog) {
-        FrameDialog.SETTINGS -> SettingsDialog(appearance, onAppearanceChange, downloads) { dialog = null }
-        FrameDialog.HELP -> HelpDialog { dialog = null }
-        null -> Unit
-    }
+    if (showHelp) HelpDialog { showHelp = false }
 }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.frameTransitionDuration(): Int =
-    if (initialState.destination.route == Routes.SEARCH || targetState.destination.route == Routes.SEARCH) 160 else 700
+    if (initialState.destination.route in fastRoutes || targetState.destination.route in fastRoutes) 160 else 700
+
+private val fastRoutes = setOf(Routes.SEARCH, Routes.SETTINGS)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable

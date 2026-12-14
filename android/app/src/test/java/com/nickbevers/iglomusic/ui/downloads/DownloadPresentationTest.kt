@@ -6,6 +6,7 @@ import com.nickbevers.iglomusic.ui.downloads.downloadstatus.DownloadStatus
 import com.nickbevers.iglomusic.ui.downloads.downloadstatus.status
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,8 +26,14 @@ class DownloadPresentationTest {
 
     @Test
     fun progressCountsSongsAndHandlesAnEmptyTotal() {
-        assertEquals(0.25f, DownloadStatus.Progress(3, 12, R.string.download_progress_count).fraction, 0f)
-        assertEquals(0f, DownloadStatus.Progress(0, 0, R.string.download_progress_count).fraction, 0f)
+        assertEquals(0.25f, DownloadStatus.Progress(3, 12, R.string.download_progress_count).fraction)
+        assertEquals(0f, DownloadStatus.Progress(0, 1, R.string.download_progress_count).fraction)
+        val starting = PinState.Downloading(0, 0, 0).status() as DownloadStatus.Progress
+        assertNull(starting.fraction)
+        assertEquals(R.string.download_song_downloading, starting.announcement)
+        val queued = PinState.Queued(0, 0).status() as DownloadStatus.Progress
+        assertNull(queued.fraction)
+        assertEquals(R.string.download_song_queued, queued.announcement)
     }
 
     @Test

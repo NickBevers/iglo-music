@@ -3,6 +3,7 @@ package com.nickbevers.iglomusic.ui.search
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,6 +14,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
@@ -39,7 +42,9 @@ import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
 import com.nickbevers.iglomusic.ui.playlists.PlaylistViewModel
 import com.nickbevers.iglomusic.ui.search.recentsearches.recentSearches
 import com.nickbevers.iglomusic.ui.search.searchbar.SearchBar
+import com.nickbevers.iglomusic.ui.search.searchempty.SearchEmpty
 import com.nickbevers.iglomusic.ui.search.searchsection.SearchSection
+import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 @Composable
 internal fun SearchScreen(
@@ -106,15 +111,32 @@ internal fun SearchScreen(
         )
         key(matches?.query, expanded) {
             AlbumGrid {
+                if (query.isNotBlank()) {
+                    fullWidth("search-results-heading") {
+                        Text(
+                            stringResource(R.string.search_results_for, matches?.query ?: query.trim()),
+                            Modifier.semantics { heading() }.padding(bottom = IgloSpacing.xs),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    }
+                }
                 when {
-                    query.isBlank() -> recentSearches(recents, model::clearRecents) {
-                        model.updateQuery(it)
-                        finishQuery()
+                    query.isBlank() -> {
+                        if (recents.isEmpty()) {
+                            fullWidth("search-empty") { SearchEmpty() }
+                        } else {
+                            recentSearches(recents, model::clearRecents) {
+                                model.updateQuery(it)
+                                finishQuery()
+                            }
+                        }
                     }
                     loaded == null || groups == null -> fullWidth("search-status") {
                         LoadStatus(result, onConnect, model::retry, announceLoading = false)
                     }
                     else -> {
+                        val visible = expanded?.let(::listOf) ?: groups.visible
+                        if (visible.isEmpty()) emptyMessage(R.string.search_no_results)
                         if (loaded.offline) {
                             fullWidth("search-offline") {
                                 Text(
@@ -123,8 +145,6 @@ internal fun SearchScreen(
                                 )
                             }
                         }
-                        val visible = expanded?.let(::listOf) ?: groups.visible
-                        if (visible.isEmpty()) emptyMessage(R.string.library_no_matches)
                         val limit = if (expanded == null) SEARCH_PREVIEW_SIZE else Int.MAX_VALUE
                         visible.forEach { group ->
                             val seeAll = if (expanded == null) {

@@ -8,12 +8,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -100,12 +104,14 @@ internal fun NowPlaying(
             .semantics { if (player.settledAnchor == 0f) paneTitle = title }
             .pointerInput(Unit) { awaitCancellation() }
             .background(scheme.background)
-            .safeDrawingPadding(),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         Column(
-            Modifier.fillMaxSize().then(
-                if (queueActive) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier,
-            ),
+            Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .then(
+                    if (queueActive) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier,
+                ),
         ) {
             Column(Modifier.fillMaxWidth().weight(1f)) {
                 Row(
@@ -137,9 +143,9 @@ internal fun NowPlaying(
                         Modifier.fillMaxWidth().weight(1f).clipToBounds()
                             .dragOnPull(player, travelPx, onPlayerSettled)
                             .verticalScroll(scroll)
-                            .padding(horizontal = IgloSpacing.pageMargin, vertical = IgloSpacing.lg),
+                            .padding(horizontal = IgloSpacing.pageMargin, vertical = IgloSpacing.xs),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(IgloSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm, Alignment.Bottom),
                     ) {
                         AlbumCover(
                             covers,
@@ -155,7 +161,7 @@ internal fun NowPlaying(
                         )
                         Column(
                             Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
                         ) {
                             Text(
                                 track.title,
@@ -178,7 +184,7 @@ internal fun NowPlaying(
                                     role = Role.Button,
                                     onClick = { onDetail(DetailKind.ALBUM, track.albumId) },
                                 )
-                                Box(albumLink.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                                Box(albumLink.heightIn(min = 48.dp).padding(top = IgloSpacing.sm)) {
                                     Text(
                                         track.album,
                                         color = if (track.albumId.isBlank()) scheme.onSurfaceVariant else scheme.primary,
@@ -246,7 +252,7 @@ internal fun NowPlaying(
                         )
                     }
                 }
-                Spacer(Modifier.height(with(LocalDensity.current) { cardHeight.toDp() } + IgloSpacing.sm * 2))
+                Spacer(Modifier.height(with(LocalDensity.current) { cardHeight.toDp() }))
             }
         }
         if (queueActive) {
@@ -268,6 +274,10 @@ internal fun NowPlaying(
                 modifier = Modifier.matchParentSize(),
             )
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+        )
     }
 }

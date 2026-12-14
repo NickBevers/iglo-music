@@ -15,6 +15,24 @@ class QueueDrawerStateTest {
     private val last = first.copy(id = "c", title = "C")
 
     @Test
+    fun fadesThePreviewOutBeforeShowingTheQueue() {
+        for (step in 0..100) {
+            val position = step / 100f
+            assertEquals(0f, queuePreviewAlpha(position) * queueContentAlpha(position), 0f)
+        }
+        assertEquals(1f, queuePreviewAlpha(1f), 0f)
+        assertEquals(1f, queueContentAlpha(0f), 0f)
+    }
+
+    @Test
+    fun widensTheQueueAfterTheHeightHasGrown() {
+        assertEquals(1f, queueWidthInsetFraction(1f), 0f)
+        assertEquals(1f, queueWidthInsetFraction(0.5f), 0f)
+        assertEquals(0.5f, queueWidthInsetFraction(0.175f), 0f)
+        assertEquals(0f, queueWidthInsetFraction(0f), 0f)
+    }
+
+    @Test
     fun keepsHistoryAndUsesTheCurrentIndexEvenForDuplicates() {
         val queue = listOf(first, current, current, last)
         val state = PlaybackState(queue = queue, currentIndex = 2)

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="library_connection_or">or</string>
     <string name="library_scan_tv_code">Scan the TV\'s code</string>
     <string name="library_home_address">Home address</string>
     <string name="library_away_address">Away address (optional)</string>
@@ -38,6 +39,7 @@
     <string name="library_artists">Artists</string>
     <string name="library_albums">Albums</string>
     <string name="library_genres">Genres</string>
+    <string name="library_genre_count">%d</string>
     <string name="library_playlists">Playlists</string>
     <string name="library_tracks">Tracks</string>
     <string name="library_no_artists">No artists here yet.</string>

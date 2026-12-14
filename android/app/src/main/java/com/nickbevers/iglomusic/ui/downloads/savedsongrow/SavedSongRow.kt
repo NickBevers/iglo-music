@@ -69,6 +69,7 @@ internal fun SavedSongRow(
             downloaded = song.state == DownloadState.DONE,
             onQueueAdd = onQueueAdd, onPlaylistAdd = onPlaylistAdd, showRefresh = true, onOpenAlbum = onOpenAlbum,
             menuState = menu,
+            showButton = false,
         )
     }
 }

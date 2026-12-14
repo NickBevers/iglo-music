@@ -3,6 +3,7 @@ package com.nickbevers.iglomusic.ui.downloads.downloadstatus
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -23,7 +24,7 @@ import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 internal sealed interface DownloadStatus {
     data class Label(@StringRes val text: Int, @DrawableRes val icon: Int) : DownloadStatus
     data class Progress(val done: Int, val total: Int, @StringRes val announcement: Int) : DownloadStatus {
-        val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+        val fraction: Float? get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
     }
     data class Failure(val reason: String) : DownloadStatus
 }
@@ -32,15 +33,23 @@ internal fun PinState.status(): DownloadStatus = when (this) {
     PinState.None -> DownloadStatus.Label(R.string.download_action, R.drawable.ic_tab_downloads)
     PinState.Unavailable -> DownloadStatus.Label(R.string.download_song_unavailable, R.drawable.ic_download_warning)
     PinState.Done -> DownloadStatus.Label(R.string.download_done, R.drawable.ic_download_done)
-    is PinState.Queued -> DownloadStatus.Progress(done, total, R.string.download_queued_announcement)
-    is PinState.Downloading -> DownloadStatus.Progress(done, total, R.string.download_progress_count)
+    is PinState.Queued -> DownloadStatus.Progress(
+        done, total, if (total > 0) R.string.download_queued_announcement else R.string.download_song_queued,
+    )
+    is PinState.Downloading -> DownloadStatus.Progress(
+        done, total, if (total > 0) R.string.download_progress_count else R.string.download_song_downloading,
+    )
     is PinState.Failed -> DownloadStatus.Failure(reason)
 }
 
 @Composable
 internal fun DownloadStatus.announcement(): String = when (this) {
     is DownloadStatus.Label -> stringResource(text)
-    is DownloadStatus.Progress -> stringResource(announcement, done, total)
+    is DownloadStatus.Progress -> if (total > 0) {
+        stringResource(announcement, done, total)
+    } else {
+        stringResource(announcement)
+    }
     is DownloadStatus.Failure -> stringResource(R.string.download_failed_announcement, reason)
 }
 
@@ -48,7 +57,11 @@ internal fun DownloadStatus.announcement(): String = when (this) {
 internal fun DownloadStatusLabel(status: DownloadStatus) {
     val label = when (status) {
         is DownloadStatus.Label -> stringResource(status.text)
-        is DownloadStatus.Progress -> stringResource(R.string.download_progress_count, status.done, status.total)
+        is DownloadStatus.Progress -> if (status.total > 0) {
+            stringResource(R.string.download_progress_count, status.done, status.total)
+        } else {
+            status.announcement()
+        }
         is DownloadStatus.Failure -> status.reason
     }
     Row(
@@ -64,11 +77,36 @@ internal fun DownloadStatusLabel(status: DownloadStatus) {
 @Composable
 internal fun DownloadStatusIcon(status: DownloadStatus, modifier: Modifier = Modifier) {
     when (status) {
-        is DownloadStatus.Progress -> CircularProgressIndicator(
-            progress = { status.fraction },
-            modifier = modifier.clearAndSetSemantics {},
-            strokeWidth = 2.dp,
-        )
+        is DownloadStatus.Progress -> {
+            val fraction = status.fraction
+            val scheme = MaterialTheme.colorScheme
+            Box(modifier.clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                val ring = Modifier.matchParentSize()
+                if (fraction == null) {
+                    CircularProgressIndicator(
+                        modifier = ring,
+                        color = scheme.primary,
+                        trackColor = scheme.outline,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        progress = { fraction },
+                        modifier = ring,
+                        color = scheme.primary,
+                        trackColor = scheme.outline,
+                        strokeWidth = 2.dp,
+                        gapSize = 0.dp,
+                    )
+                }
+                Icon(
+                    painterResource(R.drawable.ic_tab_downloads),
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = scheme.onSurface,
+                )
+            }
+        }
         else -> Icon(
             painterResource(
                 when (status) {

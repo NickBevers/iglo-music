@@ -52,7 +52,7 @@ internal fun SearchBar(
     }
     val label = stringResource(R.string.search_action)
     Row(
-        Modifier.fillMaxWidth().padding(end = IgloSpacing.pageMargin, bottom = IgloSpacing.sm),
+        Modifier.fillMaxWidth().padding(end = IgloSpacing.pageMargin),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = {

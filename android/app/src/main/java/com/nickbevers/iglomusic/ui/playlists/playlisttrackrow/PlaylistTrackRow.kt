@@ -84,6 +84,7 @@ internal fun PlaylistTrackRow(
         TrackDownloadMenu(
             entry.trackId, entry.title, entry.artist, entry.album, downloads, trackDownloads,
             menuState = menu,
+            showButton = false,
             cover = trackCover(covers, client, entry.albumId, downloads.repository, 56.dp),
             onQueueAdd = if (track != null) ({ next -> playback.add(next, index) }) else null,
             onPlaylistAdd = track?.let { { model.add(it) } },

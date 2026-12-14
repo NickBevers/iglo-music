@@ -1,6 +1,8 @@
 package com.nickbevers.iglomusic.ui.library.detail
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -39,7 +41,6 @@ import com.nickbevers.iglomusic.ui.library.emptyMessage
 import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineLibraryNotice
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
 import com.nickbevers.iglomusic.ui.library.trackrow.trackCover
-import com.nickbevers.iglomusic.ui.loadpanel.LoadPanel
 import com.nickbevers.iglomusic.ui.loadpanel.LoadStatus
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
@@ -87,11 +88,12 @@ internal fun LibraryDetailScreen(
     )
 
     if (fallback != null) {
-        AlbumGrid {
-            fullWidth("saved-heading") { ScreenHeading(fallback.title) }
+        AlbumGrid(topPadding = 0.dp) {
+            if (kind != DetailKind.ARTIST) fullWidth("saved-heading") { ScreenHeading(fallback.title) }
             fullWidth("saved-play-actions") {
                 PlayActions(
                     playback.canStart, playback::start,
+                    title = fallback.title.takeIf { kind == DetailKind.ARTIST },
                     download = { DownloadButton(fallback, downloads, covers, iconOnly = true) },
                     more = {
                         QueueMoreButton(
@@ -114,10 +116,16 @@ internal fun LibraryDetailScreen(
         return
     }
 
-    LoadPanel(state, onConnect, model.detail::retry) { loaded ->
+    if (loaded == null) {
+        LoadStatus(
+            state, onConnect, model.detail::retry,
+            Modifier.verticalScroll(rememberScrollState())
+                .padding(horizontal = IgloSpacing.pageMargin, vertical = IgloSpacing.sm),
+        )
+    } else {
         val completePins by downloads.repository.completePins.collectAsStateWithLifecycle(emptySet())
         val offline = downloads.repository.takeIf { loaded.offline }
-        AlbumGrid {
+        AlbumGrid(topPadding = 0.dp) {
             loaded.notice?.let { message ->
                 fullWidth("offline-notice") { OfflineLibraryNotice(message, model.detail::retry) }
             }
@@ -125,10 +133,11 @@ internal fun LibraryDetailScreen(
                 is LibraryDetail.Albums -> {
                     val showTracks = page.localTracks != null || kind == DetailKind.ARTIST
                     val title = page.title.ifBlank { unknownGenre }
-                    fullWidth("detail-heading") { ScreenHeading(title) }
+                    if (kind != DetailKind.ARTIST) fullWidth("detail-heading") { ScreenHeading(title) }
                     fullWidth("group-play-actions") {
                         PlayActions(
                             playback.canStart, playback::start,
+                            title = title.takeIf { kind == DetailKind.ARTIST },
                             download = {
                                 if (kind == DetailKind.ARTIST) {
                                     DownloadButton(
@@ -204,9 +213,10 @@ internal fun LibraryDetailScreen(
                 null -> {
                     savedPin?.let { pin ->
                         fullWidth("saved-heading") {
-                            ScreenHeading(pin.title)
+                            if (kind != DetailKind.ARTIST) ScreenHeading(pin.title)
                             PlayActions(
                                 playback.canStart, playback::start,
+                                title = pin.title.takeIf { kind == DetailKind.ARTIST },
                                 download = {
                                     DownloadButton(pin, downloads, covers, loaded.client,
                                         allowDownload = !loaded.offline, iconOnly = true)

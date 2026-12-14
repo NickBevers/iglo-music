@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryCatalog
+import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.library.SongIndex
 import com.nickbevers.iglomusic.library.SongSort
 import com.nickbevers.iglomusic.library.model.Album
@@ -60,7 +61,15 @@ internal class LibraryViewModel(
         state.mapLoaded { index -> withContext(Dispatchers.Default) { index.sortedTracks(sort) } }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
 
-    val artists = LibraryLoad<List<Artist>>(viewModelScope, offline) { artists() }
+    val artists = LibraryLoad(viewModelScope, offline) {
+        val entries = artists()
+        val firstAlbums = if (entries.isEmpty()) emptyMap() else try {
+            firstAlbumsByArtist(albums())
+        } catch (_: LibraryError) {
+            emptyMap()
+        }
+        entries.map { artist -> ArtistEntry(artist, firstAlbums[artist.id]) }
+    }
     val albums = LibraryLoad<List<Album>>(viewModelScope, offline) { albums() }
     val genres = LibraryLoad<List<Genre>>(viewModelScope, offline) { genres() }
 
@@ -163,4 +172,14 @@ private inline fun <T, R> LibraryState<T>.mapLoaded(map: (T) -> R): LibraryState
     LibraryState.NeedsConnection -> LibraryState.NeedsConnection
     LibraryState.Loading -> LibraryState.Loading
     is LibraryState.Error -> this
+}
+
+
+internal data class ArtistEntry(val artist: Artist, val firstAlbum: Album?)
+
+internal fun firstAlbumsByArtist(albums: List<Album>): Map<String, Album> = buildMap {
+    for (album in albums) {
+        val first = get(album.artistId)
+        if (first == null || album.year > first.year) put(album.artistId, album)
+    }
 }

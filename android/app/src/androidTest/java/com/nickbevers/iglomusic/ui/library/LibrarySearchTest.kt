@@ -2,6 +2,7 @@ package com.nickbevers.iglomusic.ui.library
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -43,6 +44,20 @@ class LibrarySearchTest {
             click(context.getString(R.string.search_action))
             awaitNode { it.isEditable }
         }
+    }
+
+    @Test
+    fun searchShowsAnEmptyPromptThenAHeadingAndNoResults() = withSearchServer { server ->
+        server.emptySearch.set(true)
+        click(context.getString(R.string.search_action))
+        awaitNode { it.hasLabel(context.getString(R.string.search_empty_hint)) }
+        enterQuery("Silence")
+        val results = context.getString(R.string.search_results_for, "Silence")
+        val noResults = awaitNode { it.hasLabel(context.getString(R.string.search_no_results)) }
+        val heading = awaitNode { it.hasLabel(results) }
+        val headingBounds = Rect().also(heading::getBoundsInScreen)
+        val messageBounds = Rect().also(noResults::getBoundsInScreen)
+        assertTrue(headingBounds.bottom <= messageBounds.top)
     }
 
     @Test
@@ -112,6 +127,10 @@ class LibrarySearchTest {
 
     private fun searchFor(query: String) {
         click(context.getString(R.string.search_action))
+        enterQuery(query)
+    }
+
+    private fun enterQuery(query: String) {
         val field = awaitNode { it.isEditable }
         val value = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)

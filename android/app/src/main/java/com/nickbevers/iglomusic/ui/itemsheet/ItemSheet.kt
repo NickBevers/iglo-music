@@ -52,7 +52,7 @@ internal fun ItemSheet(
             val downloadedLabel = if (downloaded) stringResource(R.string.download_done) else null
             val announcement = listOfNotNull(title, subtitle?.takeIf(String::isNotBlank), downloadedLabel).joinToString(". ")
             Row(
-                Modifier.fillMaxWidth().padding(bottom = IgloSpacing.md).clearAndSetSemantics {
+                Modifier.fillMaxWidth().padding(bottom = IgloSpacing.sm).clearAndSetSemantics {
                     heading()
                     contentDescription = announcement
                 },
@@ -88,7 +88,7 @@ internal fun ItemSheet(
     ) {
         if (tiles.isNotEmpty()) item("tiles") {
             Row(
-                Modifier.fillMaxWidth().padding(vertical = IgloSpacing.md).height(IntrinsicSize.Max),
+                Modifier.fillMaxWidth().padding(vertical = IgloSpacing.sm).height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
             ) {
                 tiles.forEach { action -> ItemTile(action, Modifier.weight(1f), onDismiss) }
@@ -117,8 +117,8 @@ private fun ItemTile(action: ItemAction, modifier: Modifier, onDismiss: () -> Un
 @Composable
 private fun ItemActionRow(action: ItemAction, onDismiss: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).actionClick(action, onDismiss)
-            .padding(horizontal = IgloSpacing.sm),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).actionClick(action, onDismiss)
+            .padding(horizontal = IgloSpacing.sm, vertical = IgloSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(IgloSpacing.md),
     ) {

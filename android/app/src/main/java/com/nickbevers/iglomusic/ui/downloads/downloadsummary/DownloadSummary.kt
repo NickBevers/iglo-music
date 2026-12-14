@@ -27,18 +27,24 @@ import com.nickbevers.iglomusic.ui.theme.IgloSpacing
 
 // One short line under the heading. The space used and the sync state live in Settings.
 @Composable
-internal fun DownloadSummary(downloads: DownloadsViewModel, doneSongs: Int) {
+internal fun DownloadSummary(
+    downloads: DownloadsViewModel,
+    @Suppress("UNUSED_PARAMETER") doneSongs: Int,
+) {
     val context = LocalContext.current
     val network = remember(context) { context.getSystemService(ConnectivityManager::class.java).unmeteredNetwork() }
     val unmetered by network.collectAsStateWithLifecycle(null)
     val allowMobileData by downloads.downloadOnMobileData.collectAsStateWithLifecycle()
+    val songCount by downloads.downloadedSongCount.collectAsStateWithLifecycle(initialValue = null)
     val hasPendingPins by downloads.repository.hasPendingPins.collectAsStateWithLifecycle(false)
     Column(verticalArrangement = Arrangement.spacedBy(IgloSpacing.xs)) {
-        Text(
-            pluralStringResource(R.plurals.download_count, doneSongs, doneSongs),
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        songCount?.let { count ->
+            Text(
+                pluralStringResource(R.plurals.download_count, count, count),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (unmetered?.let { waitingForWifi(hasPendingPins, allowMobileData, it) } == true) {
             Text(
                 stringResource(R.string.download_waiting_for_wifi),

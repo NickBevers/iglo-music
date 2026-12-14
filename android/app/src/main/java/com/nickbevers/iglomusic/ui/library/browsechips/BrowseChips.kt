@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -16,14 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -36,56 +29,34 @@ import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 internal fun BrowseChips(
     selected: LibraryCategory,
     onSelect: (LibraryCategory) -> Unit,
+    modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalIgloColors.current
     val scheme = MaterialTheme.colorScheme
-    // The trailing control stays put while the chips scroll under it.
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        val scroll = rememberScrollState()
-        val fade = 24.dp
-        Row(
-            Modifier.weight(1f)
-                // Fade the chips out at the right edge while more of them wait there, so the row reads
-                // as scrolling instead of cut off. The check runs in the draw phase, not on every scroll.
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    if (scroll.canScrollForward) {
-                        val width = fade.toPx()
-                        drawRect(
-                            Brush.horizontalGradient(
-                                listOf(Color.Black, Color.Transparent),
-                                startX = size.width - width,
-                                endX = size.width,
-                            ),
-                            topLeft = Offset(size.width - width, 0f),
-                            size = Size(width, size.height),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    }
-                }
-                .selectableGroup().horizontalScroll(scroll),
-            horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
-        ) {
-            LibraryCategory.entries.forEach { category ->
-                val active = category == selected
-                Box(
-                    Modifier.heightIn(min = 48.dp).selectable(active, role = Role.Tab) { onSelect(category) },
-                    contentAlignment = Alignment.Center,
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .padding(horizontal = IgloSpacing.pageMargin).selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
+    ) {
+        LibraryCategory.entries.forEach { category ->
+            val active = category == selected
+            Box(
+                Modifier.heightIn(min = 48.dp).selectable(active, role = Role.Tab) { onSelect(category) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = IgloRadii.full,
+                    color = if (active) scheme.primary else colors.card,
+                    contentColor = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
+                    border = if (active) null else BorderStroke(1.dp, colors.outline),
                 ) {
-                    Surface(
-                        shape = IgloRadii.full,
-                        color = if (active) scheme.primary else colors.card,
-                        contentColor = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
-                        border = if (active) null else BorderStroke(1.dp, colors.outline),
+                    Box(
+                        Modifier.heightIn(min = 32.dp).padding(horizontal = IgloSpacing.md),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            Modifier.heightIn(min = 32.dp).padding(horizontal = IgloSpacing.md),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(stringResource(category.label), style = MaterialTheme.typography.labelLarge)
-                        }
+                        Text(stringResource(category.label), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

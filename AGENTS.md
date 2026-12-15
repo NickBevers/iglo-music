@@ -9,6 +9,11 @@ that is next.
 
 - `api/`: the types of both APIs. Public, because iglo-home imports it.
   Change a type here and both sides see it; never copy them.
+- `downloader/` holds the download service and its public types. The Iglo-OS
+  manager, agent and development mock import this package.
+- `cmd/iglo-music` runs the [download worker](docs/download-worker.md).
+  Iglo-OS pins this module and builds the binary for the Music container
+  (CT 105) on Linux amd64. The installer and systemd unit stay in Iglo-OS.
 - `cmd/iglo-music-library`: the library service, in the Music container of
   Iglo-OS. Linux amd64. Done.
 - `cmd/iglo-music-player`: the player on the Pi 4. Linux arm64, static, no
@@ -39,13 +44,18 @@ that is next.
 
 - Standard library first. Each dependency needs a reason in the PR, and a
   license that is free and open source.
+- Raise the `iglo-remote` version here before raising it in Iglo-OS.
+  This ensures Iglo-OS builds the worker against a version this repo's
+  CI has tested.
 - No cgo anywhere. The player must build with
   `CGO_ENABLED=0 GOOS=linux GOARCH=arm64`. CI checks it.
 - Keep it light: the player runs on a Pi next to iglo-home, the library
   service in a small container. Measure memory before and after a change that
   could grow it, and write the numbers in the PR.
-- Write state files only when the state changed, and atomically
-  (`library.WriteFileAtomic`).
+- Write state files only when the state changes. Use `library.WriteFileAtomic`.
+  The downloader saves its queue with `worker.Save` from `iglo-remote`
+  because it shares the queue format and admission file with the Iglo-OS
+  agent. Both functions write atomically.
 - Paths from a request never leave the library folder. Test it.
 - Tokens never go to logs, to the phone page or to a file in git.
 - Every request that changes something needs `X-Iglo-Request: 1`.

@@ -1,0 +1,104 @@
+# Music download worker
+
+Iglo-OS pins this module and builds `cmd/iglo-music` as `iglo-music`.
+The worker runs as `iglo-music.service` in the Music container (CT 105).
+The host agent reaches its HTTP API at `127.0.0.1:8788` inside the container.
+For installation and the Music page, see the
+[Iglo-OS Music guide](https://github.com/NickBevers/iglo-os/blob/main/docs/workers.md#music).
+
+## Jobs and sources
+
+Submit up to 50 HTTPS links at once. Each accepted link creates one job.
+The worker reports errors per link and keeps the accepted links in order.
+It treats audio and video as separate jobs for the same link.
+
+| Source | What the worker downloads |
+| --- | --- |
+| YouTube or YouTube Music | One video. The worker ignores playlist details. |
+| Archive.org | An item or one file from an item. Audio prefers original FLAC, then original MP3. |
+| Bandcamp | One track or an album from an artist page. |
+
+Audio keeps the best available source codec where supported. Video jobs
+produce MP4 files with sound at up to 1080p. Each job has 30 minutes and
+selects up to 50 tracks. Each track can last up to 20 minutes and use up to
+512 MiB. The worker rejects live streams.
+
+The worker runs one job at a time. By default the container has two CPU
+cores and 1024 MiB of memory. systemd limits the service to 768 MiB.
+
+## Queue and states
+
+The worker saves the queue and pause setting in
+`/var/lib/iglo-music/queue.json`. It keeps up to 100 jobs. When full, it
+drops the oldest finished entry to make room. If none has finished, it
+rejects new jobs. A link already active or successful in the same mode
+counts as a duplicate while it remains in the queue.
+
+| State | Meaning |
+| --- | --- |
+| `queued` | The job waits its turn. The queue must be active, the host must allow work and the Music share must be mounted. |
+| `vpn` | Waiting for the media VPN and its proxy. |
+| `running` | Downloading, checking files or publishing to the share. |
+| `blocked` | The site refused the VPN request. The job waits for a decision. |
+| `succeeded` | The job shows the path to the published single or album. |
+| `failed` | The job shows a short reason. You can retry it. |
+| `canceled` | The worker stopped the job. You can retry or remove it. |
+
+Move queued jobs up or down to change their start order. A pause or a
+host hold lets active work finish. The agent writes the host decision to
+`/var/lib/iglo-music/admit-until`. A future Unix timestamp allows new work
+until that time. A value of `-1` leaves control to the worker. A missing,
+invalid or expired lease, or a value of `0`, holds new jobs.
+
+Cancel stops the download process group and discards staged files.
+You have 15 seconds to undo a cancellation or removal. Undoing a
+cancellation queues the job again. Removing a finished entry or clearing
+successful jobs leaves the media on the share.
+
+On restart, the worker clears staging and marks interrupted jobs as failed.
+It also fails queued jobs that had approval to run without the VPN.
+Retry and undo start a fresh VPN attempt when they requeue a job.
+
+## Waiting for the VPN
+
+The worker reads `/run/iglo-music-vpn/connection` and uses the media proxy
+on port `8878`. A new job gives the agent up to 30 seconds to refresh stale
+connection details. Waiting jobs resume when the proxy is ready. Proxy
+connection or credential failures allow up to three attempts, with a minute
+to refresh between attempts. If the proxy refuses the destination, the job
+fails immediately.
+
+**Run without VPN** is available when the site blocks the VPN request or
+the agent reports that no VPN is set up. A configured VPN outage keeps the
+job waiting. Approval applies to one attempt for that job. The site can
+see your public IP address. The worker logs the approval without job data.
+
+## Staging and publication
+
+The worker runs yt-dlp in `/var/lib/iglo-music/staging/<job ID>` on SSD.
+Allow extra space for temporary files. It embeds tags and cover art, checks
+file sizes and uses ffprobe to check durations. Every selected album track
+must be present before the worker copies files to the CIFS share.
+
+Under `/data/music`, singles use `audio/Artist/Title.ext` and albums use
+`audio/Artist/Album/NN Title.ext`. Videos follow the same layout under
+`videos/`. Missing names fall back to `Unknown Artist` and a source name
+or ID. The worker normalizes Unicode and replaces characters CIFS forbids.
+
+The worker copies the files into a hidden folder on the share and checks
+the mount again. One exclusive rename publishes the single or the whole
+album. You can no longer cancel once the rename starts. If a name is
+taken, the worker tries a suffix such as ` (2)` and keeps the existing
+media. The worker never changes Jellyfin.
+
+If publication fails or you cancel it, the worker removes the artist
+folder it created for the job if that folder is still empty. At startup,
+the worker removes hidden incoming folders older than 24 hours if the
+share is mounted.
+
+## Progress
+
+`GET /jobs` returns the queue and live progress. `GET /events` signals
+queue changes and track starts and finishes immediately. During a download,
+the worker sends other progress updates at most once every five seconds.
+Progress stays in memory. The worker saves metadata with job state changes.

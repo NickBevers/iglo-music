@@ -48,6 +48,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) { send(w, s.Library.Status()) })
 	mux.HandleFunc("POST /api/scan", changing(s.scan))
+	mux.HandleFunc("POST /api/upload", s.upload)
 	mux.HandleFunc("GET /api/artists", func(w http.ResponseWriter, r *http.Request) { send(w, s.Library.Index().Artists()) })
 	mux.HandleFunc("GET /api/artists/{id}", s.artist)
 	mux.HandleFunc("GET /api/artists/{id}/tracks", func(w http.ResponseWriter, r *http.Request) {

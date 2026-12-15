@@ -111,6 +111,10 @@ func (l *Library) File(t api.Track) (string, error) {
 func (l *Library) Scan(ctx context.Context) error {
 	l.scan.Lock()
 	defer l.scan.Unlock()
+	return l.scanLocked(ctx, "", Meta{})
+}
+
+func (l *Library) scanLocked(ctx context.Context, uploaded string, meta Meta) error {
 	l.scanning.Store(true)
 	defer l.scanning.Store(false)
 	start := time.Now()
@@ -119,7 +123,7 @@ func (l *Library) Scan(ctx context.Context) error {
 		scanTime = l.now()
 	}
 	retryingCache := l.pendingCache != nil
-	scanErr, cacheErr := l.doScan(ctx, scanTime.Unix())
+	scanErr, cacheErr := l.doScan(ctx, scanTime.Unix(), uploaded, meta)
 	err := errors.Join(scanErr, cacheErr)
 	l.mu.Lock()
 	l.scanned = scanTime
@@ -141,7 +145,7 @@ func (l *Library) Scan(ctx context.Context) error {
 	return err
 }
 
-func (l *Library) doScan(ctx context.Context, scanDate int64) (scanErr, cacheErr error) {
+func (l *Library) doScan(ctx context.Context, scanDate int64, uploaded string, meta Meta) (scanErr, cacheErr error) {
 	if info, err := os.Stat(l.Root); err != nil || !info.IsDir() {
 		return fmt.Errorf("the library folder %s is not there", l.Root), nil
 	}
@@ -182,14 +186,17 @@ func (l *Library) doScan(ctx context.Context, scanDate int64) (scanErr, cacheErr
 		}
 		rel = filepath.ToSlash(rel)
 		entry := &cacheEntry{Size: info.Size(), ModTime: info.ModTime().UnixNano()}
-		if was := old.Files[rel]; was != nil && was.Size == entry.Size && was.ModTime == entry.ModTime {
+		was := old.Files[rel]
+		switch {
+		case rel == uploaded:
+			entry.Meta = meta
+		case was != nil && was.Size == entry.Size && was.ModTime == entry.ModTime:
 			entry.Meta = was.Meta
-			// A song from before tempos were measured gets only that.
-			if l.Analyze != nil && entry.Meta.Audio && !entry.Meta.Analyzed {
-				todo = append(todo, job{path: rel})
-			}
-		} else {
+		default:
 			todo = append(todo, job{path: rel, probe: true})
+		}
+		if l.Analyze != nil && entry.Meta.Audio && !entry.Meta.Analyzed {
+			todo = append(todo, job{path: rel})
 		}
 		next.Files[rel] = entry
 		return nil
@@ -202,7 +209,7 @@ func (l *Library) doScan(ctx context.Context, scanDate int64) (scanErr, cacheErr
 		return ctx.Err(), nil
 	}
 	previous := l.Index()
-	cacheChanged := old.legacy || len(todo) > 0 || len(next.Files) != len(old.Files)
+	cacheChanged := uploaded != "" || old.legacy || len(todo) > 0 || len(next.Files) != len(old.Files)
 	for path, entry := range next.Files {
 		was := old.Files[path]
 		if was != nil {

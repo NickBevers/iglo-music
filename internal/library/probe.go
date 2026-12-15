@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 // Meta is what a probe reads from one file.
 type Meta struct {
+	Format      string `json:"-"`
 	Title       string
 	Artist      string
 	AlbumArtist string
@@ -41,6 +43,7 @@ type Analyzer func(ctx context.Context, path string, duration float64) (float64,
 // probeOutput is the part of the JSON of ffprobe that we read.
 type probeOutput struct {
 	Format struct {
+		Name     string            `json:"format_name"`
 		Duration string            `json:"duration"`
 		Tags     map[string]string `json:"tags"`
 	} `json:"format"`
@@ -59,8 +62,18 @@ func FFprobe(ctx context.Context, path string) (Meta, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	var out, errOut bytes.Buffer
-	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", "--", path)
+	args := []string{"-v", "error", "-print_format", "json", "-show_format", "-show_streams"}
+	staged := filepath.Base(filepath.Dir(path)) == incoming
+	if staged {
+		// Reject playlists before they can open other files or network streams.
+		args = append(args, "-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,aac,ogg,mp3,flac,wav,asf,aiff")
+	}
+	cmd := exec.CommandContext(ctx, "ffprobe", append(args, "--", path)...)
 	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if staged {
+		cmd.Stdout = probeBuffer{&out, 1 << 20}
+		cmd.Stderr = probeBuffer{&errOut, 4096}
+	}
 	if err := cmd.Run(); err != nil {
 		return Meta{}, fmt.Errorf("ffprobe: %w: %s", err, strings.TrimSpace(firstLine(errOut.String())))
 	}
@@ -75,7 +88,7 @@ func parseProbe(data []byte) (Meta, error) {
 	// Tags are in the format for most files, but in the audio stream for Ogg
 	// and Opus. Their names differ in case between formats.
 	tags := map[string]string{}
-	var m Meta
+	m := Meta{Format: p.Format.Name}
 	for _, s := range p.Streams {
 		switch {
 		case s.Disposition.AttachedPic == 1:
@@ -158,4 +171,17 @@ func clean(s string) string { return strings.Join(strings.Fields(s), " ") }
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return line
+}
+
+// probeBuffer bounds the output from an untrusted file.
+type probeBuffer struct {
+	buf   *bytes.Buffer
+	limit int
+}
+
+func (b probeBuffer) Write(p []byte) (int, error) {
+	if len(p) > b.limit-b.buf.Len() {
+		return 0, fmt.Errorf("too much probe output")
+	}
+	return b.buf.Write(p)
 }

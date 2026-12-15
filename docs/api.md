@@ -1,7 +1,10 @@
 # The API of the library service
 
-JSON over HTTP and HTTPS. With `-token-file`, every request
-needs `Authorization: Bearer TOKEN`. Errors are `{"error": "..."}` with a
+JSON over HTTP and HTTPS. With `-token-file`, every request needs
+`Authorization: Bearer TOKEN`. The token has at least 16 characters, so an
+empty file stops the service from starting. Without a token file, uploads
+are disabled and the other calls work without a token.
+Errors are `{"error": "..."}` with a
 fitting status, except for a playlist version conflict. Requests that change
 state need the `X-Iglo-Request: 1` header. The types are in [api](../api/types.go).
 
@@ -77,6 +80,45 @@ while the library remembers that path. The library remembers up to 10,000
 missing paths. A new song or a move the scan cannot match gets the scan
 time, such as a move with new tags or several identical files moved at once.
 The field is omitted when the date is unknown.
+
+## Upload a song
+
+Send the file as the body of `POST /api/upload?name=My%20Song.m4a`. Put
+the file name in the query and encode it for a URL. Uploads always need
+`Authorization: Bearer TOKEN` and `X-Iglo-Request: 1`.
+
+Without `-token-file`, the service returns 403 before reading the body. The message is
+"Uploads need a library token. Set one with -token-file."
+
+The service ignores `Content-Type`.
+`Content-Length` is optional. The limit is 1 GiB.
+
+The file must have an audio stream. Its extension must match the format
+read by ffprobe. The library accepts `.m4a`, `.mp4`, `.aac`, `.opus`, `.ogg`,
+`.oga`, `.mp3`, `.flac`, `.wav`, `.wma`, `.aiff` and `.aif`.
+
+The service saves the file under `Album artist/Album/File name`. It uses
+the artist when the album artist is missing. The folder names fall back
+to "Unknown artist" and "Unknown album". The service cleans each name,
+replaces the characters a Windows share refuses (`\ / : * ? " < > |`) with
+a space, and keeps the file extension. It waits for the scan before replying.
+
+| Status | Answer |
+| --- | --- |
+| 201 | `{"duplicate": false, "track": ...}` with the new track |
+| 200 | `{"duplicate": true, "track": ...}` with the existing track |
+| 400 | no usable file name |
+| 401 | missing or wrong token |
+| 403 | no library token configured, or missing or wrong `X-Iglo-Request` |
+| 409 | `{"error": "name_taken"}` when the path is taken by different content |
+| 413 | file larger than 1 GiB |
+| 415 | no audio stream, unreadable file, unsupported format or wrong extension |
+| 500 | the service could not save or index the song |
+
+The service checks the destination first. It never replaces a song.
+An identical SHA-256 digest there means a duplicate. If the path is free,
+the service also checks the digest of indexed songs with the same title,
+artist and album. A match returns that track and leaves its path unchanged.
 
 ## Cover sizes
 

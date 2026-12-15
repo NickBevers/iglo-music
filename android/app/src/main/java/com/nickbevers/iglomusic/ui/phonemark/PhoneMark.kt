@@ -15,9 +15,9 @@ import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 
 @Composable
-internal fun PhoneMark(song: String? = null, modifier: Modifier = Modifier.size(16.dp)) {
+internal fun PhoneMark(song: String? = null) {
     Icon(painterResource(R.drawable.ic_phone_song), stringResource(R.string.phone_only),
-        modifier, tint = MaterialTheme.colorScheme.primary)
+        Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
     if (song != null) {
         val app = LocalContext.current.applicationContext as IgloMusicApplication
         val ids by app.uploads.libraryIds.collectAsStateWithLifecycle()

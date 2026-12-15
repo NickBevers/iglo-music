@@ -10,6 +10,7 @@ import { nowPlaying } from '../components/now-playing/now-playing.mjs';
 import { queueDrawer } from '../components/queue/queue.mjs';
 import { libraryView } from '../components/library/library.mjs';
 import { miniPlayer } from '../components/mini-player/mini-player.mjs';
+import { steadyFocusScroll } from '../lib/focus-scroll.mjs';
 
 const $ = selector => document.querySelector(selector);
 const message = $('#message');
@@ -22,6 +23,8 @@ const miniRoot = $('#mini-player');
 const playingRoot = $('#playing');
 const queueRoot = $('#queue');
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+steadyFocusScroll(() => [miniRoot, $('#message-box'), ...document.querySelectorAll('.up-next-host')]);
 
 const shell = nativeShell({ navigateLibrary: () => goLibrary() });
 function showStatus(text, code = text.toLowerCase()) {

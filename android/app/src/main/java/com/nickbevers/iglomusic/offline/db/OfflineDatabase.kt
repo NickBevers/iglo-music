@@ -1,6 +1,8 @@
 package com.nickbevers.iglomusic.offline.db
 
 import android.content.Context
+import com.nickbevers.iglomusic.offline.phone.PhoneDao
+import com.nickbevers.iglomusic.offline.phone.PhoneSong
 import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
@@ -25,16 +27,18 @@ interface OfflineStorage {
 
 @Database(
     entities = [
+        PhoneSong::class,
         PinEntity::class, TrackEntity::class, PinTrackEntity::class, DownloadEntity::class, CoverEntity::class,
         PlaylistEntity::class, PlaylistEntryEntity::class, PlaylistRemoteEntity::class, PlayEvent::class,
     ],
-    version = 7,
+    version = 8,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
+        AutoMigration(from = 7, to = 8),
     ],
     exportSchema = true,
 )
@@ -43,6 +47,7 @@ abstract class OfflineDatabase : RoomDatabase(), OfflineStorage {
     abstract override fun tracks(): TrackDao
     abstract override fun downloads(): DownloadDao
     abstract override fun covers(): CoverDao
+    internal abstract fun phone(): PhoneDao
     internal abstract fun playEvents(): PlayEventDao
     abstract fun playlists(): PlaylistDao
 

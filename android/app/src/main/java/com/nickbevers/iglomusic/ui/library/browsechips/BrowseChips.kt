@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.library.browsechips
 
+import com.nickbevers.iglomusic.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
@@ -39,6 +40,8 @@ internal fun BrowseChips(
     selected: LibraryCategory,
     onSelect: (LibraryCategory) -> Unit,
     modifier: Modifier = Modifier,
+    phoneOnly: Boolean = false,
+    togglePhone: () -> Unit = {},
 ) {
     val colors = LocalIgloColors.current
     val scheme = MaterialTheme.colorScheme
@@ -48,6 +51,10 @@ internal fun BrowseChips(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(IgloSpacing.sm),
     ) {
+        androidx.compose.material3.FilterChip(
+            selected = phoneOnly, onClick = togglePhone,
+            label = { Text(stringResource(R.string.phone_only)) }, shape = IgloRadii.full,
+        )
         LibraryCategory.entries.forEach { category ->
             val active = category == selected
             val inView = remember { BringIntoViewRequester() }

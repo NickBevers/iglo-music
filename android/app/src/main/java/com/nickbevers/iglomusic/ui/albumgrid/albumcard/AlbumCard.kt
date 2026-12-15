@@ -1,5 +1,7 @@
 package com.nickbevers.iglomusic.ui.albumgrid.albumcard
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
+import com.nickbevers.iglomusic.ui.phonemark.PhoneMark
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -64,7 +66,7 @@ internal fun AlbumCard(
                     album.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
                     minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                if (downloaded) DownloadedMark()
+                if (album.id.isPhoneId()) PhoneMark() else if (downloaded) DownloadedMark()
             }
             Text(
                 album.artist,

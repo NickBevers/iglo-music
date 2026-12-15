@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.playback
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
@@ -97,7 +98,7 @@ internal class LocalPlaybackController(
 
     override val unavailableQueueIds = QueueAvailability(libraryTrackIds, SystemClock::elapsedRealtime).observe(
         state.map { it.queue }.distinctUntilChanged().map { tracks ->
-            tracks.filter { supportsPlaybackFormat(it.extension) }.mapTo(mutableSetOf()) { it.id }
+            tracks.filter { it.id.isPhoneId() || supportsPlaybackFormat(it.extension) }.mapTo(mutableSetOf()) { it.id }
         }.distinctUntilChanged(),
         downloadedIds,
         streamingReady,

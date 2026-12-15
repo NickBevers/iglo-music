@@ -1,5 +1,8 @@
 package com.nickbevers.iglomusic.ui.library.libraryscreen
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
+import com.nickbevers.iglomusic.IgloMusicApplication
+import com.nickbevers.iglomusic.ui.settings.phonefolders.rememberFolderPicker
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -66,8 +69,12 @@ internal fun LibraryScreen(
     model: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory),
     onDetail: (DetailKind, String) -> Unit,
 ) {
-    LifecycleResumeEffect(model, source) {
-        model.show(source)
+    var phoneOnly by rememberSaveable { mutableStateOf(false) }
+    val music = (androidx.compose.ui.platform.LocalContext.current.applicationContext as IgloMusicApplication).phoneMusic
+    val folders by music.folders.collectAsStateWithLifecycle()
+    val addFolder = rememberFolderPicker(music)
+    LifecycleResumeEffect(model, source, phoneOnly) {
+        model.show(source.takeUnless { phoneOnly })
         onPauseOrDispose { model.hide() }
     }
     LibrarySyncRefresh(downloads, model::refreshOffline)
@@ -76,8 +83,8 @@ internal fun LibraryScreen(
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
     val completePins by downloads.repository.completePins.collectAsStateWithLifecycle(emptySet())
     val downloadedIds = trackDownloads?.downloadedIds.orEmpty()
-    LaunchedEffect(category, playlists) {
-        if (category == LibraryCategory.PLAYLISTS) playlists.syncIfEmpty()
+    LaunchedEffect(category, playlists, phoneOnly, source) {
+        if (category == LibraryCategory.PLAYLISTS && !phoneOnly && source != null) playlists.syncIfEmpty()
     }
     val categoryScroll = LibraryCategory.entries.map { entry ->
         key(entry.name) { rememberLazyGridState() }
@@ -127,6 +134,7 @@ internal fun LibraryScreen(
                     val albumId = entry.firstAlbum?.takeIf { album -> it.offline || album.cover != null }?.id
                     ArtistRow(
                         artist.name, artist.tracks, artist.albums, albumId, it.client, covers, downloads.repository,
+                        phone = artist.id.isPhoneId(),
                         downloaded = (PinKind.ARTIST to artist.id) in downloadedTiles,
                         showDivider = entry != it.data.last(),
                     ) { onDetail(DetailKind.ARTIST, artist.id) }
@@ -162,7 +170,8 @@ internal fun LibraryScreen(
             val connection by model.playlists.state.collectAsStateWithLifecycle()
             val downloadedTiles = rememberDownloadedTiles(downloads.repository, downloadedIds, completePins, offlineCatalog = true)
             LibraryGridContent(offline = source != null && (connection as? LibraryState.Loaded)?.notice != null) {
-                playlistBrowse(summaries, playlists, downloadedTiles) { onDetail(DetailKind.PLAYLIST, it) }
+                if (phoneOnly || source == null) emptyMessage(R.string.phone_no_playlists)
+                else playlistBrowse(summaries, playlists, downloadedTiles) { onDetail(DetailKind.PLAYLIST, it) }
             }
         }
     }
@@ -183,7 +192,14 @@ internal fun LibraryScreen(
                     state = resultsScroll, columnCount = columns, topPadding = 0.dp, gridModifier = refreshAction,
                 ) {
                     fullWidth("library-categories") {
-                        BrowseChips(category, model::select, Modifier.requiredWidth(scrollWidth))
+                        BrowseChips(category, model::select, Modifier.requiredWidth(scrollWidth), phoneOnly) {
+                            phoneOnly = !phoneOnly
+                        }
+                    }
+                    if ((source == null || phoneOnly) && folders.isEmpty()) fullWidth("add-folder") {
+                        androidx.compose.material3.TextButton(onClick = addFolder) {
+                            androidx.compose.material3.Text(stringResource(R.string.phone_empty_add))
+                        }
                     }
                     results.items(this)
                 }

@@ -1,6 +1,8 @@
 package com.nickbevers.iglomusic.playback
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import android.net.Uri
+import androidx.media3.datasource.ContentDataSource
 import android.os.SystemClock
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
@@ -18,7 +20,10 @@ import java.net.URI
 import kotlinx.coroutines.runBlocking
 
 @UnstableApi
-internal class TrackDataSource(private val resolver: TrackSourceResolver) : DataSource {
+internal class TrackDataSource(
+    private val resolver: TrackSourceResolver,
+    private val phoneSource: suspend (String) -> Pair<ContentDataSource, Uri>?,
+) : DataSource {
     private val listeners = mutableListOf<TransferListener>()
     private var delegate: DataSource? = null
     private var trackUri: Uri? = null
@@ -33,6 +38,17 @@ internal class TrackDataSource(private val resolver: TrackSourceResolver) : Data
             SourceTrack.fromUri(URI.create(dataSpec.uri.toString()))
         } catch (_: IllegalArgumentException) {
             throw PlaybackRefusal("Invalid track URI.")
+        }
+        if (track.id.isPhoneId()) {
+            val (source, uri) = runBlocking { phoneSource(track.id) } ?: throw PlaybackRefusal("Missing document.")
+            delegate = source
+            trackUri = dataSpec.uri
+            listeners.forEach(source::addTransferListener)
+            return try {
+                source.open(dataSpec.withUri(uri))
+            } catch (error: SecurityException) {
+                throw IOException(error)
+            }
         }
         val source = try {
             runBlocking { resolver.resolve(track) }

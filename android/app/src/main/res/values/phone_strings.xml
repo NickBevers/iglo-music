@@ -1,0 +1,18 @@
+<resources>
+    <string name="phone_music">Music on this phone</string>
+    <string name="phone_use">Use music on this phone</string>
+    <string name="phone_only">On this phone</string>
+    <string name="phone_add">Add folder</string>
+    <string name="phone_empty_add">Add a folder</string>
+    <string name="phone_remove">Remove folder</string>
+    <string name="phone_scan">Scan again</string>
+    <string name="phone_scanning">Looking for songs…</string>
+    <string name="phone_lost">Access lost. Add this folder again.</string>
+    <string name="phone_error">Could not read the folder.</string>
+    <string name="phone_pi">Songs on this phone can\'t play on the Pi</string>
+    <string name="phone_no_playlists">Songs on this phone can\'t go in playlists yet.</string>
+    <plurals name="phone_count">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
+</resources>

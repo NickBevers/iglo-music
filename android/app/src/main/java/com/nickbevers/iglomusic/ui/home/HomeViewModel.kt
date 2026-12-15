@@ -16,6 +16,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,15 +43,16 @@ internal class HomeViewModel(
     networks: Flow<Any?>,
     private val refreshPlaylists: suspend () -> Unit = {},
     freshOffline: Flow<LibraryCatalog> = offline,
+    private val phone: StateFlow<LibraryCatalog>? = null,
 ) : ViewModel() {
     constructor(app: IgloMusicApplication) : this(
         app.offlineRepository.downloadedLibrary, app.playlistRepository.previews, app.historyChanges,
-        app.listeningHistory, app.defaultNetwork, app.syncScheduler::syncNow, app.offlineRepository.freshDownloadedLibrary,
+        app.listeningHistory, app.defaultNetwork, app.syncScheduler::syncNow, app.offlineRepository.freshDownloadedLibrary, app.phoneMusic.catalog,
     )
 
     @Volatile private var libraryDates = emptyMap<String, Instant>()
     private val library = LibraryLoad(
-        viewModelScope, offline, offlineWithoutSource = true, freshOffline = freshOffline, networks = networks,
+        viewModelScope, offline, phone = phone, offlineWithoutSource = true, freshOffline = freshOffline, networks = networks,
         readOffline = { HomeCatalog(tracks(), downloadedOnly = true, libraryDates = libraryDates) },
     ) {
         val songs = tracks()
@@ -72,7 +74,7 @@ internal class HomeViewModel(
             libraryDates = emptyMap()
             feed.value = LibraryState.Loading
         }
-        if (source == null) {
+        if (source == null && phone == null) {
             feed.value = LibraryState.NeedsConnection
             return
         }

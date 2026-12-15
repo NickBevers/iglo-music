@@ -1,5 +1,8 @@
 package com.nickbevers.iglomusic.ui.playback
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
+import com.nickbevers.iglomusic.playback.PlaybackRouter
+import com.nickbevers.iglomusic.playback.PlaybackMode
 import android.content.res.Resources
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
@@ -20,8 +23,9 @@ internal data class TrackPlayback(
     val play: (() -> Unit)?,
 )
 
-internal data class QueueAddResult(val next: Boolean, val added: Int, val skipped: Int) {
+internal data class QueueAddResult(val next: Boolean, val added: Int, val skipped: Int, val skippedPhone: Boolean = false) {
     fun message(resources: Resources): String {
+        if (skippedPhone) return resources.getString(R.string.phone_pi)
         val confirmation = resources.getString(if (next) R.string.local_plays_next else R.string.local_added_to_queue)
         val skipText = resources.getQuantityString(R.plurals.local_queue_skipped, skipped, skipped)
         return when {
@@ -52,13 +56,18 @@ internal class PlaybackList(
         val unavailable = when {
             canPlay(track) -> null
             track == null -> R.string.local_track_unavailable
+            track.id.isPhoneId() && (controller as? PlaybackRouter)?.mode?.value == PlaybackMode.REMOTE -> R.string.phone_pi
             !supportsPlaybackFormat(track.extension) -> R.string.local_track_format
             else -> R.string.local_track_stream_unavailable
         }
         return TrackPlayback(
             nowPlaying = track != null && track.id == currentId,
             unavailable = unavailable,
-            play = if (unavailable == null) ({ playFrom(index) }) else null,
+            play = when (unavailable) {
+                null -> ({ playFrom(index) })
+                R.string.phone_pi -> ({ controller.play(listOf(checkNotNull(track)), 0, false) })
+                else -> null
+            },
         )
     }
 
@@ -71,7 +80,9 @@ internal class PlaybackList(
     fun add(next: Boolean, index: Int? = null, missing: Int = 0) {
         val selection = if (index == null) tracks else listOf(tracks[index])
         val playable = selection.filter(::canPlay).filterNotNull()
-        val result = QueueAddResult(next, playable.size, selection.size - playable.size + missing)
+        val skippedPhone = (controller as? PlaybackRouter)?.mode?.value == PlaybackMode.REMOTE &&
+            selection.any { it?.id?.isPhoneId() == true && !canPlay(it) }
+        val result = QueueAddResult(next, playable.size, selection.size - playable.size + missing, skippedPhone)
         if (playable.isNotEmpty()) {
             controller.addToQueue(playable, next) { onQueueAdd(result) }
         } else if (result.skipped > 0) {

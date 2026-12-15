@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.browsing
 
+import com.nickbevers.iglomusic.offline.phone.withPhone
 import androidx.annotation.StringRes
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryCatalog
@@ -13,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +45,7 @@ internal class LibraryLoad<T>(
     private val readOffline: (suspend LibraryCatalog.(String) -> T)? = null,
     private val freshOffline: Flow<LibraryCatalog>? = offline,
     private val offlineValue: (() -> T)? = null,
+    private val phone: StateFlow<LibraryCatalog>? = null,
     private val read: suspend LibraryCatalog.(String) -> T,
 ) {
     private val mutableState = MutableStateFlow<LibraryState<T>>(LibraryState.Loading)
@@ -52,6 +56,7 @@ internal class LibraryLoad<T>(
     private var active = false
     private var offlineJob: Job? = null
     private var pending = false
+    private var phoneJob: Job? = null
     private var visibilityJob: Job? = null
     private var manual = false
     private var awaitingRetry = false
@@ -70,6 +75,17 @@ internal class LibraryLoad<T>(
         this.source = source
         this.argument = argument
         if (returning || sourceChanged) {
+            phoneJob?.cancel()
+            if (source != null && phone != null) {
+                val previous = phone.value
+                phoneJob = scope.launch {
+                    var last = previous
+                    phone.collect {
+                        if (last !== it && offlineJob == null) load(0, reconnect = false, keepData = true)
+                        last = it
+                    }
+                }
+            }
             visibilityJob?.cancel()
             val stopWatching = source?.watch(networks) { result ->
                 if (!active || this.source !== source) return@watch
@@ -86,7 +102,7 @@ internal class LibraryLoad<T>(
         if (sameRequest) {
             val current = state.value
             when {
-                revalidate && source != null -> revalidate()
+                (revalidate || (returning && phone != null)) && source != null -> revalidate()
                 keepPreviousResults && returning && pending -> load(debounceMs, reconnect = false)
                 current is LibraryState.Loaded && current.offline && returning -> {
                     if (source == null) load(debounceMs, reconnect = false) else refreshOffline()
@@ -127,7 +143,7 @@ internal class LibraryLoad<T>(
         reloadDownloads: Boolean = (state.value as? LibraryState.Loaded)?.offline == true,
         refreshOnline: suspend () -> Unit = {},
     ): Job? {
-        if (!active || (source == null && !offlineWithoutSource)) return null
+        if (!active || (source == null && phone == null && !offlineWithoutSource)) return null
         stopOffline()
         return load(
             debounceMs = 0,
@@ -141,6 +157,7 @@ internal class LibraryLoad<T>(
     }
 
     fun hide() {
+        phoneJob?.cancel()
         active = false
         queuedProbe = null
         visibilityJob?.cancel()
@@ -170,7 +187,7 @@ internal class LibraryLoad<T>(
     ): Job? {
         queuedProbe = null
         job?.cancel()
-        if (current == null && !offlineWithoutSource) {
+        if (current == null && phone == null && !offlineWithoutSource) {
             mutableState.value = LibraryState.NeedsConnection
             return null
         }
@@ -196,7 +213,7 @@ internal class LibraryLoad<T>(
             val connectedSource = checkNotNull(current)
             val preview = if (offline != null && (!keepData || state.value !is LibraryState.Loaded)) launch {
                 delay(EARLY_OFFLINE_MS)
-                val catalog = offline.firstOrNull { it.tracks().isNotEmpty() } ?: return@launch
+                val catalog = mixed(offline).firstOrNull { it.tracks().isNotEmpty() } ?: return@launch
                 val data = withContext(offlineDispatcher) { (readOffline ?: read)(catalog, value) }
                 if (data != null) mutableState.value = LibraryState.Loaded(data, client = null, checking = true)
             } else null
@@ -204,7 +221,9 @@ internal class LibraryLoad<T>(
             try {
                 client = probeResult?.getOrThrow() ?: connectedSource.client(reconnect)
                 awaitingRetry = false
-                val data = client.read(value)
+                val data = if (phone == null) client.read(value) else withContext(offlineDispatcher) {
+                    client.withPhone(phone.value).read(value)
+                }
                 refreshOnline?.invoke()
                 offlineRead?.await()
                 ensureActive()
@@ -250,6 +269,10 @@ internal class LibraryLoad<T>(
 
     private fun refreshOfflineCatalog(value: String) = readOfflineCatalog(value, freshOffline)
 
+    private fun mixed(catalogs: Flow<LibraryCatalog>): Flow<LibraryCatalog> =
+        if (phone == null) catalogs else if (source == null) phone
+        else catalogs.combine(phone) { library, local -> library.withPhone(local) }
+
     private fun readOfflineCatalog(value: String, catalogs: Flow<LibraryCatalog>?): CompletableDeferred<Boolean> {
         stopOffline()
         val loaded = CompletableDeferred<Boolean>()
@@ -264,10 +287,10 @@ internal class LibraryLoad<T>(
             return loaded
         }
         offlineJob = scope.launch {
-            catalogs.collect { catalog ->
+            mixed(catalogs).collect { catalog ->
                 val data = withContext(offlineDispatcher) { (readOffline ?: read)(catalog, value) }
                 pending = false
-                mutableState.value = LibraryState.Loaded(data, client = null)
+                mutableState.value = LibraryState.Loaded(data, client = null, checking = source == null && phone != null)
                 loaded.complete(true)
             }
         }.also { it.invokeOnCompletion { loaded.complete(false) } }

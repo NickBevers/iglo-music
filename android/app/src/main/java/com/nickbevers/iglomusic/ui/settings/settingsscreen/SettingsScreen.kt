@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.settings.settingsscreen
 
+import com.nickbevers.iglomusic.ui.settings.phonefolders.PhoneFolders
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,7 @@ internal fun SettingsScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(IgloSpacing.pageMargin),
         verticalArrangement = Arrangement.spacedBy(IgloSpacing.xl),
     ) {
+        SettingsSection(R.string.phone_music) { PhoneFolders(app.phoneMusic) }
         SettingsSection(R.string.theme_label) {
             Column(Modifier.selectableGroup()) {
                 for (theme in Appearance.entries) {

@@ -1,5 +1,7 @@
 package com.nickbevers.iglomusic
 
+import com.nickbevers.iglomusic.offline.phone.PhoneMusic
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
@@ -57,7 +59,9 @@ open class IgloMusicApplication : Application() {
         LocalPlaybackController(
             this,
             playbackScope,
-            offlineRepository.downloadedTrackIds,
+            kotlinx.coroutines.flow.combine(offlineRepository.downloadedTrackIds, phoneMusic.catalog) { downloads, phone ->
+                downloads + phone.tracks().map { it.id }
+            },
             streamingAccess.reachable.shareIn(playbackScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), 1),
             streamingAccess::libraryTrackIds,
         )
@@ -67,6 +71,7 @@ open class IgloMusicApplication : Application() {
         RemotePlaybackController(
             playbackScope, playerConnection, getSystemService(ConnectivityManager::class.java), streamingAccess,
             listeningHistory, PiQueueContext(getSharedPreferences("pi_queue_context", MODE_PRIVATE)),
+            phoneMessage = { getString(R.string.phone_pi) },
         )
     }
 
@@ -90,6 +95,7 @@ open class IgloMusicApplication : Application() {
 
     internal open val offlineDatabaseName: String? get() = "offline.db"
     private val database by lazy { OfflineDatabase.open(this) }
+    internal val phoneMusic by lazy { PhoneMusic(this, database.phone(), playbackScope) }
     internal val historyChanges by lazy { database.invalidationTracker.createFlow("play_event") }
     internal val listeningHistory by lazy {
         val preferences = getSharedPreferences("listening_history", MODE_PRIVATE)
@@ -100,7 +106,7 @@ open class IgloMusicApplication : Application() {
             lastCleared = { preferences.getLong("cleared_at", -1).takeIf { it >= 0 } },
             markCleared = { preferences.edit().putLong("cleared_at", it).apply() },
             reclaimSpace = database::reclaimHistorySpace,
-            hasTrack = { database.tracks().find(it) != null },
+            hasTrack = { if (it.isPhoneId()) database.phone().find(it) != null else database.tracks().find(it) != null },
         )
     }
 
@@ -139,7 +145,8 @@ open class IgloMusicApplication : Application() {
         super.onCreate()
         defaultNetwork = getSystemService(ConnectivityManager::class.java).defaultNetwork()
             .shareIn(playbackScope, SharingStarted.Eagerly, replay = 1)
-        syncScheduler.schedulePeriodic()
+        phoneMusic.scan()
+        if (connection.addresses().home != null) syncScheduler.schedulePeriodic()
         playbackScope.launch {
             listeningHistory
             offlineRepository.watchQueueMoves()

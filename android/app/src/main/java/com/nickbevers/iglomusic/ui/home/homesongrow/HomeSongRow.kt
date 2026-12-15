@@ -1,5 +1,7 @@
 package com.nickbevers.iglomusic.ui.home.homesongrow
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
+import com.nickbevers.iglomusic.ui.phonemark.PhoneMark
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,7 +48,10 @@ internal fun HomeSongRow(
     val label = homeItemLabel(track.title, track.artist, stringResource(R.string.home_song))
     val more = stringResource(R.string.download_song_more, track.title)
     val unavailable = playback.unavailable?.let { stringResource(it) }
-    val state = listOfNotNull(stringResource(R.string.download_done).takeIf { downloaded }, unavailable)
+    val state = listOfNotNull(
+        stringResource(R.string.phone_only).takeIf { track.id.isPhoneId() },
+        stringResource(R.string.download_done).takeIf { downloaded }, unavailable,
+    )
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp)
             .combinedClickable(
@@ -79,7 +84,7 @@ internal fun HomeSongRow(
                     color = if (playback.nowPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (downloaded) DownloadedMark()
+                if (track.id.isPhoneId()) PhoneMark() else if (downloaded) DownloadedMark()
             }
             Text(
                 track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,

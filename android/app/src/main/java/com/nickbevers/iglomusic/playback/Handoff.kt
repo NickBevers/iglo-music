@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.playback
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import java.io.IOException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -49,6 +50,7 @@ internal class Handoff(
         val skipped: List<String> = emptyList(),
         val startedFromBeginning: Boolean = false,
         val sourceLeftPaused: Boolean = false,
+        val skippedPhone: Boolean = false,
     )
 
     private data class Selection(val queue: Queue, val skipped: List<String>)
@@ -76,13 +78,14 @@ internal class Handoff(
 
     private suspend fun moveToPi(pi: Pi): Result {
         val source = phone.pauseForHandoff()
+        val skippedPhone = source.queue.any { it.id.isPhoneId() }
         val playing = source.isPlaying()
         var mayHaveStarted = false
         var modeChanged = false
         var skipped = emptyList<String>()
         try {
-            val ids = source.queue.mapTo(mutableSetOf()) { it.id }
-            val selection = source.select(libraryTrackIds(ids) ?: ids)
+            val ids = source.queue.filterNot { it.id.isPhoneId() }.mapTo(mutableSetOf()) { it.id }
+            val selection = source.select(if (ids.isEmpty()) ids else libraryTrackIds(ids)?.intersect(ids) ?: ids)
             skipped = selection.skipped
             if (selection.queue.tracks.isEmpty()) throw Failed(Problem.NOTHING_PLAYABLE)
             mayHaveStarted = true
@@ -94,12 +97,12 @@ internal class Handoff(
             pi.repeat(source.repeat)
             if (!playing) pi.pause()
             phone.stopForHandoff()
-            return Result(skipped = skipped, startedFromBeginning = seekFailed)
+            return Result(skipped = skipped, startedFromBeginning = seekFailed, skippedPhone = skippedPhone)
         } catch (error: IOException) {
             val piQuiet = !mayHaveStarted || attempt { pi.stop() } || attempt { pi.pause() }
             val restored = !modeChanged || attempt { selectMode(PlaybackMode.LOCAL) }
             val resumed = playing && restored && piQuiet && attempt { phone.resumeForHandoff() }
-            return Result(problem(error), skipped, sourceLeftPaused = !piQuiet || (playing && !resumed))
+            return Result(problem(error), skipped, skippedPhone = skippedPhone, sourceLeftPaused = !piQuiet || (playing && !resumed))
         }
     }
 

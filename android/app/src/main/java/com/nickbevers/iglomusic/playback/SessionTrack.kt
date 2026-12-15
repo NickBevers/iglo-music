@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.playback
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -34,7 +35,7 @@ private fun PlaybackTrack.source() = SourceTrack(id, extension.ifBlank { "unknow
 
 internal fun PlaybackTrack.validateSource() {
     source().uri()
-    if (albumId.isNotEmpty()) requireSafeFileId(albumId)
+    if (albumId.isNotEmpty() && !albumId.isPhoneId()) requireSafeFileId(albumId)
 }
 
 @UnstableApi

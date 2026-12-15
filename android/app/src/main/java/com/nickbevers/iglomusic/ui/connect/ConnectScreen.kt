@@ -46,6 +46,7 @@ import com.nickbevers.iglomusic.ui.theme.LocalIgloColors
 @Composable
 internal fun ConnectScreen(
     model: ConnectViewModel,
+    onUsePhone: () -> Unit = {},
     onScanTvCode: (String?) -> Unit,
     onConnected: (LibraryConnection.Result.Connected) -> Unit,
 ) {
@@ -157,6 +158,11 @@ internal fun ConnectScreen(
             modifier = Modifier.heightIn(min = 48.dp),
             enabled = enabled,
         ) { Text(stringResource(R.string.library_test_action)) }
+        if (addresses.home == null) {
+            androidx.compose.material3.TextButton(onClick = onUsePhone, enabled = enabled) {
+                Text(stringResource(R.string.phone_use))
+            }
+        }
         ConnectMessage(state)
         OrDivider()
         ChoiceTile(

@@ -151,7 +151,11 @@ class PlaybackService : MediaSessionService() {
             reachableEndpoint = app.streamingAccess::streamEndpoint,
         )
         val mediaSources = DefaultMediaSourceFactory(
-            DataSource.Factory { TrackDataSource(resolver) },
+            DataSource.Factory {
+                TrackDataSource(resolver) { id ->
+                    app.phoneMusic.uri(id)?.let { androidx.media3.datasource.ContentDataSource(app) to it }
+                }
+            },
             DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
         ).setLoadErrorHandlingPolicy(PlaybackLoadPolicy())
         val player = ExoPlayer.Builder(this, mediaSources)
@@ -219,7 +223,7 @@ class PlaybackService : MediaSessionService() {
         )
         val active = MediaSession.Builder(this, controls)
             .setSessionActivity(openApp)
-            .setBitmapLoader(PlaybackArtwork(scope, app.offlineRepository, app.streamingAccess))
+            .setBitmapLoader(PlaybackArtwork(scope, app.offlineRepository, app.streamingAccess, app.phoneMusic::cover))
             .setCallback(SessionCallback())
             .build()
         session = active

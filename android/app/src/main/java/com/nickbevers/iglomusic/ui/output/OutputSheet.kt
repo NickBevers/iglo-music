@@ -215,7 +215,7 @@ internal fun Handoff.Result.notice(resources: Resources): String = buildList {
         Handoff.Problem.PI_UNREACHABLE -> R.string.remote_unreachable
         Handoff.Problem.PI_TOKEN -> R.string.remote_check_token
         Handoff.Problem.PI_QUEUE -> R.string.remote_pi_queue_error
-        Handoff.Problem.NOTHING_PLAYABLE -> R.string.remote_nothing_playable
+        Handoff.Problem.NOTHING_PLAYABLE -> R.string.remote_nothing_playable.takeUnless { skippedPhone }
         Handoff.Problem.AVAILABILITY_TIMEOUT -> R.string.remote_availability_timeout
         Handoff.Problem.PHONE -> R.string.remote_phone_error
         Handoff.Problem.TRANSFER -> R.string.remote_transfer_error
@@ -224,7 +224,9 @@ internal fun Handoff.Result.notice(resources: Resources): String = buildList {
     if (message != null) add(resources.getString(message))
     if (startedFromBeginning) add(resources.getString(R.string.remote_restarted))
     if (sourceLeftPaused) add(resources.getString(R.string.remote_source_left_paused))
-    if (skipped.isNotEmpty()) {
+    if (skippedPhone) {
+        add(resources.getString(R.string.phone_pi))
+    } else if (skipped.isNotEmpty()) {
         val titles = skipped.take(5).joinToString(", ")
         val remaining = skipped.size - 5
         val list = if (remaining > 0) {

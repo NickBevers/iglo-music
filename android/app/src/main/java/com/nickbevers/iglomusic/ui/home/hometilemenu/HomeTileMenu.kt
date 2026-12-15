@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.home.hometilemenu
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +52,7 @@ internal fun HomeTileMenu(
             app.playlistRepository.observe(tile.id).first()?.takeUnless { it.playlist.deleted }
                 ?.entries.orEmpty().map { it.playbackTrack() }
         } else {
-            val online = try {
+            val online = if (tile.id.isPhoneId()) app.phoneMusic.catalog.value.tracksFor(tile) else try {
                 client?.tracksFor(tile)
             } catch (_: LibraryError) {
                 null

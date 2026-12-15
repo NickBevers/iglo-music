@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.search
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,8 +80,8 @@ internal fun SearchScreen(
     LaunchedEffect(online, playlists) {
         if (online) playlists.syncIfEmpty()
     }
-    val groups = remember(matches, summaries) {
-        matches?.let { SearchGroups(it.result, summaries, it.query) }
+    val groups = remember(matches, summaries, source) {
+        matches?.let { SearchGroups(it.result, if (source == null) emptyList() else summaries, it.query) }
     }
     val albumSizes = remember(groups) { groups?.albums.orEmpty().associate { it.id to it.tracks } }
     val artistSizes = remember(groups) { groups?.artists.orEmpty().associate { it.id to it.tracks } }
@@ -173,12 +174,12 @@ internal fun SearchScreen(
                                     BrowseRow(
                                         it.name, it.tracks, subtitle = it.artist,
                                         leading = trackCover(covers, loaded.client, it.id, downloads.repository),
-                                        downloaded = (PinKind.ALBUM to it.id) in downloadedTiles,
+                                        phone = it.id.isPhoneId(), downloaded = (PinKind.ALBUM to it.id) in downloadedTiles,
                                     ) { open(DetailKind.ALBUM, it.id) }
                                 }
                                 SearchGroup.ARTISTS -> fullWidthItems(groups.artists.take(limit), key = { "artist:${it.id}" }) {
                                     BrowseRow(
-                                        it.name, it.tracks, it.albums, downloaded = (PinKind.ARTIST to it.id) in downloadedTiles,
+                                        it.name, it.tracks, it.albums, phone = it.id.isPhoneId(), downloaded = (PinKind.ARTIST to it.id) in downloadedTiles,
                                     ) { open(DetailKind.ARTIST, it.id) }
                                 }
                                 SearchGroup.PLAYLISTS -> fullWidthItems(

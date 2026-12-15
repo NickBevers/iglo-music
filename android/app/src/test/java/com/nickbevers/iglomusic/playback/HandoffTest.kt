@@ -202,7 +202,16 @@ class HandoffTest {
         assertFalse(rig.calls.any { it.contains("play") })
     }
 
+    @Test
+    fun unconfirmedTransferStillExcludesPhoneSongs() = runTest {
+        val rig = Rig(confirmed = null, ids = listOf("a", "local:b", "c"))
+        val result = rig.handoff.move(PlaybackMode.REMOTE)
+        assertTrue(result.skippedPhone)
+        assertEquals(Handoff.Queue(listOf(handoffTrack("a"), handoffTrack("c")), 1, 0), rig.piQueue)
+    }
+
     private class Rig(
+        ids: List<String> = listOf("a", "b", "c"),
         confirmed: Set<String>? = setOf("a", "b", "c"),
         context: PlayContext? = null,
         playKey: PlayKey? = null,
@@ -222,7 +231,7 @@ class HandoffTest {
     ) {
         val calls = mutableListOf<String>()
         val source = PlaybackState(
-            status, 9_000, listOf("a", "b", "c").map(::handoffTrack),
+            status, 9_000, ids.map(::handoffTrack),
             currentIndex = 1, shuffle = true, repeat = PlaybackRepeat.ALL, context = context, playKey = playKey,
         )
         var mode: PlaybackMode? = null

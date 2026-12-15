@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.search
 
+import com.nickbevers.iglomusic.offline.phone.withPhone
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +13,7 @@ import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.library.LibraryViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,13 +33,15 @@ internal class SearchViewModel(
     offline: Flow<LibraryCatalog>,
     networks: Flow<Any?>,
     private val forYouLibrary: LibraryViewModel? = null,
+    phone: StateFlow<LibraryCatalog>? = null,
 ) : ViewModel() {
     private val load = LibraryLoad(
-        viewModelScope, offline, offlineWithoutSource = true,
+        viewModelScope, offline, phone = phone, offlineWithoutSource = true,
         keepPreviousResults = true, networks = networks,
     ) { SearchMatches(it, search(it)) }
     val results = if (forYouLibrary == null) load.state else {
-        val downloadedOrder = combine(offline, forYouLibrary.forYouRanking) { catalog, ranking ->
+        val catalogs = if (phone == null) offline else combine(offline, phone) { a, b -> a.withPhone(b) }
+        val downloadedOrder = combine(catalogs, forYouLibrary.forYouRanking) { catalog, ranking ->
             ranking?.let {
                 withContext(Dispatchers.Default) { SongIndex(catalog.tracks()).withForYou(it) }
             }
@@ -93,7 +97,9 @@ internal class SearchViewModel(
     fun updateQuery(value: String) {
         val previous = query.value.trim()
         savedState["query"] = value.take(SEARCH_QUERY_LIMIT)
-        if (query.value.isBlank()) collapseGroup()
+        if (query.value.isBlank()) {
+            collapseGroup()
+        }
         if (visible && previous != query.value.trim()) search()
     }
 

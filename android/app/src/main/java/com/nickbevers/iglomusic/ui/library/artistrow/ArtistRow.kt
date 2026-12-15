@@ -44,6 +44,7 @@ internal fun ArtistRow(
     downloaded: Boolean,
     enabled: Boolean = true,
     showDivider: Boolean = false,
+    phone: Boolean = false,
     onClick: () -> Unit,
 ) {
     val doneLabel = stringResource(R.string.download_done)
@@ -57,7 +58,7 @@ internal fun ArtistRow(
         ) {
             AlbumCover(covers, client, albumId, null, Modifier.width(avatarSize), offline, CircleShape)
             Column(Modifier.weight(1f)) {
-                DownloadedTitle(title, downloaded, MaterialTheme.typography.titleMedium)
+                DownloadedTitle(title, downloaded, MaterialTheme.typography.titleMedium, phone = phone)
                 Text(
                     stringResource(
                         R.string.library_track_subtitle,

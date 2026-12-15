@@ -10,6 +10,6 @@
     <string name="search_clear">Clear</string>
     <string name="search_see_all">See all</string>
     <string name="search_see_all_group">See all %1$s</string>
-    <string name="search_downloaded_only">Offline. Searching downloads only.</string>
+    <string name="search_downloaded_only">Offline. Searching songs on this phone and downloads.</string>
     <string name="search_no_library">No library connected. Searching downloads only.</string>
 </resources>

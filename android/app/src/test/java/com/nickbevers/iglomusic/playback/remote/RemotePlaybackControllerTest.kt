@@ -380,6 +380,30 @@ class RemotePlaybackControllerTest {
     }
 
     @Test
+    fun phoneSongsStayOutOfAvailabilityChecksAndPiCommands() = runTest {
+        val rig = Rig(this) { ids ->
+            assertEquals(setOf("a", "b"), ids)
+            ids
+        }
+        rig.subscribe()
+        val controller = rig.controller
+        val errors = rig.observeErrors()
+        val (a, b) = controller.state.value.queue
+        val phone = a.copy(id = "local:abc")
+        val mixed = listOf(a, phone, b)
+        assertEquals(listOf(setOf("a", "b")), controller.playableTracks(mixed).toList())
+        controller.play(mixed, 2)
+        controller.addToQueue(mixed, next = false)
+        controller.play(listOf(phone))
+        runCurrent()
+        val posts = rig.player.posts()
+        assertEquals(2, posts.size)
+        assertEquals(1, posts.first().body?.getInt("index"))
+        for (post in posts) assertEquals("""["a","b"]""", post.body?.getJSONArray("tracks").toString())
+        assertEquals(listOf("phone", "phone", "phone"), errors)
+    }
+
+    @Test
     fun sendsCommandsInOrderAndCoalescesRefreshes() = FakePlayer().use { server ->
         runTest {
             val token = "private_player_test_token"
@@ -519,7 +543,7 @@ class RemotePlaybackControllerTest {
             { scope.currentTime }, {
                 backoffs.add(it)
                 it
-            }, libraryTrackIds,
+            }, libraryTrackIds, phoneMessage = { "phone" },
         )
 
         fun subscribe(): Job = scope.backgroundScope.launch { controller.state.collect {} }.also {

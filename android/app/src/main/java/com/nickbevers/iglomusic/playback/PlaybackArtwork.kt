@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.playback
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -24,6 +25,7 @@ internal class PlaybackArtwork(
     private val scope: CoroutineScope,
     private val offline: OfflineRepository,
     private val streaming: StreamingAccess,
+    private val phoneCover: suspend (String) -> ByteArray?,
 ) : BitmapLoader {
     private val cache = CacheBitmapLoader(this)
 
@@ -41,6 +43,7 @@ internal class PlaybackArtwork(
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = load {
         require(uri.scheme == "iglo-cover")
         val albumId = requireNotNull(uri.encodedAuthority)
+        if (albumId.isPhoneId()) return@load phoneCover(albumId)
         requireSafeFileId(albumId)
         offline.playbackCover(albumId) ?: streaming.reachableEndpoint()?.client?.cover(albumId, size = 320)
     }

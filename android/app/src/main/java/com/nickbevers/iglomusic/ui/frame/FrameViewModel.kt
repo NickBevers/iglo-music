@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.frame
 
+import com.nickbevers.iglomusic.IgloMusicApplication
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,6 +15,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class FrameViewModel(application: Application) : AndroidViewModel(application) {
+    private val preferences = application.getSharedPreferences("phone_music", 0)
+
+    fun usePhone() {
+        preferences.edit().putBoolean("use_phone", true).apply()
+    }
+
     val tokenStore = KeystoreTokenStore(application)
     val connection = LibraryConnection(application, tokenStore)
     val covers = CoverLoader(application)
@@ -30,16 +37,22 @@ internal class FrameViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             val hasHome = withContext(Dispatchers.IO) { connection.addresses().home != null }
             if (hasHome) librarySource.value = LibrarySource(connection, viewModelScope)
-            startingRoute.value = if (hasHome) Tab.HOME.graph else Routes.CONNECT
+            startingRoute.value = when {
+                hasHome -> Tab.HOME.graph
+                preferences.getBoolean("use_phone", false) -> Tab.LIBRARY.graph
+                else -> Routes.CONNECT
+            }
         }
     }
 
     fun connected(result: LibraryConnection.Result.Connected) {
+        getApplication<IgloMusicApplication>().syncScheduler.schedulePeriodic()
         librarySource.value = LibrarySource(connection, viewModelScope)
         connectionNotice.value = result
     }
 
     fun libraryPaired() {
+        getApplication<IgloMusicApplication>().syncScheduler.schedulePeriodic()
         librarySource.value = LibrarySource(connection, viewModelScope)
         dismissNotice()
     }

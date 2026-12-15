@@ -12,6 +12,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -19,6 +20,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -410,6 +416,8 @@ internal fun IgloFrame(
                 Column(if (inSearch) Modifier.navigationBarsPadding() else Modifier) {
                     val state = playbackState.value
                     if (state.hasQueue || remote) {
+                        // In landscape the navigation bar sits at the side. Keep the controls clear of it.
+                        Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
                         MiniPlayer(
                             state, playback.controller, model.covers, coverClient, app.offlineRepository,
                             remote = remote,
@@ -419,6 +427,7 @@ internal fun IgloFrame(
                             onPlayerSettled = onPlayerSettled,
                             onOpen = { player.animateTo(0f, onSettled = onPlayerSettled) },
                         )
+                        }
                     }
                     if (currentTab != null) BottomNavigation(currentTab) { nextTab ->
                         if (nextTab != currentTab) {

@@ -9,9 +9,18 @@ Pi in remote mode. See [docs/plan.md](docs/plan.md).
 
 | Part | Where | State |
 | --- | --- | --- |
+| The download worker | `cmd/iglo-music`, [downloader/](downloader/) | done |
 | The library service | `cmd/iglo-music-library` | done |
 | The Pi player and its phone page | `cmd/iglo-music-player`, [deploy/](deploy/README.md) | done |
 | Iglo Music for Android | [android/](android/README.md) | native offline playback, downloads, playlists and Pi remote mode |
+
+## The download worker
+
+Iglo-OS pins this module and builds `iglo-music` for the Music container
+(CT 105). The worker downloads tracks, albums and videos through the media
+VPN. It stages them on SSD and publishes them to the Music share.
+The [download worker guide](docs/download-worker.md) covers supported links,
+queue controls, limits and VPN waits.
 
 ## The library service
 

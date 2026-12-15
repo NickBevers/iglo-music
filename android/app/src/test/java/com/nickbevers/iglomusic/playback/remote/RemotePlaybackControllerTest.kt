@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -380,6 +381,24 @@ class RemotePlaybackControllerTest {
     }
 
     @Test
+    fun uploadedPhoneSongsUseLibraryIdsForPlayAndQueue() = runTest {
+        val mapping = MutableStateFlow(mapOf("local:sent" to "saved"))
+        val rig = Rig(this, mapping)
+        rig.subscribe()
+        val controller = rig.controller
+        val (a, b) = controller.state.value.queue
+        val tracks = listOf(a.copy(id = "local:missing"), a.copy(id = "local:sent"), b)
+        assertEquals(setOf("local:sent", "b"), controller.playableTracks(tracks).first())
+        controller.play(tracks, 1)
+        controller.addToQueue(tracks, next = true)
+        runCurrent()
+        val posts = rig.player.posts()
+        assertEquals(2, posts.size)
+        assertEquals(0, posts.first().body?.getInt("index"))
+        for (post in posts) assertEquals("""["saved","b"]""", post.body?.getJSONArray("tracks").toString())
+    }
+
+    @Test
     fun phoneSongsStayOutOfAvailabilityChecksAndPiCommands() = runTest {
         val rig = Rig(this) { ids ->
             assertEquals(setOf("a", "b"), ids)
@@ -532,6 +551,7 @@ class RemotePlaybackControllerTest {
 
     private class Rig(
         private val scope: TestScope,
+        mapping: MutableStateFlow<Map<String, String>>? = null,
         libraryTrackIds: suspend (Set<String>) -> Set<String>? = { null },
     ) {
         val targets = MutableStateFlow<PlayerTarget?>(target())
@@ -543,7 +563,7 @@ class RemotePlaybackControllerTest {
             { scope.currentTime }, {
                 backoffs.add(it)
                 it
-            }, libraryTrackIds, phoneMessage = { "phone" },
+            }, libraryTrackIds, phoneMessage = { "phone" }, phoneIds = mapping,
         )
 
         fun subscribe(): Job = scope.backgroundScope.launch { controller.state.collect {} }.also {

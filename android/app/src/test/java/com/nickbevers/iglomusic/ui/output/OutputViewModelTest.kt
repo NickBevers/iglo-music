@@ -31,7 +31,7 @@ class OutputViewModelTest {
         val router = PlaybackRouter(backgroundScope, remote, remote, PlaybackMode.LOCAL) {
             error("Unexpected output change.")
         }
-        val handoff = Handoff(UnusedPhone, { error("Unexpected queue move.") }, { null }, router::select)
+        val handoff = Handoff(UnusedPhone, { error("Unexpected queue move.") }, { null }, selectMode = router::select)
         val model = OutputViewModel(router, player, handoff, remote)
 
         assertFalse(model.hasPairing.first())

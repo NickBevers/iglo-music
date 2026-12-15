@@ -28,18 +28,18 @@ object DownloadNotification {
     }
 }
 
-internal fun downloadForegroundInfo(context: Context, progress: DownloadProgress): ForegroundInfo {
-    val channel = "offline_downloads"
-    val title = context.getString(R.string.offline_downloads_channel)
+internal fun downloadForegroundInfo(context: Context, progress: DownloadProgress, upload: Boolean = false): ForegroundInfo {
+    val channel = if (upload) "offline_uploads" else "offline_downloads"
+    val title = context.getString(if (upload) R.string.upload_channel else R.string.offline_downloads_channel)
     context.getSystemService(NotificationManager::class.java).createNotificationChannel(
         NotificationChannel(channel, title, NotificationManager.IMPORTANCE_LOW),
     )
     val notification = Notification.Builder(context, channel)
-        .setSmallIcon(android.R.drawable.stat_sys_download)
+        .setSmallIcon(if (upload) android.R.drawable.stat_sys_upload else android.R.drawable.stat_sys_download)
         .setContentTitle(title)
         .setContentText(
             if (progress.done < progress.total) {
-                context.getString(R.string.offline_downloads_progress, progress.done + 1, progress.total)
+                context.getString(if (upload) R.string.upload_progress else R.string.offline_downloads_progress, progress.done + 1, progress.total)
             } else {
                 null
             },
@@ -49,5 +49,5 @@ internal fun downloadForegroundInfo(context: Context, progress: DownloadProgress
         .setProgress(progress.total, progress.done, progress.done >= progress.total)
         .build()
     val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-    return ForegroundInfo(2201, notification, type)
+    return ForegroundInfo(if (upload) 2202 else 2201, notification, type)
 }

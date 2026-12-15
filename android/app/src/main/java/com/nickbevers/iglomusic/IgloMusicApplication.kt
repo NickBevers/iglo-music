@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic
 
+import com.nickbevers.iglomusic.offline.upload.Uploads
 import com.nickbevers.iglomusic.offline.phone.PhoneMusic
 import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import android.app.Application
@@ -71,7 +72,7 @@ open class IgloMusicApplication : Application() {
         RemotePlaybackController(
             playbackScope, playerConnection, getSystemService(ConnectivityManager::class.java), streamingAccess,
             listeningHistory, PiQueueContext(getSharedPreferences("pi_queue_context", MODE_PRIVATE)),
-            phoneMessage = { getString(R.string.phone_pi) },
+            phoneMessage = { getString(R.string.phone_pi) }, phoneIds = uploads.libraryIds,
         )
     }
 
@@ -90,11 +91,15 @@ open class IgloMusicApplication : Application() {
     val playbackController: PlaybackController get() = playbackRouter
 
     internal val handoff by lazy {
-        Handoff(localPlayback, remotePlayback::withHandoff, streamingAccess::libraryTrackIds, playbackRouter::select)
+        Handoff(localPlayback, remotePlayback::withHandoff, streamingAccess::libraryTrackIds,
+            { uploads.libraryIds.value }, playbackRouter::select)
     }
 
     internal open val offlineDatabaseName: String? get() = "offline.db"
     private val database by lazy { OfflineDatabase.open(this) }
+    internal val uploads by lazy {
+        Uploads(database.uploads(), connection, downloadSettings.scheduler, playbackScope, contentResolver)
+    }
     internal val phoneMusic by lazy { PhoneMusic(this, database.phone(), playbackScope) }
     internal val historyChanges by lazy { database.invalidationTracker.createFlow("play_event") }
     internal val listeningHistory by lazy {

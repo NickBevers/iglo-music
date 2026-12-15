@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.home.hometilemenu
 
+import com.nickbevers.iglomusic.ui.upload.uploadActions
 import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.CircleShape
@@ -87,7 +88,8 @@ internal fun HomeTileMenu(
                 )
             }
         },
-        tiles = queueAddActions(if (playback.canStart) ({ next -> playback.add(next) }) else null),
+        tiles = queueAddActions(if (playback.canStart) ({ next -> playback.add(next) }) else null) +
+            uploadActions(if (tile.id.isPhoneId()) tracks.mapNotNull { it?.id } else emptyList(), all = true),
         actions = listOf(
             ItemAction(R.string.local_play, R.drawable.ic_playback_play, run = if (playback.canStart) ({ playback.start(false) }) else null),
             ItemAction(R.string.local_shuffle, R.drawable.ic_playback_shuffle, run = if (playback.canStart) ({ playback.start(true) }) else null),

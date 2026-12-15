@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.playback
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import com.nickbevers.iglomusic.library.model.Track
 import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.songExtension
@@ -33,6 +34,9 @@ data class PlaybackTrack(
         }
     }
 }
+
+internal fun PlaybackTrack.forPi(ids: Map<String, String>): PlaybackTrack? =
+    if (id.isPhoneId()) ids[id]?.let { copy(id = it) } else this
 
 enum class PlaybackStatus { PLAYING, PAUSED, BUFFERING, STOPPED }
 

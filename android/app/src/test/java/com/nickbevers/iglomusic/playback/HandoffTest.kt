@@ -203,6 +203,16 @@ class HandoffTest {
     }
 
     @Test
+    fun handoffUsesSavedIdAndKeepsPosition() = runTest {
+        val rig = Rig(ids = listOf("local:x", "local:y", "c"), uploaded = mapOf("local:y" to "b"))
+        val result = rig.handoff.move(PlaybackMode.REMOTE)
+        assertTrue(result.skippedPhone)
+        assertEquals(listOf("b", "c"), rig.piQueue?.tracks?.map { it.id })
+        assertEquals(0, rig.piQueue?.index)
+        assertEquals(9_000L, rig.piQueue?.positionMs)
+    }
+
+    @Test
     fun unconfirmedTransferStillExcludesPhoneSongs() = runTest {
         val rig = Rig(confirmed = null, ids = listOf("a", "local:b", "c"))
         val result = rig.handoff.move(PlaybackMode.REMOTE)
@@ -215,6 +225,7 @@ class HandoffTest {
         confirmed: Set<String>? = setOf("a", "b", "c"),
         context: PlayContext? = null,
         playKey: PlayKey? = null,
+        uploaded: Map<String, String> = emptyMap(),
         phoneIds: Set<String> = setOf("a", "b", "c"),
         status: PlaybackStatus = PlaybackStatus.PLAYING,
         readDelay: Long = 0,
@@ -287,7 +298,7 @@ class HandoffTest {
                 onPiStop()
             }
         }
-        val handoff = Handoff(phone, { it(pi) }, { confirmed }) {
+        val handoff = Handoff(phone, { it(pi) }, { confirmed }, { uploaded }) {
             mode = it
             calls += "mode $it"
         }

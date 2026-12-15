@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.playback.remote
 
+import com.nickbevers.iglomusic.playback.forPi
 import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import android.net.ConnectivityManager
 import android.os.SystemClock
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.updateAndGet
@@ -64,6 +66,7 @@ internal class RemotePlaybackController(
     private val history: PiPlayHistory? = null,
     private val savedContext: PiQueueContext? = null,
     private val phoneMessage: (() -> String)? = null,
+    private val phoneIds: StateFlow<Map<String, String>>? = null,
 ) : PlaybackController {
     constructor(
         scope: CoroutineScope,
@@ -73,6 +76,7 @@ internal class RemotePlaybackController(
         listeningHistory: ListeningHistory,
         savedContext: PiQueueContext,
         phoneMessage: () -> String,
+        phoneIds: StateFlow<Map<String, String>>,
     ) : this(
         scope, player.targets, { it.transport() }, defaultPlayerNetworkChanges(connectivity),
         SystemClock::elapsedRealtime, libraryTrackIds = streamingAccess::libraryTrackIds,
@@ -80,7 +84,7 @@ internal class RemotePlaybackController(
             PlayRecorder(PlayOutput.PI, System::currentTimeMillis, listeningHistory::canResume, listeningHistory::record),
             SystemClock::elapsedRealtime,
         ),
-        savedContext = savedContext, phoneMessage = phoneMessage,
+        savedContext = savedContext, phoneMessage = phoneMessage, phoneIds = phoneIds,
     )
 
     enum class Connection { Connecting, Live, Stale, Unauthorized, Unreachable }
@@ -118,13 +122,17 @@ internal class RemotePlaybackController(
         }
     }.stateIn(scope, SharingStarted.WhileSubscribed(), playback.value)
 
-    override fun playableTracks(tracks: List<PlaybackTrack>): Flow<Set<String>> = flow {
-        val ids = tracks.filterNot { it.id.isPhoneId() }.mapTo(mutableSetOf()) { it.id }
-        emit(ids)
-        if (ids.isNotEmpty()) {
-            val confirmed = libraryTrackIds(ids)?.intersect(ids)
-            if (confirmed != null && confirmed != ids) emit(confirmed)
-        }
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun playableTracks(tracks: List<PlaybackTrack>): Flow<Set<String>> {
+        val mappings = phoneIds?.takeIf { tracks.any { it.id.isPhoneId() } } ?: flowOf(emptyMap())
+        return mappings.transformLatest { mapping ->
+            val ids = tracks.mapNotNull { track -> track.forPi(mapping)?.let { track.id to it.id } }.toMap()
+            emit(ids.keys)
+            if (ids.isNotEmpty()) {
+                val confirmed = libraryTrackIds(ids.values.toSet())
+                if (confirmed != null) emit(ids.filterValues { it in confirmed }.keys)
+            }
+        }.distinctUntilChanged()
     }
 
     override fun play(
@@ -132,11 +140,12 @@ internal class RemotePlaybackController(
     ) {
         if (tracks.isEmpty()) return clear()
         if (tracks.any { it.id.isPhoneId() }) {
-            phoneMessage?.let { errors.tryEmit(it()) }
-            if (tracks.getOrNull(startIndex)?.id?.isPhoneId() == true) return
-            val index = tracks.take(startIndex.coerceAtLeast(0)).count { !it.id.isPhoneId() }
-            val queue = tracks.filterNot { it.id.isPhoneId() }
-            if (queue.isNotEmpty()) play(queue, index, shuffle, startPositionMs, context)
+            val mapping = phoneIds?.value.orEmpty()
+            val mapped = tracks.map { it.forPi(mapping) }
+            if (null in mapped) phoneMessage?.let { errors.tryEmit(it()) }
+            if (mapped.getOrNull(startIndex) == null) return
+            val index = mapped.take(startIndex).count { it != null }
+            play(mapped.filterNotNull(), index, shuffle, startPositionMs, context)
             return
         }
         val duration = tracks.getOrNull(startIndex)?.durationMs
@@ -150,7 +159,8 @@ internal class RemotePlaybackController(
 
     override fun addToQueue(tracks: List<PlaybackTrack>, next: Boolean, onAdded: () -> Unit) {
         if (tracks.isEmpty()) return
-        val queue = tracks.filterNot { it.id.isPhoneId() }
+        val mapping = phoneIds?.value.orEmpty()
+        val queue = tracks.mapNotNull { it.forPi(mapping) }
         if (queue.size != tracks.size) phoneMessage?.let { errors.tryEmit(it()) }
         if (queue.isEmpty()) return
         val body = json("tracks" to trackIds(queue), "next" to next)

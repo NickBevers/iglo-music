@@ -1,5 +1,7 @@
 package com.nickbevers.iglomusic.ui.library.trackdownloadmenu
 
+import com.nickbevers.iglomusic.ui.upload.uploadActions
+import com.nickbevers.iglomusic.ui.upload.uploadFailure
 import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -64,8 +66,8 @@ internal fun TrackDownloadMenu(
     if (expanded && id.isPhoneId()) {
         ItemSheet(
             title, { expanded = false }, itemSubtitle(artist, album), cover = cover,
-            tiles = queueAddActions(onQueueAdd),
-            actions = songDetailActions(onOpenAlbum, onOpenArtist) + extraItems,
+            tiles = queueAddActions(onQueueAdd) + uploadActions(listOf(id)),
+            actions = uploadFailure(id) + songDetailActions(onOpenAlbum, onOpenArtist) + extraItems,
         )
         return
     }

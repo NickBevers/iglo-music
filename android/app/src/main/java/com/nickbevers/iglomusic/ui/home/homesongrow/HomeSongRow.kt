@@ -84,7 +84,7 @@ internal fun HomeSongRow(
                     color = if (playback.nowPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (track.id.isPhoneId()) PhoneMark() else if (downloaded) DownloadedMark()
+                if (track.id.isPhoneId()) PhoneMark(track.id) else if (downloaded) DownloadedMark()
             }
             Text(
                 track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,

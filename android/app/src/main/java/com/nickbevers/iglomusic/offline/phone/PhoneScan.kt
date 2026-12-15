@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.offline.phone
 
+import com.nickbevers.iglomusic.library.UploadState
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.PrimaryKey
@@ -38,6 +39,9 @@ internal data class PhoneSong(
     val genre: String,
     val duration: Double,
     val added: Long,
+    val uploadPin: String? = null,
+    val uploadState: UploadState? = null,
+    val libraryId: String? = null,
 ) {
     fun track() = Track(
         id, name, title, artist, owner, album, albumId, artistId, listOfNotNull(genre.takeIf { it.isNotBlank() }),

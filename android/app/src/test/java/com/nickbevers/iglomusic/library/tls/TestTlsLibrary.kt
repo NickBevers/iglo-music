@@ -16,7 +16,8 @@ import kotlin.concurrent.thread
 
 internal class TestTlsLibrary(
     keyName: String = "library",
-    private val token: String = "test_bearer",
+    // Null runs the fake without a token, like a library with no -token-file.
+    private val token: String? = "test_bearer",
     private val respond: (FakeLibrary.Exchange) -> Unit = { it.reply(200, STATUS_JSON) },
 ) : AutoCloseable {
     private val server = testServerTlsContext(keyName).serverSocketFactory.createServerSocket().apply {
@@ -44,7 +45,7 @@ internal class TestTlsLibrary(
                 if (request != null) {
                     val authorization = request.header("Authorization").orEmpty()
                     authorizationHeaders.add(authorization)
-                    val ok = authorization == "Bearer $token"
+                    val ok = token == null || authorization == "Bearer $token"
                     if (ok) respond(request) else request.reply(401, "")
                 }
             }

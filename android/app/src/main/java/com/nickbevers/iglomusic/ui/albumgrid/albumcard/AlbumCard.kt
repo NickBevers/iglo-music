@@ -58,23 +58,26 @@ internal fun AlbumCard(
                 covers, client, album.id.takeIf { album.cover != null || offline != null }, null,
                 Modifier.fillMaxWidth(), offline,
             )
+            Text(
+                album.name, style = MaterialTheme.typography.titleSmall,
+                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            // The mark sits on the one-line artist row. Next to the title it took width
+            // and broke long words, and inline it vanished behind the ellipsis.
             Row(
                 horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    album.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    album.artist,
+                    Modifier.weight(1f, fill = false),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (album.id.isPhoneId()) PhoneMark() else if (downloaded) DownloadedMark()
             }
-            Text(
-                album.artist,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

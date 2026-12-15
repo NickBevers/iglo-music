@@ -1,0 +1,19 @@
+<resources>
+    <string name="upload_song">Upload to library</string>
+    <string name="upload_all">Upload all</string>
+    <string name="upload_channel">Uploads</string>
+    <string name="upload_progress">Uploading song %1$d of %2$d</string>
+    <string name="upload_queued">Queued for upload</string>
+    <string name="upload_busy">Uploading</string>
+    <string name="upload_saved">In the library</string>
+    <string name="upload_done">Uploaded to the library</string>
+    <string name="upload_duplicate">Already in the library</string>
+    <string name="upload_bad_name">The library needs a valid file name</string>
+    <string name="upload_pair">Pair with the library again</string>
+    <string name="upload_no_token">The library needs a token for uploads. Set one in Iglo-OS.</string>
+    <string name="upload_name_taken">The library has a different song with this name</string>
+    <string name="upload_too_big">Too big to upload</string>
+    <string name="upload_format">The library can\'t read this file</string>
+    <string name="upload_server">The library could not save this song</string>
+    <string name="upload_file">The phone could not read this file</string>
+</resources>

@@ -734,7 +734,10 @@ internal suspend fun LibraryConnection.connectedClient(homeFirst: Boolean = fals
     client(requireConnected(homeFirst).address)
 
 internal suspend fun LibraryConnection.requireConnected(homeFirst: Boolean = false): LibraryConnection.Result.Connected =
-    when (val result = resolve(homeFirst)) {
+    resolve(homeFirst).requireConnected()
+
+internal fun LibraryConnection.Result.requireConnected(): LibraryConnection.Result.Connected =
+    when (val result = this) {
         is LibraryConnection.Result.Connected -> result
         is LibraryConnection.Result.NeedsTrust -> throw LibraryError.TrustRequired()
         is LibraryConnection.Result.Failed -> {

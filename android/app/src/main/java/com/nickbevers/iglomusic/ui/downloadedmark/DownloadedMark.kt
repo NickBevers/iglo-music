@@ -10,11 +10,11 @@ import androidx.compose.ui.unit.dp
 import com.nickbevers.iglomusic.R
 
 @Composable
-internal fun DownloadedMark() {
+internal fun DownloadedMark(modifier: Modifier = Modifier.size(14.dp)) {
     Icon(
         painterResource(R.drawable.ic_download_done),
         contentDescription = null,
-        modifier = Modifier.size(14.dp),
+        modifier = modifier,
         tint = MaterialTheme.colorScheme.primary,
     )
 }

@@ -5,14 +5,19 @@ import com.nickbevers.iglomusic.ui.phonemark.PhoneMark
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.em
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -58,16 +63,26 @@ internal fun AlbumCard(
                 covers, client, album.id.takeIf { album.cover != null || offline != null }, null,
                 Modifier.fillMaxWidth(), offline,
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Text(
-                    album.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                if (album.id.isPhoneId()) PhoneMark() else if (downloaded) DownloadedMark()
+            // The mark sits inline after the title, so a long word keeps the full width.
+            val mark: (@Composable () -> Unit)? = when {
+                album.id.isPhoneId() -> { { PhoneMark(modifier = Modifier.fillMaxSize()) } }
+                downloaded -> { { DownloadedMark(Modifier.fillMaxSize()) } }
+                else -> null
             }
+            Text(
+                buildAnnotatedString {
+                    append(album.name)
+                    if (mark != null) {
+                        append(" ")
+                        appendInlineContent(MARK)
+                    }
+                },
+                style = MaterialTheme.typography.titleSmall,
+                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                inlineContent = mark?.let {
+                    mapOf(MARK to InlineTextContent(Placeholder(1.em, 1.em, PlaceholderVerticalAlign.TextCenter)) { it() })
+                }.orEmpty(),
+            )
             Text(
                 album.artist,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -78,3 +93,5 @@ internal fun AlbumCard(
         }
     }
 }
+
+private const val MARK = "mark"

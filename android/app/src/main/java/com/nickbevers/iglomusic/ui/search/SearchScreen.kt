@@ -32,6 +32,7 @@ import com.nickbevers.iglomusic.ui.albumgrid.emptyMessage
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.downloadedtiles.rememberDownloadedTiles
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.library.browserow.BrowseRow
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
@@ -81,6 +82,12 @@ internal fun SearchScreen(
     val groups = remember(matches, summaries) {
         matches?.let { SearchGroups(it.result, summaries, it.query) }
     }
+    val albumSizes = remember(groups) { groups?.albums.orEmpty().associate { it.id to it.tracks } }
+    val artistSizes = remember(groups) { groups?.artists.orEmpty().associate { it.id to it.tracks } }
+    val downloadedTiles = rememberDownloadedTiles(
+        downloads.repository, trackDownloads?.downloadedIds.orEmpty(), completePins, loaded?.offline != false,
+        albumSizes, artistSizes,
+    )
     val tracks = groups?.songs.orEmpty()
     val playback = rememberPlaybackList(
         controller, remember(tracks) { tracks.map(PlaybackTrack::from) }, onQueueAdd,
@@ -166,12 +173,12 @@ internal fun SearchScreen(
                                     BrowseRow(
                                         it.name, it.tracks, subtitle = it.artist,
                                         leading = trackCover(covers, loaded.client, it.id, downloads.repository),
-                                        downloaded = (PinKind.ALBUM to it.id) in completePins,
+                                        downloaded = (PinKind.ALBUM to it.id) in downloadedTiles,
                                     ) { open(DetailKind.ALBUM, it.id) }
                                 }
                                 SearchGroup.ARTISTS -> fullWidthItems(groups.artists.take(limit), key = { "artist:${it.id}" }) {
                                     BrowseRow(
-                                        it.name, it.tracks, it.albums, downloaded = (PinKind.ARTIST to it.id) in completePins,
+                                        it.name, it.tracks, it.albums, downloaded = (PinKind.ARTIST to it.id) in downloadedTiles,
                                     ) { open(DetailKind.ARTIST, it.id) }
                                 }
                                 SearchGroup.PLAYLISTS -> fullWidthItems(
@@ -180,7 +187,7 @@ internal fun SearchScreen(
                                     val playlist = it.playlist
                                     BrowseRow(
                                         playlist.name, it.trackCount,
-                                        downloaded = (PinKind.PLAYLIST to playlist.localId) in completePins,
+                                        downloaded = (PinKind.PLAYLIST to playlist.localId) in downloadedTiles,
                                     ) { open(DetailKind.PLAYLIST, playlist.localId) }
                                 }
                             }

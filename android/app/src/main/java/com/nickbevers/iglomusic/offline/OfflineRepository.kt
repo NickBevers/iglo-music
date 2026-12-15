@@ -16,6 +16,7 @@ import com.nickbevers.iglomusic.offline.db.PinTrackEntity
 import com.nickbevers.iglomusic.offline.db.PlaylistDao
 import com.nickbevers.iglomusic.offline.db.PlaylistEntity
 import com.nickbevers.iglomusic.offline.db.PlaylistEntryEntity
+import com.nickbevers.iglomusic.offline.db.PlaylistEntryTrack
 import com.nickbevers.iglomusic.offline.db.TrackEntity
 import com.nickbevers.iglomusic.offline.download.DownloadScheduler
 import com.nickbevers.iglomusic.offline.download.NoOpDownloadScheduler
@@ -128,6 +129,18 @@ class OfflineRepository internal constructor(
         }.distinctUntilChanged().map { (revision, rows) -> revision to DownloadedLibrary.load(rows, files) }
             .shareIn(browseScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
     }
+
+    /** The songs on the phone with their album and artist, without reading the files. */
+    internal val downloadedSongs: Flow<List<SongKeys>> by lazy {
+        combine(downloadedTrackIds, storage.trackChanges()) { ids, _ ->
+            if (ids.isEmpty()) emptyList() else trackDao.downloaded().songKeys()
+        }.distinctUntilChanged()
+            .shareIn(browseScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+    }
+
+    internal val playlistTracks: Flow<List<PlaylistEntryTrack>> =
+        (playlistDao?.observeEntryTracks() ?: flowOf(emptyList())).distinctUntilChanged()
+            .shareIn(browseScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
 
     internal val downloadedLibrary by lazy { downloadedCatalogs.map { it.second } }
 

@@ -38,6 +38,7 @@ internal fun HomeTileShelf(
     downloads: DownloadsViewModel,
     trackDownloads: TrackDownloads?,
     completePins: Set<Pair<PinKind, String>>,
+    downloadedTiles: Set<Pair<PinKind, String>>,
     controller: PlaybackController,
     onQueueAdd: (QueueAddResult) -> Unit,
     onOpenTile: (HomeTile) -> Unit,
@@ -60,7 +61,7 @@ internal fun HomeTileShelf(
                     HomeTileCard(
                         tile, covers, client, downloads.repository, onClick = { onOpenTile(tile) },
                         onLongClick = { menuTile = tile },
-                        downloaded = (tile.kind.pinKind to tile.id) in completePins,
+                        downloaded = (tile.kind.pinKind to tile.id) in downloadedTiles,
                     )
                 } else {
                     val index = songIndices.getValue(song.id)

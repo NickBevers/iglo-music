@@ -62,6 +62,9 @@ internal class HomeCatalog(
         .filter { it.albumId.isNotBlank() && (downloadedOnly || it.cover || albums[it.albumId]?.cover == true) }
         .associate { it.id to it.albumId }
     val recentlyAdded = RecentlyAdded(tracks, libraryDates)
+    // Song counts for the download check. The downloaded catalog only knows the songs on the phone.
+    val albumSizes = if (downloadedOnly) emptyMap() else tracks.sizes(Track::albumId)
+    val artistSizes = if (downloadedOnly) emptyMap() else tracks.sizes(Track::artistId)
     val dates = if (downloadedOnly) emptyMap() else buildMap {
         for (track in tracks) track.added?.let { put(track.id, it) }
     }
@@ -137,6 +140,9 @@ private fun Track.albumTile() = HomeTile(HomeKind.ALBUM, albumId, "album:$albumI
 private fun Track.artistTile() = HomeTile(HomeKind.ARTIST, artistId, "artist:$artistId", owner, null, albumId)
 
 private val Track.owner get() = albumArtist.ifBlank { artist }
+
+private fun List<Track>.sizes(key: (Track) -> String): Map<String, Int> =
+    asSequence().map(key).filter(String::isNotBlank).groupingBy { it }.eachCount()
 
 private fun List<Track>.representatives(key: (Track) -> String): Map<String, Track> = buildMap {
     for (song in this@representatives) {

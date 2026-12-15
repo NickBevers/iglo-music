@@ -9,6 +9,7 @@ import com.nickbevers.iglomusic.offline.FakeOfflineStorage
 import com.nickbevers.iglomusic.offline.OfflineFileStore
 import com.nickbevers.iglomusic.offline.OfflineRepository
 import com.nickbevers.iglomusic.offline.db.PlaylistDao
+import com.nickbevers.iglomusic.offline.db.PlaylistEntryTrack
 import com.nickbevers.iglomusic.offline.db.PlaylistEntity
 import com.nickbevers.iglomusic.offline.db.PlaylistEntryEntity
 import com.nickbevers.iglomusic.offline.db.PlaylistRemoteEntity
@@ -147,6 +148,9 @@ internal class FakePlaylistDao : PlaylistDao {
         }
     }
 
+    override fun observeEntryTracks() = changes.map {
+        tracks.filterNot { it.remote }.map { PlaylistEntryTrack(it.localId, it.trackId, it.unavailable) }
+    }
     override fun observe(id: String) = changes.map { find(id) }
     override suspend fun all() = rows.values.toList()
     override suspend fun localIdForServer(id: String) = rows.values.firstOrNull { it.serverId == id }?.localId

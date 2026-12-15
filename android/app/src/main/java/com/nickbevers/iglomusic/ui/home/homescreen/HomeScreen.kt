@@ -25,6 +25,7 @@ import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.browsing.refreshablelibrary.RefreshableLibrary
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
+import com.nickbevers.iglomusic.ui.downloadedtiles.rememberDownloadedTiles
 import com.nickbevers.iglomusic.ui.home.HomeKind
 import com.nickbevers.iglomusic.ui.home.HomeShelf
 import com.nickbevers.iglomusic.ui.home.HomeViewModel
@@ -68,6 +69,10 @@ internal fun HomeScreen(
             val feed = loaded.data
             val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
             val completePins by downloads.repository.completePins.collectAsStateWithLifecycle(emptySet())
+            val downloadedTiles = rememberDownloadedTiles(
+                downloads.repository, trackDownloads?.downloadedIds.orEmpty(), completePins, loaded.offline,
+                feed.albumSizes, feed.artistSizes,
+            )
             val allSongs = remember(feed.shelves) { feed.shelves.flatMap { it.songs() }.distinctBy { it.id } }
             val playback = rememberPlaybackList(controller, allSongs, onQueueAdd)
             RefreshableLibrary(isRefreshing, model::refresh) { refreshAction ->
@@ -98,7 +103,7 @@ internal fun HomeScreen(
                             )
                             is HomeShelf.Tiles -> HomeTileShelf(
                                 shelf, sectionPlayback, covers, loaded.client, downloads, trackDownloads, completePins,
-                                controller, onQueueAdd,
+                                downloadedTiles, controller, onQueueAdd,
                                 onOpenTile = { tile ->
                                     when (tile.kind) {
                                         HomeKind.ALBUM -> onOpen(DetailKind.ALBUM, tile.id)

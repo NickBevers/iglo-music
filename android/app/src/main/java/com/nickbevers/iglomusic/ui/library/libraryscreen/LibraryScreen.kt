@@ -38,6 +38,7 @@ import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.browsing.LibrarySyncRefresh
 import com.nickbevers.iglomusic.ui.browsing.refreshablelibrary.RefreshableLibrary
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.downloadedtiles.rememberDownloadedTiles
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.library.browsechips.BrowseChips
 import com.nickbevers.iglomusic.ui.library.artistrow.ArtistRow
@@ -74,6 +75,7 @@ internal fun LibraryScreen(
     val isRefreshing by model.isRefreshing.collectAsStateWithLifecycle()
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
     val completePins by downloads.repository.completePins.collectAsStateWithLifecycle(emptySet())
+    val downloadedIds = trackDownloads?.downloadedIds.orEmpty()
     LaunchedEffect(category, playlists) {
         if (category == LibraryCategory.PLAYLISTS) playlists.syncIfEmpty()
     }
@@ -108,23 +110,44 @@ internal fun LibraryScreen(
                 )
             }
         }
-        LibraryCategory.ARTISTS -> model.artists.gridContent(onConnect) {
-            if (it.data.isEmpty()) emptyMessage(R.string.library_no_artists)
-            fullWidthItems(it.data, key = { entry -> "artist:${entry.artist.id}" }) { entry ->
-                val artist = entry.artist
-                val albumId = entry.firstAlbum?.takeIf { album -> it.offline || album.cover != null }?.id
-                ArtistRow(
-                    artist.name, artist.tracks, artist.albums, albumId, it.client, covers, downloads.repository,
-                    downloaded = (PinKind.ARTIST to artist.id) in completePins,
-                    showDivider = entry != it.data.last(),
-                ) { onDetail(DetailKind.ARTIST, artist.id) }
+        LibraryCategory.ARTISTS -> {
+            val artistState by model.artists.state.collectAsStateWithLifecycle()
+            val loadedArtists = artistState as? LibraryState.Loaded
+            val artistSizes = remember(loadedArtists?.data) {
+                loadedArtists?.data.orEmpty().associate { it.artist.id to it.artist.tracks }
+            }
+            val downloadedTiles = rememberDownloadedTiles(
+                downloads.repository, downloadedIds, completePins, loadedArtists?.offline != false,
+                artistSizes = artistSizes,
+            )
+            artistState.gridContent(onConnect, model.artists::retry) {
+                if (it.data.isEmpty()) emptyMessage(R.string.library_no_artists)
+                fullWidthItems(it.data, key = { entry -> "artist:${entry.artist.id}" }) { entry ->
+                    val artist = entry.artist
+                    val albumId = entry.firstAlbum?.takeIf { album -> it.offline || album.cover != null }?.id
+                    ArtistRow(
+                        artist.name, artist.tracks, artist.albums, albumId, it.client, covers, downloads.repository,
+                        downloaded = (PinKind.ARTIST to artist.id) in downloadedTiles,
+                        showDivider = entry != it.data.last(),
+                    ) { onDetail(DetailKind.ARTIST, artist.id) }
+                }
             }
         }
-        LibraryCategory.ALBUMS -> model.albums.gridContent(onConnect) { loaded ->
-            if (loaded.data.isEmpty()) emptyMessage(R.string.library_no_albums)
-            albums(
-                loaded.data, loaded.client, covers, downloads.repository.takeIf { loaded.offline }, completePins, openAlbum,
+        LibraryCategory.ALBUMS -> {
+            val albumState by model.albums.state.collectAsStateWithLifecycle()
+            val loadedAlbums = albumState as? LibraryState.Loaded
+            val albumSizes = remember(loadedAlbums?.data) {
+                loadedAlbums?.data.orEmpty().associate { it.id to it.tracks }
+            }
+            val downloadedTiles = rememberDownloadedTiles(
+                downloads.repository, downloadedIds, completePins, loadedAlbums?.offline != false, albumSizes,
             )
+            albumState.gridContent(onConnect, model.albums::retry) { loaded ->
+                if (loaded.data.isEmpty()) emptyMessage(R.string.library_no_albums)
+                albums(
+                    loaded.data, loaded.client, covers, downloads.repository.takeIf { loaded.offline }, downloadedTiles, openAlbum,
+                )
+            }
         }
         LibraryCategory.GENRES -> model.genres.gridContent(onConnect) { loaded ->
             if (loaded.data.isEmpty()) emptyMessage(R.string.library_no_genres)
@@ -137,8 +160,9 @@ internal fun LibraryScreen(
         LibraryCategory.PLAYLISTS -> {
             val summaries by playlists.summaries.collectAsStateWithLifecycle(emptyList())
             val connection by model.playlists.state.collectAsStateWithLifecycle()
+            val downloadedTiles = rememberDownloadedTiles(downloads.repository, downloadedIds, completePins, offlineCatalog = true)
             LibraryGridContent(offline = source != null && (connection as? LibraryState.Loaded)?.notice != null) {
-                playlistBrowse(summaries, playlists, completePins) { onDetail(DetailKind.PLAYLIST, it) }
+                playlistBrowse(summaries, playlists, downloadedTiles) { onDetail(DetailKind.PLAYLIST, it) }
             }
         }
     }

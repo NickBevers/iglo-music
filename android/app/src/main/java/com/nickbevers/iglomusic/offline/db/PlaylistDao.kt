@@ -35,6 +35,13 @@ data class PlaylistPreview(
     val artworkTrackIds: String? = null,
 )
 
+/** One song of a playlist, enough to tell whether the whole playlist is on the phone. */
+data class PlaylistEntryTrack(
+    val localId: String,
+    val trackId: String,
+    val unavailable: Boolean,
+)
+
 @Dao
 interface PlaylistDao {
     @Query("SELECT * FROM playlist ORDER BY name COLLATE NOCASE, localId")
@@ -68,6 +75,9 @@ interface PlaylistDao {
         ORDER BY updatedAt DESC, localId
     """)
     fun observePreviews(): Flow<List<PlaylistPreview>>
+
+    @Query("SELECT localId, trackId, unavailable FROM playlist_entry WHERE NOT remote")
+    fun observeEntryTracks(): Flow<List<PlaylistEntryTrack>>
 
     @Transaction
     @Query("SELECT * FROM playlist WHERE localId = :id")

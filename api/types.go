@@ -123,3 +123,14 @@ const (
 	// BytesPerFrame is one sample for each channel.
 	BytesPerFrame = 4
 )
+
+// UploadRequest holds the query for POST /api/upload. The body is the file.
+type UploadRequest struct {
+	Name string `json:"name"`
+}
+
+// UploadResult gives the new song or the one already in the library.
+type UploadResult struct {
+	Duplicate bool  `json:"duplicate"`
+	Track     Track `json:"track"`
+}

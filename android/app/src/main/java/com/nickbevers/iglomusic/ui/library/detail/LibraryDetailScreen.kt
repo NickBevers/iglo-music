@@ -157,6 +157,7 @@ internal fun LibraryDetailScreen(
                                 more = {
                                     QueueMoreButton(
                                         title, playback.tracks.isNotEmpty(),
+                                        uploadIds = if (id.isPhoneId() && kind == DetailKind.ARTIST) tracks.orEmpty().map { it.id } else emptyList(),
                                         cover = trackCover(
                                             covers, loaded.client, page.albums.firstOrNull()?.id, downloads.repository, 56.dp,
                                         ),
@@ -207,6 +208,7 @@ internal fun LibraryDetailScreen(
                                 more = {
                                     QueueMoreButton(
                                         album.name, playback.tracks.isNotEmpty(),
+                                        uploadIds = if (id.isPhoneId()) album.trackList.map { it.id } else emptyList(),
                                         cover = trackCover(covers, loaded.client, album.id, downloads.repository, 56.dp),
                                         subtitle = album.artist,
                                     ) { playback.add(it) }

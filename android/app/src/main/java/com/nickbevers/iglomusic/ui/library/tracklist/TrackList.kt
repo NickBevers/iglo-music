@@ -56,7 +56,7 @@ internal fun LazyGridScope.trackList(
         val downloaded = !track.id.isPhoneId() && (!allowDownload || trackDownloads?.downloadedIds?.contains(track.id) == true)
         TrackRow(
             title = track.title,
-            phone = track.id.isPhoneId(),
+            phone = track.id.takeIf { it.isPhoneId() },
             artist = track.artist,
             album = track.album.takeIf { showAlbum },
             duration = track.durationMs / 1000.0,

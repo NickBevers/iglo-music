@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.library.queuemorebutton
 
+import com.nickbevers.iglomusic.ui.upload.uploadActions
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +30,7 @@ internal fun QueueMoreButton(
     menu: MutableState<Boolean> = remember(title) { mutableStateOf(false) },
     downloaded: Boolean = false,
     @StringRes description: Int = R.string.download_song_more,
+    uploadIds: List<String> = emptyList(),
     actions: List<ItemAction> = emptyList(),
     onQueueAdd: ((Boolean) -> Unit)?,
 ) {
@@ -48,7 +50,7 @@ internal fun QueueMoreButton(
     if (expanded) {
         ItemSheet(
             title, { expanded = false }, subtitle, downloaded, cover,
-            tiles = queueAddActions(onQueueAdd), actions = actions,
+            tiles = queueAddActions(onQueueAdd) + uploadActions(uploadIds, all = true), actions = actions,
         )
     }
 }

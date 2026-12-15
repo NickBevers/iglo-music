@@ -17,6 +17,8 @@ import com.nickbevers.iglomusic.library.tls.PinnedTls
 import com.nickbevers.iglomusic.library.tls.probeFingerprint
 import com.nickbevers.iglomusic.secure.TokenStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -163,6 +165,89 @@ class LibraryClient internal constructor(
             connection.inputStream.use { it.readBytes() }
         }
 
+    internal suspend fun upload(name: String, size: Long?, open: () -> InputStream?): UploadResult =
+        withContext(Dispatchers.IO) {
+            if (!address.isEncrypted) throw LibraryError.TrustRequired()
+            if (size != null && size > (1L shl 30)) return@withContext UploadResult(UploadState.TOO_BIG)
+            if (readToken().isNullOrBlank()) return@withContext askWithoutToken(name)
+            val connection = openRequest("upload?name=${encode(name)}", "POST", emptyMap(), requireToken = true)
+            // HttpURLConnection has no write timeout. Close a stalled upload or a cancelled worker.
+            val deadline = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    delay(UPLOAD_TIMEOUT_MS.toLong())
+                } finally {
+                    connection.disconnect()
+                }
+            }
+            try {
+                connection.doOutput = true
+                connection.readTimeout = UPLOAD_TIMEOUT_MS
+                if (size != null && size >= 0) connection.setFixedLengthStreamingMode(size)
+                else connection.setChunkedStreamingMode(64 * 1024)
+                val code = try {
+                    connection.outputStream.use { output ->
+                        val input = readPhoneFile(open) ?: throw PhoneReadFailure()
+                        input.use {
+                            val buffer = ByteArray(64 * 1024)
+                            var sent = 0L
+                            while (true) {
+                                ensureActive()
+                                val count = readPhoneFile { it.read(buffer) }
+                                if (count < 0) break
+                                sent += count
+                                if (size != null && size >= 0 && sent > size) throw PhoneReadFailure()
+                                output.write(buffer, 0, count)
+                            }
+                            if (size != null && size >= 0 && sent != size) throw PhoneReadFailure()
+                        }
+                    }
+                    connection.responseCode
+                } catch (_: PhoneReadFailure) {
+                    return@withContext UploadResult(UploadState.FILE)
+                } catch (error: IOException) {
+                    // A rejection can arrive before the last byte is written.
+                    connection.responseCode.takeIf { it >= 400 } ?: throw error
+                }
+                when (code) {
+                    201, 200 -> {
+                        val json = JSONObject(connection.inputStream.readBody())
+                        val id = json.getJSONObject("track").opt("id") as? String
+                        if (id.isNullOrBlank() || id.startsWith("local:") || json.opt("duplicate") != (code == 200)) {
+                            UploadResult(UploadState.INVALID_RESPONSE)
+                        } else UploadResult(if (code == 201) UploadState.DONE else UploadState.DUPLICATE, id)
+                    }
+                    400 -> UploadResult(UploadState.BAD_NAME)
+                    401 -> UploadResult(UploadState.WRONG_TOKEN)
+                    403 -> UploadResult(UploadState.NO_TOKEN)
+                    409 -> UploadResult(UploadState.NAME_TAKEN)
+                    413 -> UploadResult(UploadState.TOO_BIG)
+                    415 -> UploadResult(UploadState.BAD_FORMAT)
+                    500 -> UploadResult(UploadState.SERVER)
+                    else -> UploadResult(UploadState.INVALID_RESPONSE)
+                }
+            } catch (_: JSONException) {
+                UploadResult(UploadState.INVALID_RESPONSE)
+            } catch (error: IOException) {
+                val changed = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<PeerKeyChanged>().firstOrNull()
+                if (changed != null) throw LibraryError.KeyChanged(changed.fingerprint)
+                throw LibraryError.Unreachable()
+            } finally {
+                deadline.cancel()
+            }
+        }
+
+    private class PhoneReadFailure : Exception()
+
+    private inline fun <T> readPhoneFile(read: () -> T): T = try {
+        read()
+    } catch (_: IOException) {
+        throw PhoneReadFailure()
+    } catch (_: SecurityException) {
+        throw PhoneReadFailure()
+    } catch (_: IllegalArgumentException) {
+        throw PhoneReadFailure()
+    }
+
     internal suspend fun <T> trackFile(
         id: String,
         offset: Long,
@@ -273,7 +358,26 @@ class LibraryClient internal constructor(
         return openRequest("tracks/${encode(id)}/file", "GET", headers)
     }
 
-    private fun openRequest(path: String, method: String, headers: Map<String, String>): HttpURLConnection {
+    // With no token on the phone, an empty request lets the library say why.
+    // It answers 403 when it has no token itself and 401 when it has one the
+    // phone lacks. Neither writes anything.
+    private fun askWithoutToken(name: String): UploadResult {
+        val connection = openRequest("upload?name=${encode(name)}", "POST", emptyMap())
+        try {
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(0)
+            connection.outputStream.close()
+            return UploadResult(if (connection.responseCode == 403) UploadState.NO_TOKEN else UploadState.WRONG_TOKEN)
+        } catch (error: IOException) {
+            val changed = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<PeerKeyChanged>().firstOrNull()
+            if (changed != null) throw LibraryError.KeyChanged(changed.fingerprint)
+            throw LibraryError.Unreachable()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun openRequest(path: String, method: String, headers: Map<String, String>, requireToken: Boolean = false): HttpURLConnection {
         val url = URL("${address.url}api/$path")
         val connection = (network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
         try {
@@ -289,6 +393,7 @@ class LibraryClient internal constructor(
 
             headers.forEach(connection::setRequestProperty)
             val token = readToken()
+            if (requireToken && token.isNullOrBlank()) throw LibraryError.WrongToken()
             if (!token.isNullOrEmpty()) {
                 if (token.any { it !in ' '..'~' }) throw LibraryError.WrongToken()
                 connection.setRequestProperty("Authorization", "Bearer $token")
@@ -311,6 +416,7 @@ class LibraryClient internal constructor(
 
     internal companion object {
         const val TRACK_BATCH_SIZE = 100
+        private const val UPLOAD_TIMEOUT_MS = 30 * 60_000
         private const val TIMEOUT_MS = 5_000
     }
 }

@@ -14,6 +14,7 @@ internal class Handoff(
     private val phone: Phone,
     private val withPi: suspend (suspend (Pi) -> Result) -> Result,
     private val libraryTrackIds: suspend (Set<String>) -> Set<String>?,
+    private val phoneIds: () -> Map<String, String> = { emptyMap() },
     private val selectMode: suspend (PlaybackMode) -> Unit,
 ) {
     interface Phone {
@@ -77,7 +78,9 @@ internal class Handoff(
         withTimeoutOrNull(5_000) { freshState() } ?: throw Failed(Problem.PI_UNREACHABLE)
 
     private suspend fun moveToPi(pi: Pi): Result {
-        val source = phone.pauseForHandoff()
+        val local = phone.pauseForHandoff()
+        val idsByPhone = phoneIds()
+        val source = local.copy(queue = local.queue.map { it.forPi(idsByPhone) ?: it })
         val skippedPhone = source.queue.any { it.id.isPhoneId() }
         val playing = source.isPlaying()
         var mayHaveStarted = false

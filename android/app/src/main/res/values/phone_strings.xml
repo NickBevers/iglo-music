@@ -9,7 +9,7 @@
     <string name="phone_scanning">Looking for songs…</string>
     <string name="phone_lost">Access lost. Add this folder again.</string>
     <string name="phone_error">Could not read the folder.</string>
-    <string name="phone_pi">Songs on this phone can\'t play on the Pi</string>
+    <string name="phone_pi">Songs only on this phone can\'t play on the Pi</string>
     <string name="phone_no_playlists">Songs on this phone can\'t go in playlists yet.</string>
     <plurals name="phone_count">
         <item quantity="one">%1$d song</item>

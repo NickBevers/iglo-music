@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.offline.phone
 
+import com.nickbevers.iglomusic.library.UploadState
 import com.nickbevers.iglomusic.offline.DownloadedLibrary
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -30,6 +31,20 @@ class PhoneScanTest {
         tree.scan(dao, 40)
         assertEquals(second.uri, dao.songs().single().uri)
         assertEquals(4, tree.reads.size)
+    }
+
+    @Test
+    fun rescansKeepTheLibraryLinkOnlyForUnchangedFiles() = runTest {
+        tree.files["root"] = listOf(first)
+        tree.scan(dao, 1)
+        val song = dao.songs().single()
+        val saved = song.copy(uploadState = UploadState.DUPLICATE, uploadPin = "pin", libraryId = "saved")
+        dao.save(saved)
+        tree.scan(dao, 2)
+        assertEquals(saved, dao.songs().single())
+        tree.files["root"] = listOf(first.copy(modified = 5))
+        tree.scan(dao, 3)
+        assertEquals(song.copy(modified = 5), dao.songs().single())
     }
 
     @Test

@@ -50,6 +50,27 @@ internal class FakeLibrary(respond: (Exchange) -> Unit) : AutoCloseable {
 
         fun header(name: String): String? = requestHeaders[name.lowercase()]
 
+        fun readChunks(): String = buildString {
+            while (true) {
+                val length = reader.readLine().substringBefore(';').toInt(16)
+                if (length == 0) break
+                repeat(length) { append(reader.read().toChar()) }
+                check(reader.readLine().isEmpty())
+            }
+            check(reader.readLine().isEmpty())
+        }
+
+        fun consume(size: Int, onData: () -> Unit) {
+            val buffer = CharArray(8192)
+            var remaining = size
+            while (remaining > 0) {
+                val count = reader.read(buffer, 0, minOf(buffer.size, remaining))
+                check(count > 0)
+                onData()
+                remaining -= count
+            }
+        }
+
         fun readBody(): String {
             val length = header("Content-Length")?.toInt() ?: 0
             val bytes = ByteArray(length) { reader.read().also { check(it >= 0) }.toByte() }

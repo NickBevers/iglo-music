@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.frame
 
+import com.nickbevers.iglomusic.library.UploadState
 import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import android.content.Context
 import android.net.Network
@@ -107,6 +108,7 @@ import com.nickbevers.iglomusic.ui.playlists.playlistdetail.PlaylistDetailScreen
 import com.nickbevers.iglomusic.ui.playlists.playlistdialoghost.PlaylistDialogHost
 import com.nickbevers.iglomusic.ui.verticaldrag.rememberVerticalDragState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
@@ -163,6 +165,15 @@ internal fun IgloFrame(
         }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(app, lifecycle, resources) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            app.uploads.messages.collectLatest { state ->
+                if (state == UploadState.QUEUED) {
+                    DownloadNotification.permissionForFirstPin(context)?.let { permission.launch(it) }
+                } else snackbar.showSnackbar(resources.getString(state.message))
+            }
+        }
+    }
     LaunchedEffect(downloads, lifecycle, context, resources) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             downloads.events.collect { event ->

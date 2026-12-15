@@ -1,6 +1,8 @@
 package com.nickbevers.iglomusic.library
 
 import android.content.Context
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
 import android.content.SharedPreferences
 import android.net.Network
 import com.nickbevers.iglomusic.connection.PairedLibrary
@@ -98,6 +100,28 @@ class LibraryConnection internal constructor(
         synchronized(lock) { tokenStore.remove() }
     }
 
+    internal fun uploadPin(): String? = synchronized(lock) {
+        pins.fingerprint()?.takeIf { readAddress(HOME)?.isEncrypted == true }
+    }
+
+    internal fun uploadPins() = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(uploadPin()) }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        trySend(uploadPin())
+        awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    internal fun uploadClient(address: LibraryAddress, pin: String) = LibraryClient(
+        address,
+        readToken = {
+            synchronized(lock) {
+                if (uploadPin() != pin) throw LibraryError.TrustRequired()
+                tokenStore.read()
+            }
+        },
+        pinnedTls = { synchronized(lock) { pins.tls()?.takeIf { uploadPin() == pin } } },
+    )
+
     fun client(address: LibraryAddress): LibraryClient = LibraryClient(address, tokenStore::read, pins::tls)
 
     internal fun client(address: LibraryAddress, network: Network): LibraryClient =
@@ -112,15 +136,24 @@ class LibraryConnection internal constructor(
         return resolve(homeFirst = false, playbackNetwork = network)
     }
 
-    private suspend fun resolve(homeFirst: Boolean, playbackNetwork: Network?): Result = withContext(Dispatchers.IO) {
+    internal suspend fun resolveUpload(pin: String): Result =
+        resolve(homeFirst = true, playbackNetwork = null, uploadPin = pin)
+
+    private suspend fun resolve(
+        homeFirst: Boolean, playbackNetwork: Network?, uploadPin: String? = null,
+    ): Result = withContext(Dispatchers.IO) {
         val (savedAddresses, awayFirst) = synchronized(lock) {
             addresses() to (!homeFirst && preferences.getString(LAST_ANSWER, null) == Location.AWAY.name)
         }
-        val endpoints = if (playbackNetwork != null) {
+        val endpoints = if (playbackNetwork != null || uploadPin != null) {
             Addresses(savedAddresses.home?.takeIf { it.isEncrypted }, savedAddresses.away?.takeIf { it.isEncrypted })
         } else savedAddresses
         val result = raceEndpoints(endpoints, awayFirst) { address ->
-            if (playbackNetwork == null) client(address) else client(address, playbackNetwork)
+            when {
+                uploadPin != null -> uploadClient(address, uploadPin)
+                playbackNetwork != null -> client(address, playbackNetwork)
+                else -> client(address)
+            }
         }
         if (result is Result.Connected) {
             synchronized(lock) {

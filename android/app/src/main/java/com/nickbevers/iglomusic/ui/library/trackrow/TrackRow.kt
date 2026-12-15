@@ -53,7 +53,7 @@ internal fun TrackRow(
     album: String?,
     duration: Double?,
     downloaded: Boolean,
-    phone: Boolean = false,
+    phone: String? = null,
     number: Int? = null,
     first: Boolean = true,
     last: Boolean = true,
@@ -154,7 +154,7 @@ internal fun TrackRow(
                                 tint = scheme.primary,
                             )
                         }
-                        if (phone) PhoneMark() else if (downloaded) {
+                        if (phone != null) PhoneMark(phone) else if (downloaded) {
                             Icon(
                                 painterResource(R.drawable.ic_download_done),
                                 if (statusDescription == null) stringResource(R.string.download_done) else null,

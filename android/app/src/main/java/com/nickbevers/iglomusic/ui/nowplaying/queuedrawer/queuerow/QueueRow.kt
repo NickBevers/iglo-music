@@ -1,5 +1,7 @@
 package com.nickbevers.iglomusic.ui.nowplaying.queuedrawer.queuerow
 
+import com.nickbevers.iglomusic.ui.upload.uploadActions
+import com.nickbevers.iglomusic.ui.upload.uploadFailure
 import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import com.nickbevers.iglomusic.ui.phonemark.PhoneMark
 import androidx.compose.material3.ripple
@@ -133,7 +135,7 @@ internal fun QueueRow(
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 )
             }
-            if (row.track.id.isPhoneId()) PhoneMark()
+            if (row.track.id.isPhoneId()) PhoneMark(row.track.id)
             val seconds = (row.track.durationMs / 1000).coerceAtLeast(0)
             Text(
                 stringResource(R.string.library_duration, seconds / 60, seconds % 60),
@@ -149,8 +151,8 @@ internal fun QueueRow(
         ItemSheet(
             track.title, { onMenu(false) }, itemSubtitle(track.artist, track.album), downloaded,
             cover = trackCover(covers, client, track.albumId, offline, 56.dp),
-            tiles = queueRowTiles(row, onMove, onPlaylistAdd),
-            actions = songDetailActions(onOpenAlbum, onOpenArtist) + queueRowActions(row, onMove, onRemove),
+            tiles = queueRowTiles(row, onMove, onPlaylistAdd) + uploadActions(listOf(row.track.id)),
+            actions = uploadFailure(row.track.id) + songDetailActions(onOpenAlbum, onOpenArtist) + queueRowActions(row, onMove, onRemove),
         )
     }
 }

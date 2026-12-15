@@ -29,6 +29,8 @@ import kotlinx.coroutines.withContext
 internal data class HomeFeed(
     val shelves: List<HomeShelf>,
     @get:StringRes val offlineNotice: Int?,
+    val albumSizes: Map<String, Int> = emptyMap(),
+    val artistSizes: Map<String, Int> = emptyMap(),
 )
 
 @OptIn(FlowPreview::class)
@@ -96,7 +98,8 @@ internal class HomeViewModel(
                                     )
                                 }
                                 val notice = state.notice
-                                feed.value = LibraryState.Loaded(HomeFeed(shelves, notice), state.client, state.checking)
+                                val data = HomeFeed(shelves, notice, catalog.albumSizes, catalog.artistSizes)
+                                feed.value = LibraryState.Loaded(data, state.client, state.checking)
                                 renderedCatalog.value = state
                             }
                     }

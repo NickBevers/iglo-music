@@ -14,7 +14,7 @@ import com.nickbevers.iglomusic.ui.playlists.playlistconflictnotice.PlaylistConf
 internal fun LazyGridScope.playlistBrowse(
     summaries: List<PlaylistSummary>,
     model: PlaylistViewModel,
-    completePins: Set<Pair<PinKind, String>>,
+    downloaded: Set<Pair<PinKind, String>>,
     onOpen: (String) -> Unit,
 ) {
     if (summaries.isEmpty()) emptyMessage(R.string.library_no_playlists)
@@ -22,7 +22,7 @@ internal fun LazyGridScope.playlistBrowse(
         val playlist = summary.playlist
         Column {
             BrowseRow(
-                playlist.name, summary.trackCount, downloaded = (PinKind.PLAYLIST to playlist.localId) in completePins,
+                playlist.name, summary.trackCount, downloaded = (PinKind.PLAYLIST to playlist.localId) in downloaded,
             ) {
                 if (playlist.deleted) model.conflict(playlist) else onOpen(playlist.localId)
             }

@@ -70,11 +70,11 @@ internal fun LazyGridScope.albums(
     client: LibraryClient?,
     covers: CoverLoader,
     offline: OfflineRepository? = null,
-    completePins: Set<Pair<PinKind, String>>,
+    downloaded: Set<Pair<PinKind, String>>,
     onAlbum: (String) -> Unit,
 ) {
     items(albums, key = { "album:${it.id}" }) { album ->
-        AlbumCard(album, client, covers, offline, (PinKind.ALBUM to album.id) in completePins) { onAlbum(album.id) }
+        AlbumCard(album, client, covers, offline, (PinKind.ALBUM to album.id) in downloaded) { onAlbum(album.id) }
     }
 }
 

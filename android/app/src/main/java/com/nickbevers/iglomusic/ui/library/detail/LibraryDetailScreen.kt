@@ -34,6 +34,7 @@ import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import com.nickbevers.iglomusic.ui.browsing.LibrarySyncRefresh
 import com.nickbevers.iglomusic.ui.cover.CoverLoader
+import com.nickbevers.iglomusic.ui.downloadedtiles.rememberDownloadedTiles
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.rememberPinnedTracks
 import com.nickbevers.iglomusic.ui.downloads.downloadbutton.DownloadButton
@@ -127,6 +128,12 @@ internal fun LibraryDetailScreen(
             )
         } else {
             val completePins by downloads.repository.completePins.collectAsStateWithLifecycle(emptySet())
+            val albumSizes = remember(loaded.data) {
+                (loaded.data as? LibraryDetail.Albums)?.albums.orEmpty().associate { it.id to it.tracks }
+            }
+            val downloadedTiles = rememberDownloadedTiles(
+                downloads.repository, trackDownloads?.downloadedIds.orEmpty(), completePins, loaded.offline, albumSizes,
+            )
             val offline = downloads.repository.takeIf { loaded.offline }
             AlbumGrid(topPadding = 0.dp) {
                 when (val page = loaded.data) {
@@ -162,7 +169,7 @@ internal fun LibraryDetailScreen(
                             }
                         }
                         if (page.albums.isEmpty()) emptyMessage(R.string.library_no_albums)
-                        albums(page.albums, loaded.client, covers, offline, completePins) { onDetail(DetailKind.ALBUM, it) }
+                        albums(page.albums, loaded.client, covers, offline, downloadedTiles) { onDetail(DetailKind.ALBUM, it) }
                         if (showTracks) {
                             fullWidth("group-tracks") {
                                 ScreenHeading(

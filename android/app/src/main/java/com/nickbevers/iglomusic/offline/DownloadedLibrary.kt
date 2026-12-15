@@ -23,8 +23,8 @@ internal class DownloadedLibrary private constructor(rows: List<DownloadedTrack>
     private val songs = run {
         val artistIds = mutableMapOf<String, String>()
         rows.map { (row, downloadedAt) ->
-            val owner = row.albumArtist?.ifBlank { row.artist } ?: row.artist
-            val track = row.libraryTrack(owner, artistIds.getOrPut(owner) { groupId("artist", owner) }, downloadedAt)
+            val owner = row.owner
+            val track = row.libraryTrack(owner, artistIds.getOrPut(owner) { artistId(owner) }, downloadedAt)
             OrderedTrack(track, sortKey(owner), sortKey(track.album), sortKey(track.title))
         }.sortedWith(trackOrder).map { it.track }
     }
@@ -130,6 +130,17 @@ private fun sortKey(name: String): String = foldedName(name).removePrefix("the "
 
 private fun foldedName(name: String): String = buildString {
     name.replace(spaces, " ").trim(' ').codePoints().forEach { appendCodePoint(Character.toLowerCase(it)) }
+}
+
+private val TrackEntity.owner: String get() = albumArtist?.ifBlank { artist } ?: artist
+
+/** The artist id the library gives an album artist or artist name. */
+private fun artistId(owner: String): String = groupId("artist", owner)
+
+/** Each downloaded song with the album and artist ids the library gives it. */
+internal fun List<DownloadedTrack>.songKeys(): List<SongKeys> {
+    val artistIds = HashMap<String, String>()
+    return map { (row) -> SongKeys(row.id, row.albumId, artistIds.getOrPut(row.owner) { artistId(row.owner) }) }
 }
 
 private fun groupId(kind: String, name: String): String {

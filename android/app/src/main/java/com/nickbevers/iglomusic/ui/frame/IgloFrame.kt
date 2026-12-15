@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.frame
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import android.content.Context
 import android.net.Network
 import android.net.Uri
@@ -200,7 +201,7 @@ internal fun IgloFrame(
     val coverSource by model.source.collectAsStateWithLifecycle()
     val coverAlbum by remember(playbackState) { derivedStateOf { playbackState.value.track?.albumId } }
     val coverClient by produceState<LibraryClient?>(null, coverSource, coverAlbum) {
-        value = if (coverAlbum.isNullOrBlank()) null else {
+        value = if (coverAlbum.isNullOrBlank() || coverAlbum?.isPhoneId() == true) null else {
             try {
                 coverSource?.client(reconnect = false)
             } catch (_: LibraryError) {
@@ -375,7 +376,7 @@ internal fun IgloFrame(
                                 val sort by library.songSort.collectAsStateWithLifecycle()
                                 SongControls(sort, library::sortSongs)
                             }
-                            LibraryCategory.PLAYLISTS -> AddButton(
+                            LibraryCategory.PLAYLISTS -> if (coverSource != null) AddButton(
                                 stringResource(R.string.playlist_new),
                                 onClick = { playlists.newPlaylist() },
                                 modifier = Modifier.size(48.dp),
@@ -537,6 +538,7 @@ internal fun IgloFrame(
                             library?.takeIf {
                                 it.category.value == LibraryCategory.SONGS && it.songSort.value == SongSort.FOR_YOU
                             },
+                            app.phoneMusic.catalog,
                         )
                     }
                     SearchScreen(
@@ -570,7 +572,10 @@ internal fun IgloFrame(
                 val connectModel = viewModel {
                     ConnectViewModel(model.connection, model.tokenStore, model::tokenRemoved)
                 }
-                ConnectScreen(connectModel, onScanTvCode = { away ->
+                ConnectScreen(connectModel, onUsePhone = {
+                    model.usePhone()
+                    openConnectedLibrary()
+                }, onScanTvCode = { away ->
                     navController.navigate(Routes.PLAYER_CONNECT)
                     navController.currentBackStackEntry?.savedStateHandle?.set(SCAN_FROM_LIBRARY, away)
                 }) { result ->

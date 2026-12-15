@@ -12,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -25,6 +26,21 @@ import org.junit.Test
 class PlaybackSourcesTest {
     private val track = SourceTrack("track_a", "mp3")
     private val client = LibraryClient(LibraryAddress.parse("https://example.test"), { "private_token" })
+
+    @Test
+    fun phoneSourceUsesTheIndexEvenWithoutStreamingOrAnExtension() = runTest {
+        val id = "local:" + "a".repeat(32)
+        val uri = SourceTrack(id, "bin").uri()
+        assertEquals(id, SourceTrack.fromUri(uri).id)
+        assertThrows(IllegalArgumentException::class.java) { SourceTrack("local:../bad", "mp3").uri() }
+        val files = MutableStateFlow(setOf(id))
+        val online = MutableStateFlow(false)
+        val available = playableTracks(listOf(song(id, "bin")), files, online)
+        assertEquals(setOf(id), available.first())
+        files.value = emptySet()
+        online.value = true
+        assertTrue(available.first().isEmpty())
+    }
 
     @Test
     fun downloadWinsOverStreaming() = runTest {

@@ -37,10 +37,11 @@ internal fun BrowseRow(
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
     downloaded: Boolean = false,
+    phone: Boolean = false,
     onClick: () -> Unit,
 ) {
     if (albums != null) {
-        ArtistRow(title, tracks, albums, downloaded = downloaded, enabled = enabled, onClick = onClick)
+        ArtistRow(title, tracks, albums, downloaded = downloaded, enabled = enabled, phone = phone, onClick = onClick)
         return
     }
     val doneLabel = stringResource(R.string.download_done)
@@ -69,7 +70,7 @@ internal fun BrowseRow(
         ) {
             leading?.invoke()
             Column(Modifier.weight(1f)) {
-                DownloadedTitle(title, downloaded, MaterialTheme.typography.titleMedium)
+                DownloadedTitle(title, downloaded, MaterialTheme.typography.titleMedium, phone = phone)
                 val details = listOfNotNull(
                     subtitle?.takeIf(String::isNotBlank),
                     pluralStringResource(R.plurals.library_track_count, tracks, tracks),

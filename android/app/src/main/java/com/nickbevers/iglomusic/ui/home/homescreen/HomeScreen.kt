@@ -85,7 +85,7 @@ internal fun HomeScreen(
                     if (feed.shelves.isEmpty()) {
                         item("empty") {
                             Text(
-                                stringResource(if (loaded.offline) R.string.home_no_downloads else R.string.library_no_albums),
+                                stringResource(if (source == null) R.string.library_no_tracks else if (loaded.offline) R.string.home_no_downloads else R.string.library_no_albums),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = IgloSpacing.lg),
                             )

@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.playback
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +32,10 @@ internal class QueueAvailability(
                 }
             }
             combine(supported, downloads, streamingReady, ticks) { ids, downloaded, ready, _ ->
-                ids to if (ready) ids - downloaded else emptySet()
+                val online: Set<String> = if (ready) {
+                    ids.filterTo(mutableSetOf()) { it !in downloaded && !it.isPhoneId() }
+                } else emptySet()
+                ids to online
             }.conflate().collect { (ids, online) ->
                 val previous = checks.value.filterKeys(ids::contains)
                 val due = online.filterTo(mutableSetOf()) { id -> (previous[id]?.retryAt ?: 0) <= now() }
@@ -47,7 +51,7 @@ internal class QueueAvailability(
             }
         }
         combine(supported, downloads, checks) { ids, downloaded, known ->
-            ids.filterTo(mutableSetOf()) { id -> id !in downloaded && known[id]?.present == false }
+            ids.filterTo(mutableSetOf()) { id -> id !in downloaded && (id.isPhoneId() || known[id]?.present == false) }
         }.distinctUntilChanged().collect { send(it) }
     }
 

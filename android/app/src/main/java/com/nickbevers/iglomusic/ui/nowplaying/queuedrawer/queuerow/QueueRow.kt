@@ -1,5 +1,7 @@
 package com.nickbevers.iglomusic.ui.nowplaying.queuedrawer.queuerow
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
+import com.nickbevers.iglomusic.ui.phonemark.PhoneMark
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -131,6 +133,7 @@ internal fun QueueRow(
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 )
             }
+            if (row.track.id.isPhoneId()) PhoneMark()
             val seconds = (row.track.durationMs / 1000).coerceAtLeast(0)
             Text(
                 stringResource(R.string.library_duration, seconds / 60, seconds % 60),
@@ -152,9 +155,9 @@ internal fun QueueRow(
     }
 }
 
-internal fun queueRowTiles(row: QueueRowState, onMove: (Int) -> Unit, onSave: () -> Unit) = listOf(
+internal fun queueRowTiles(row: QueueRowState, onMove: (Int) -> Unit, onSave: () -> Unit) = listOfNotNull(
     ItemAction(R.string.local_play_next, R.drawable.ic_item_play_next, run = row.playNext?.let { { onMove(it) } }),
-    saveToPlaylistAction(onSave),
+    saveToPlaylistAction(onSave).takeUnless { row.track.id.isPhoneId() },
 )
 
 internal fun queueRowActions(row: QueueRowState, onMove: (Int) -> Unit, onRemove: () -> Unit) = listOf(

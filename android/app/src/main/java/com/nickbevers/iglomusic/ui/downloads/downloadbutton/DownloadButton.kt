@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.downloads.downloadbutton
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
@@ -45,6 +46,7 @@ internal fun DownloadButton(
     allowDownload: Boolean = true,
     iconOnly: Boolean = false,
 ) {
+    if (item.key.isPhoneId()) return
     val progress = remember(downloads, item.kind, item.key) { downloads.repository.state(item.kind, item.key) }
     val state by progress.collectAsStateWithLifecycle(null)
     val current = state ?: return

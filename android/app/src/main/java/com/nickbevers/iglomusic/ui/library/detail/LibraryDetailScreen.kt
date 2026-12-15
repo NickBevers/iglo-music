@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.library.detail
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -61,9 +62,9 @@ internal fun LibraryDetailScreen(
 ) {
     val unknownGenre = stringResource(R.string.offline_library_unknown_genre)
     val app = LocalContext.current.applicationContext as IgloMusicApplication
-    val model = viewModel { LibraryDetailViewModel(kind, downloads.repository.downloadedLibrary, app.defaultNetwork) }
+    val model = viewModel { LibraryDetailViewModel(kind, downloads.repository.downloadedLibrary, app.defaultNetwork, app.phoneMusic.catalog) }
     LifecycleResumeEffect(model, source, id) {
-        model.show(source, id)
+        model.show(source.takeUnless { id.isPhoneId() }, id)
         onPauseOrDispose { model.hide() }
     }
     LibrarySyncRefresh(downloads, model.detail::refreshOffline)

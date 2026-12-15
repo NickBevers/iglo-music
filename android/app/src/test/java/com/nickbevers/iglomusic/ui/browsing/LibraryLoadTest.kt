@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.browsing
 
+import com.nickbevers.iglomusic.offline.DownloadedLibrary
 import com.nickbevers.iglomusic.library.LibraryAddress
 import com.nickbevers.iglomusic.library.LibraryCatalog
 import com.nickbevers.iglomusic.library.LibraryClient
@@ -177,6 +178,30 @@ class LibraryLoadTest {
         assertNotNull(load.loaded().notice)
     }
 
+    @Test
+    fun unpairedBrowsingObservesOnlyPhoneChangesAndOfflineBrowsingIncludesDownloads() = runTest {
+        val fixture = Fixture(this)
+        val song = fixture.download.copy(id = "local:1", title = "Alpha")
+        val phone = MutableStateFlow(DownloadedLibrary.phone(emptyList()))
+        val load = LibraryLoad(
+            backgroundScope, flowOf(DownloadedLibrary.phone(listOf(fixture.download))),
+            phone = phone, offlineDispatcher = StandardTestDispatcher(testScheduler),
+        ) { tracks().joinToString { it.title } }
+        load.show(null)
+        runCurrent()
+        assertEquals("", load.loaded().data)
+        phone.value = DownloadedLibrary.phone(listOf(song))
+        runCurrent()
+        assertEquals("Alpha", load.loaded().data)
+        assertNull(load.loaded().notice)
+        assertEquals(0, fixture.attempts)
+        load.show(fixture.source)
+        runCurrent()
+        assertEquals("Alpha, Saved", load.loaded().data)
+        assertNotNull(load.loaded().notice)
+        load.hide()
+    }
+
     private fun LibraryLoad<String>.loaded() = state.value as LibraryState.Loaded
 
     private class Fixture(private val test: TestScope) {
@@ -208,7 +233,7 @@ class LibraryLoadTest {
             }
         }
 
-        private val download = Track(
+        val download = Track(
             "saved", "saved.flac", "Saved", "Artist", "Artist", "Album", "album", "artist",
             emptyList(), 1, 1, 2024, 60.0, false, 0.0, 100, added = Instant.EPOCH,
         )

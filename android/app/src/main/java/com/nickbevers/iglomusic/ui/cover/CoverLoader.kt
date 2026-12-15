@@ -1,5 +1,7 @@
 package com.nickbevers.iglomusic.ui.cover
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
+import com.nickbevers.iglomusic.IgloMusicApplication
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -18,6 +20,7 @@ internal class CoverLoader(context: Context) {
     private data class Key(val client: LibraryClient?, val albumId: String, val pixels: Int, val localFirst: Boolean)
     private data class Cover(val bitmap: Bitmap?)
 
+    private val app = context.applicationContext as IgloMusicApplication
     private val memoryClass = context.getSystemService(ActivityManager::class.java).memoryClass
     private val cache = object : LruCache<Key, Cover>(memoryClass.coerceIn(1, 128) * 1024 * 1024 / 16) {
         override fun sizeOf(key: Key, value: Cover): Int = value.bitmap?.allocationByteCount ?: 128
@@ -38,14 +41,14 @@ internal class CoverLoader(context: Context) {
         return permits.withPermit {
             cache.get(key)?.let { return@withPermit it.bitmap }
             val local = try {
-                offline?.playbackCover(albumId)
+                if (albumId.isPhoneId()) app.phoneMusic.cover(albumId) else offline?.playbackCover(albumId)
             } catch (_: IOException) {
                 null
             }
             try {
-                val bytes = local ?: client?.cover(albumId, size = key.pixels)
+                val bytes = local ?: client?.takeUnless { albumId.isPhoneId() }?.cover(albumId, size = key.pixels)
                 val image = bytes?.let { withContext(Dispatchers.Default) { decode(it, key.pixels) } }
-                if (image != null || offline == null) cache.put(key, Cover(image))
+                if (image != null || offline == null || albumId.isPhoneId()) cache.put(key, Cover(image))
                 image
             } catch (_: LibraryError) {
                 null

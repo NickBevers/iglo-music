@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.home.hometile
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,14 +44,14 @@ internal fun HomeTileCard(
 ) {
     val kind = stringResource(tile.kind.label)
     val label = homeItemLabel(tile.title, tile.artist, kind)
-    val doneLabel = stringResource(R.string.download_done)
+    val doneLabel = stringResource(if (tile.id.isPhoneId()) R.string.phone_only else R.string.download_done)
     val more = onLongClick?.let { stringResource(R.string.download_song_more, tile.title) }
     Column(
         Modifier.width(116.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = more, role = Role.Button)
             .semantics {
                 contentDescription = label
-                if (downloaded) stateDescription = doneLabel
+                if (downloaded || tile.id.isPhoneId()) stateDescription = doneLabel
             },
     ) {
         if (tile.kind == HomeKind.PLAYLIST) {
@@ -64,7 +65,7 @@ internal fun HomeTileCard(
             )
         }
         Column(Modifier.padding(top = 6.dp).clearAndSetSemantics {}) {
-            DownloadedTitle(tile.title, downloaded, MaterialTheme.typography.titleSmall, maxLines = 2)
+            DownloadedTitle(tile.title, downloaded, MaterialTheme.typography.titleSmall, maxLines = 2, phone = tile.id.isPhoneId())
             Text(
                 kind, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,

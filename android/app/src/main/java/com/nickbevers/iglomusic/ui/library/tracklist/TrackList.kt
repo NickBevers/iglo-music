@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.library.tracklist
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -52,9 +53,10 @@ internal fun LazyGridScope.trackList(
         if (track == null) return@itemsIndexed
         val menu = remember(track.id) { mutableStateOf(false) }
         val row = playback.row(index)
-        val downloaded = !allowDownload || trackDownloads?.downloadedIds?.contains(track.id) == true
+        val downloaded = !track.id.isPhoneId() && (!allowDownload || trackDownloads?.downloadedIds?.contains(track.id) == true)
         TrackRow(
             title = track.title,
+            phone = track.id.isPhoneId(),
             artist = track.artist,
             album = track.album.takeIf { showAlbum },
             duration = track.durationMs / 1000.0,

@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.library.trackrow
 
+import com.nickbevers.iglomusic.ui.phonemark.PhoneMark
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,6 +53,7 @@ internal fun TrackRow(
     album: String?,
     duration: Double?,
     downloaded: Boolean,
+    phone: Boolean = false,
     number: Int? = null,
     first: Boolean = true,
     last: Boolean = true,
@@ -152,7 +154,7 @@ internal fun TrackRow(
                                 tint = scheme.primary,
                             )
                         }
-                        if (downloaded) {
+                        if (phone) PhoneMark() else if (downloaded) {
                             Icon(
                                 painterResource(R.drawable.ic_download_done),
                                 if (statusDescription == null) stringResource(R.string.download_done) else null,

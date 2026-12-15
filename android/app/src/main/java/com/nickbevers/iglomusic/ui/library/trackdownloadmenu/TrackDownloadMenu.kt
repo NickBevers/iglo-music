@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.library.trackdownloadmenu
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
@@ -59,6 +60,14 @@ internal fun TrackDownloadMenu(
         IconButton(onClick = { expanded = true }) {
             Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.download_song_more, title), Modifier.size(20.dp))
         }
+    }
+    if (expanded && id.isPhoneId()) {
+        ItemSheet(
+            title, { expanded = false }, itemSubtitle(artist, album), cover = cover,
+            tiles = queueAddActions(onQueueAdd),
+            actions = songDetailActions(onOpenAlbum, onOpenArtist) + extraItems,
+        )
+        return
     }
     if (expanded) {
         val pin by remember(downloads, id) { downloads.repository.state(PinKind.SONG, id) }

@@ -19,23 +19,26 @@ import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal class DownloadedLibrary private constructor(rows: List<DownloadedTrack>) : LibraryCatalog {
+internal class DownloadedLibrary private constructor(rows: List<DownloadedTrack>, phone: List<Track>? = null) : LibraryCatalog {
     private val songs = run {
         val artistIds = mutableMapOf<String, String>()
-        rows.map { (row, downloadedAt) ->
+        val tracks = phone?.asSequence() ?: rows.asSequence().map { (row, downloadedAt) ->
             val owner = row.owner
-            val track = row.libraryTrack(owner, artistIds.getOrPut(owner) { artistId(owner) }, downloadedAt)
-            OrderedTrack(track, sortKey(owner), sortKey(track.album), sortKey(track.title))
-        }.sortedWith(trackOrder).map { it.track }
+            row.libraryTrack(owner, artistIds.getOrPut(owner) { artistId(owner) }, downloadedAt)
+        }
+        tracks.map { track ->
+            OrderedTrack(track, sortKey(track.albumArtist), sortKey(track.album), sortKey(track.title))
+        }.sortedWith(trackOrder).map { it.track }.toList()
     }
     private val songIndex by lazy { SongIndex(songs) }
     private val artistGroups by lazy { songs.groupBy { it.artistId } }
     private val albumGroups by lazy { songs.groupBy { it.albumId } }
+    private val prefix = if (phone == null) "" else "local:"
     private val genreGroups by lazy {
         val genreIds = mutableMapOf<String, String>()
         songs.groupBy { track ->
-            track.genres.firstOrNull()?.let { name -> genreIds.getOrPut(name) { groupId("genre", name) } }
-                ?: UNKNOWN_GENRE_ID
+            prefix + (track.genres.firstOrNull()?.let { name -> genreIds.getOrPut(name) { groupId("genre", name) } }
+                ?: UNKNOWN_GENRE_ID)
         }
     }
 
@@ -93,12 +96,14 @@ internal class DownloadedLibrary private constructor(rows: List<DownloadedTrack>
     private fun List<Track>.summary(): Album = with(first()) {
         Album(
             albumId, album, albumArtist, artistId, maxOf { it.year }, flatMap { it.genres }.distinct(),
-            this@summary.size, sumOf { it.duration }, cover = null,
+            this@summary.size, sumOf { it.duration }, cover = albumId.takeIf { cover },
         )
     }
 
     companion object {
         private const val UNKNOWN_GENRE_ID = "unknown-genre"
+
+        fun phone(tracks: List<Track>) = DownloadedLibrary(emptyList(), tracks)
 
         suspend fun load(rows: List<DownloadedTrack>, files: FileStore): DownloadedLibrary {
             val present = withContext(Dispatchers.IO) {

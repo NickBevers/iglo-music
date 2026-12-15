@@ -29,6 +29,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,8 +61,9 @@ internal class LibraryViewModel(
     private val refreshPlaylists: suspend () -> Unit = {},
     private val history: ListeningHistory? = null,
     private val clock: Clock = Clock.systemDefaultZone(),
+    phone: StateFlow<LibraryCatalog>? = null,
 ) : ViewModel() {
-    private val songs = LibraryLoad<List<Track>>(viewModelScope, offline, freshOffline = freshOffline, networks = networks) { tracks() }
+    private val songs = LibraryLoad<List<Track>>(viewModelScope, offline, phone = phone, freshOffline = freshOffline, networks = networks) { tracks() }
     internal val songIndex = songs.state
         .runningFold<LibraryState<List<Track>>, LibraryState<SongIndex>>(LibraryState.Loading) { previous, state ->
             state.mapLoaded { tracks ->
@@ -91,7 +93,7 @@ internal class LibraryViewModel(
         state.mapLoaded { songs -> withContext(Dispatchers.Default) { songs.sortedTracks(sort) } }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LibraryState.Loading)
 
-    val artists = LibraryLoad(viewModelScope, offline, freshOffline = freshOffline, networks = networks) {
+    val artists = LibraryLoad(viewModelScope, offline, phone = phone, freshOffline = freshOffline, networks = networks) {
         val entries = artists()
         val firstAlbums = if (entries.isEmpty()) emptyMap() else try {
             firstAlbumsByArtist(albums())
@@ -100,15 +102,15 @@ internal class LibraryViewModel(
         }
         entries.map { artist -> ArtistEntry(artist, firstAlbums[artist.id]) }
     }
-    val albums = LibraryLoad<List<Album>>(viewModelScope, offline, freshOffline = freshOffline, networks = networks) { albums() }
-    val genres = LibraryLoad(viewModelScope, offline, readOffline = { genres() }, freshOffline = freshOffline, networks = networks) {
+    val albums = LibraryLoad<List<Album>>(viewModelScope, offline, phone = phone, freshOffline = freshOffline, networks = networks) { albums() }
+    val genres = LibraryLoad(viewModelScope, offline, phone = phone, readOffline = { genres() }, freshOffline = freshOffline, networks = networks) {
         val entries = genres()
         val coverAlbums = if (entries.isEmpty()) emptyMap() else try {
             withContext(Dispatchers.Default) { coverAlbumsByGenre(albums()) }
         } catch (_: LibraryError) {
             emptyMap()
         }
-        entries.map { genre -> genre.copy(coverAlbumId = coverAlbums[genre.name.lowercase()]) }
+        entries.map { genre -> genre.copy(coverAlbumId = genre.coverAlbumId ?: coverAlbums[genre.name.lowercase()]) }
     }
 
     val playlists = LibraryLoad(viewModelScope, offlineWithoutSource = true, networks = networks, offlineValue = { Unit }) {}
@@ -281,6 +283,7 @@ internal class LibraryViewModel(
                     freshOffline = app.offlineRepository.freshDownloadedLibrary,
                     refreshPlaylists = app.syncScheduler::syncNow,
                     history = app.listeningHistory,
+                    phone = app.phoneMusic.catalog,
                 )
             }
         }

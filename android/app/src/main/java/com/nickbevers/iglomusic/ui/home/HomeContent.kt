@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.home
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import com.nickbevers.iglomusic.library.model.Track
 import com.nickbevers.iglomusic.offline.db.PlaylistPreview
 import com.nickbevers.iglomusic.offline.history.HistoryContext
@@ -20,6 +21,7 @@ internal enum class HomeSection(val contextId: String) {
     RECENTLY_ADDED("recently-added"),
     REDISCOVER("rediscover"),
     DOWNLOADED("downloaded"),
+    AVAILABLE("available"),
     ALBUMS("albums"),
     ARTISTS("artists");
 
@@ -94,7 +96,7 @@ internal suspend fun loadHomeShelves(
         return when (history.context.kind) {
             PlayContextKind.ALBUM -> {
                 val track = catalog.albums[id]
-                if (downloadedOnly && track == null) return null
+                if ((downloadedOnly || id.isPhoneId()) && track == null) return null
                 track?.albumTile() ?: HomeTile(HomeKind.ALBUM, id, "album:$id", last.album, last.artist, id)
             }
             PlayContextKind.PLAYLIST -> playlistsById[id]?.tile(downloadedOnly, artwork)
@@ -102,6 +104,7 @@ internal suspend fun loadHomeShelves(
                 val track = if (downloadedOnly) {
                     catalog.byId[last.trackId]?.artistId?.let(catalog.artists::get) ?: return null
                 } else catalog.artists[id]
+                if (id.isPhoneId() && track == null) return null
                 track?.artistTile() ?: HomeTile(HomeKind.ARTIST, id, "artist:$id", last.artist, null, last.albumId)
             }
             PlayContextKind.SONGS -> null
@@ -120,7 +123,8 @@ internal suspend fun loadHomeShelves(
         if (added.isNotEmpty()) add(HomeShelf.Tiles(HomeSection.RECENTLY_ADDED, added))
         val hasHistory = shelves.recent.isNotEmpty() || shelves.mostPlayed.isNotEmpty() || contexts.isNotEmpty()
         if (downloadedOnly && !hasHistory) {
-            add(HomeShelf.Songs(HomeSection.DOWNLOADED, catalog.songs))
+            val section = if (catalog.songs.any { it.id.isPhoneId() }) HomeSection.AVAILABLE else HomeSection.DOWNLOADED
+            add(HomeShelf.Songs(section, catalog.songs))
         } else if (shelves.rediscover.isNotEmpty()) {
             add(HomeShelf.Songs(HomeSection.REDISCOVER, shelves.rediscover))
         }

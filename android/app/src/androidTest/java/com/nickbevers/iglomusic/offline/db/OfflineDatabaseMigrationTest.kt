@@ -183,6 +183,19 @@ class OfflineDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrationFromSevenAddsAnEmptyPhoneIndexAndKeepsCovers() {
+        val name = "offline-phone.db"
+        helper.createDatabase(name, 7).use { it.execSQL("INSERT INTO cover VALUES ('album', 320, 'DONE')") }
+        migrate(name).use { db ->
+            db.query("SELECT * FROM phone_song").use { assertFalse(it.moveToFirst()) }
+            db.query("SELECT albumId FROM cover").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("album", it.getString(0))
+            }
+        }
+    }
+
     private fun migrate(name: String) =
-        helper.runMigrationsAndValidate(name, 7, true, OfflineDatabase.historyIndexMigration)
+        helper.runMigrationsAndValidate(name, 8, true, OfflineDatabase.historyIndexMigration)
 }

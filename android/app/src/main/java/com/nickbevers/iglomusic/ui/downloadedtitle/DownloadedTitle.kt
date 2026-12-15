@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.ui.downloadedtitle
 
+import com.nickbevers.iglomusic.ui.phonemark.PhoneMark
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
@@ -18,9 +19,10 @@ internal fun DownloadedTitle(
     style: TextStyle,
     modifier: Modifier = Modifier,
     maxLines: Int = 1,
+    phone: Boolean = false,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(IgloSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier.weight(1f, fill = false), style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
-        if (downloaded) DownloadedMark()
+        if (phone) PhoneMark() else if (downloaded) DownloadedMark()
     }
 }

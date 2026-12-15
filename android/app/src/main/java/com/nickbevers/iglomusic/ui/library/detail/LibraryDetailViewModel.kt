@@ -12,6 +12,7 @@ import com.nickbevers.iglomusic.ui.browsing.LibraryLoad
 import com.nickbevers.iglomusic.ui.browsing.LibrarySource
 import com.nickbevers.iglomusic.ui.browsing.LibraryState
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -32,10 +33,11 @@ internal class LibraryDetailViewModel(
     private val kind: DetailKind,
     offline: Flow<LibraryCatalog>,
     networks: Flow<Any?> = emptyFlow(),
+    phone: StateFlow<LibraryCatalog>? = null,
 ) : ViewModel() {
-    val groupSongs = LibraryLoad<List<Track>>(viewModelScope, networks = networks) { groupTracks(it) }
+    val groupSongs = LibraryLoad<List<Track>>(viewModelScope, phone = phone, networks = networks) { groupTracks(it) }
     val detail = LibraryLoad(
-        viewModelScope, offline, networks = networks,
+        viewModelScope, offline, phone = phone, networks = networks,
         readOffline = { id ->
             when (val page = page(id)) {
                 is LibraryDetail.Albums -> page.copy(localTracks = groupTracks(id))

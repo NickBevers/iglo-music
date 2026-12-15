@@ -1,5 +1,6 @@
 package com.nickbevers.iglomusic.playback
 
+import com.nickbevers.iglomusic.offline.phone.isPhoneId
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -44,6 +45,7 @@ internal class StreamingAccess(
     private val connection: LibraryConnection,
 ) {
     private fun allowedNetwork(mobileData: Boolean = settings.streamOnMobileData.value): Network? {
+        if (connection.addresses().home == null) return null
         val network = connectivity.activeNetwork ?: return null
         val caps = connectivity.getNetworkCapabilities(network) ?: return null
         if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return null
@@ -114,9 +116,10 @@ internal fun playableTracks(
     downloadedIds: Flow<Set<String>>,
     streamingReady: Flow<Boolean>,
 ): Flow<Set<String>> {
-    val supportedIds = tracks.filter { supportsPlaybackFormat(it.extension) }.mapTo(mutableSetOf()) { it.id }
+    val supportedIds = tracks.filter { !it.id.isPhoneId() && supportsPlaybackFormat(it.extension) }.mapTo(mutableSetOf()) { it.id }
+    val phone = tracks.filter { it.id.isPhoneId() }.map { it.id }
     return combine(downloadedIds, streamingReady) { downloaded, streaming ->
-        if (streaming) supportedIds else supportedIds.intersect(downloaded)
+        (if (streaming) supportedIds else supportedIds.intersect(downloaded)) + phone.filter(downloaded::contains)
     }.distinctUntilChanged()
 }
 
@@ -225,15 +228,25 @@ internal class TrackSourceResolver(
 /** A playback URI carries only the track ID and format. The format is needed before opening a file. */
 internal data class SourceTrack(val id: String, val extension: String) {
     fun uri(): URI {
+        if (id.isPhoneId()) {
+            require(phoneId.matches(id))
+            return URI("iglo-phone", id.removePrefix("local:"), "/audio", null, null)
+        }
         requireSafeFileId(id)
         require(extensionPattern.matches(extension))
         return URI("iglo-track", id, "/$extension", null, null)
     }
 
     companion object {
+        private val phoneId = Regex("local:[0-9a-f]{32}")
         private val extensionPattern = Regex("[A-Za-z0-9]{1,24}")
 
         fun fromUri(uri: URI): SourceTrack {
+            if (uri.scheme == "iglo-phone") {
+                val track = SourceTrack("local:${uri.rawAuthority}", "audio")
+                require(track.uri() == uri)
+                return track
+            }
             require(uri.scheme == "iglo-track" && uri.rawQuery == null && uri.rawFragment == null)
             val id = requireNotNull(uri.rawAuthority)
             requireSafeFileId(id)

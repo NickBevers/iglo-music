@@ -433,6 +433,17 @@ the phone early and keeps the risky parts small.
     The library gets its own one-time pairing codes and a QR on the
     Iglo-OS admin page. A phone can pair with the library without the TV.
     Each phone gets a library token that can be revoked on its own.
+    The library is secured by tokens, never by IP address, so the same
+    rules hold for anyone who runs their own Iglo-OS:
+    - **A token by default.** Iglo-OS makes a random library token when it
+      installs the Music app, so no library runs open and uploads work
+      from the start.
+    - **One token per phone.** The library keeps each phone's token only
+      as a hash, with the phone's name, and can remove one without the
+      others pairing again.
+    - **Tokens only over HTTPS.** The library refuses a request that
+      carries a token over plain HTTP from another machine, because anyone
+      on the network could read it there.
 
 ## Choices
 
@@ -478,6 +489,15 @@ Decided on 2026-12-13:
 - **Pairing with a QR code** on the TV, holding the address, the fingerprint
   and a one-time code, not the token (#34, #35).
 - **A token per phone** joins the plan as milestone 14.
+
+Decided on 2026-12-15:
+
+- **Phone folders** come from the Storage Access Framework, picked by the
+  user. Phone songs mix into the library lists with a phone icon and an
+  "On this phone" filter.
+- **Uploads** land under album artist and album, skip songs the library
+  already has, and always need the library token.
+- **Library security** rests on tokens, not on addresses (milestone 14).
 
 ## Open questions
 

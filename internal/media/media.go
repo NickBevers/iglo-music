@@ -96,7 +96,7 @@ func CoverBucket(size int) int {
 // Cover is the path of the cover of track at size, which is one of
 // CoverSizes. The full cover is made from the picture in the file the first
 // time, and a smaller one from the full cover. They are named after the track
-// and its file's time, so a changed file gets new covers.
+// and the source file time, so a changed picture gets new covers.
 func (c *Covers) Cover(ctx context.Context, lib *library.Library, t api.Track, size int) (string, error) {
 	if !slices.Contains(CoverSizes, size) {
 		return "", fmt.Errorf("no cover size %d", size)
@@ -105,21 +105,36 @@ func (c *Covers) Cover(ctx context.Context, lib *library.Library, t api.Track, s
 	if err != nil {
 		return "", err
 	}
-	info, err := os.Stat(file)
+	picture, err := lib.OpenFolderCover(t)
 	if err != nil {
 		return "", err
 	}
-	name := fmt.Sprintf("%s-%d", t.ID, info.ModTime().Unix())
+	var name string
+	if picture != nil {
+		defer picture.Close()
+		file = picture.Name()
+		info, err := picture.Stat()
+		if err != nil {
+			return "", err
+		}
+		name = fmt.Sprintf("%s-%s-%d-%d", t.ID, filepath.Base(file), info.ModTime().UnixNano(), info.Size())
+	} else {
+		info, err := os.Stat(file)
+		if err != nil {
+			return "", err
+		}
+		name = fmt.Sprintf("%s-%d", t.ID, info.ModTime().Unix())
+	}
 	full := filepath.Join(c.Dir, name+".jpg")
-	if err := c.make(ctx, file, full, CoverSize); err != nil || size == CoverSize {
+	if err := c.make(ctx, file, full, CoverSize, picture); err != nil || size == CoverSize {
 		return full, err
 	}
 	out := filepath.Join(c.Dir, fmt.Sprintf("%s-%d.jpg", name, size))
-	return out, c.make(ctx, full, out, size)
+	return out, c.make(ctx, full, out, size, nil)
 }
 
 // make writes out from the picture in src at size, unless out is there.
-func (c *Covers) make(ctx context.Context, src, out string, size int) error {
+func (c *Covers) make(ctx context.Context, src, out string, size int, picture *os.File) error {
 	if _, err := os.Stat(out); err == nil {
 		return nil
 	}
@@ -131,11 +146,13 @@ func (c *Covers) make(ctx context.Context, src, out string, size int) error {
 	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
 		return err
 	}
-	scale := c.Scale
-	if scale == nil {
-		scale = ScaleJPEG
+	var img []byte
+	var err error
+	if c.Scale != nil {
+		img, err = c.Scale(ctx, src, size)
+	} else {
+		img, err = scaleJPEG(ctx, src, size, picture)
 	}
-	img, err := scale(ctx, src, size)
 	if err != nil {
 		return err
 	}
@@ -145,12 +162,26 @@ func (c *Covers) make(ctx context.Context, src, out string, size int) error {
 // ScaleJPEG makes a JPEG of the first picture in src, at most size pixels a
 // side. A smaller picture keeps its size.
 func ScaleJPEG(ctx context.Context, src string, size int) ([]byte, error) {
+	return scaleJPEG(ctx, src, size, nil)
+}
+
+func scaleJPEG(ctx context.Context, src string, size int, picture *os.File) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	scale := fmt.Sprintf("scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease", size, size)
 	var out, errOut bytes.Buffer
-	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-i", src,
+	args := []string{"-nostdin", "-v", "error"}
+	if picture != nil {
+		// Read the file opened under os.Root even if its path has since changed.
+		args = append(args, "-f", "image2pipe")
+		src = "pipe:0"
+	}
+	args = append(args, "-i", src,
 		"-map", "0:v:0", "-an", "-frames:v", "1", "-vf", scale, "-q:v", "3", "-f", "image2", "-c:v", "mjpeg", "pipe:1")
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	if picture != nil {
+		cmd.Stdin = picture
+	}
 	cmd.Stdout, cmd.Stderr = &out, &limited{w: &errOut, n: 4096}
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("ffmpeg: %w: %s", err, strings.TrimSpace(errOut.String()))

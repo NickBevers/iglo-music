@@ -120,7 +120,17 @@ An identical SHA-256 digest there means a duplicate. If the path is free,
 the service also checks the digest of indexed songs with the same title,
 artist and album. A match returns that track and leaves its path unchanged.
 
-## Cover sizes
+## Covers
+
+A track has `cover: true` if it has an embedded picture or a cover in its
+folder. The scan prefers an embedded picture. Otherwise it looks beside
+the song for `cover`, `folder`, `front` and `album`, in that order. For each
+name it tries `.jpg`, `.jpeg` and `.png` in order. Case does not matter.
+Only regular files up to 20 MiB count. The scan skips symbolic links.
+
+An album's `cover` is the ID of the first track with an embedded picture,
+or the first track with folder art if none has an embedded picture.
+Both fields are omitted when there is no cover.
 
 `size` is the longest side in pixels that the client wants. The cover comes
 in three sizes: 160, 320 and 600. The service picks the smallest that is at

@@ -18,6 +18,7 @@ type Index struct {
 	tracks  map[string]api.Track
 	order   []string // track IDs by artist, album, disc, number, title
 	byPath  map[string]trackPath
+	covers  folderCovers
 	moves   map[string]string
 	missing map[string]*missingTrack
 	albums  map[string]*group[api.Album]
@@ -26,8 +27,9 @@ type Index struct {
 }
 
 type trackPath struct {
-	id     string
-	tagged bool
+	id       string
+	tagged   bool
+	embedded bool
 }
 
 // group is an album, artist or genre with its tracks and albums, in order.
@@ -92,7 +94,7 @@ func build(tracks []api.Track, files map[string]*cacheEntry) *Index {
 	slices.SortFunc(sorted, compareTracks)
 	for _, t := range sorted {
 		x.tracks[t.ID] = t
-		path := trackPath{id: t.ID}
+		path := trackPath{id: t.ID, embedded: t.Cover}
 		if entry := files[t.Path]; entry != nil {
 			m := entry.Meta
 			path.tagged = strings.TrimSpace(m.Title) != "" &&

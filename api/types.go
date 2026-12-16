@@ -18,7 +18,7 @@ type Track struct {
 	Year        int      `json:"year,omitempty"`
 	// Duration is in seconds.
 	Duration float64 `json:"duration"`
-	// Cover says the file has a picture of its own.
+	// Cover says the song has a picture in the file or its folder.
 	Cover bool `json:"cover,omitempty"`
 	// BPM is the tempo, from the tags or measured; 0 when unknown. It can
 	// be half or double what a listener counts.

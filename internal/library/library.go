@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -65,6 +66,7 @@ type cacheEntry struct {
 type cacheFile struct {
 	Version int                    `json:"version"`
 	Files   map[string]*cacheEntry `json:"files"`
+	Covers  folderCovers           `json:"covers,omitempty"`
 	legacy  bool
 }
 
@@ -155,7 +157,7 @@ func (l *Library) doScan(ctx context.Context, scanDate int64, uploaded string, m
 	} else {
 		old = l.readCache()
 	}
-	next := cacheFile{Version: cacheVersion, Files: map[string]*cacheEntry{}}
+	next := cacheFile{Covers: folderCovers{}, Version: cacheVersion, Files: map[string]*cacheEntry{}}
 	var todo []job
 	err := filepath.WalkDir(l.Root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -173,7 +175,11 @@ func (l *Library) doScan(ctx context.Context, scanDate int64, uploaded string, m
 			}
 			return nil
 		}
-		if d.IsDir() || !d.Type().IsRegular() || !slices.Contains(Extensions, strings.ToLower(filepath.Ext(path))) {
+		if d.IsDir() || !d.Type().IsRegular() {
+			return nil
+		}
+		if !slices.Contains(Extensions, strings.ToLower(filepath.Ext(path))) {
+			next.Covers.consider(l.Root, path, d)
 			return nil
 		}
 		info, err := d.Info()
@@ -209,7 +215,7 @@ func (l *Library) doScan(ctx context.Context, scanDate int64, uploaded string, m
 		return ctx.Err(), nil
 	}
 	previous := l.Index()
-	cacheChanged := uploaded != "" || old.legacy || len(todo) > 0 || len(next.Files) != len(old.Files)
+	cacheChanged := uploaded != "" || old.legacy || !maps.Equal(next.Covers, old.Covers) || len(todo) > 0 || len(next.Files) != len(old.Files)
 	for path, entry := range next.Files {
 		was := old.Files[path]
 		if was != nil {
@@ -305,6 +311,7 @@ func (c cacheFile) index(previous *Index, scanDate int64) (*Index, map[string]st
 		}
 	}
 	x := build(tracks, c.Files)
+	x.setFolderCovers(c.Covers)
 	var matched map[string]string
 	if previous != nil {
 		matched = matchMoves(previous, x)

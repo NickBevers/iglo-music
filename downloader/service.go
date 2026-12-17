@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,14 +32,17 @@ type Input struct {
 type Job struct {
 	ID string `json:"id"`
 	Input
-	State            string    `json:"state"`
-	Error            string    `json:"error,omitempty"`
-	CanRunWithoutVPN bool      `json:"canRunWithoutVPN,omitempty"`
-	VPNTries         int       `json:"vpnTries,omitempty"`
-	WithoutVPN       bool      `json:"withoutVPN,omitempty"`
-	File             string    `json:"file,omitempty"`
-	CreatedAt        time.Time `json:"createdAt"`
-	FinishedAt       time.Time `json:"finishedAt,omitzero"`
+	State            string `json:"state"`
+	Error            string `json:"error,omitempty"`
+	CanRunWithoutVPN bool   `json:"canRunWithoutVPN,omitempty"`
+	VPNTries         int    `json:"vpnTries,omitempty"`
+	WithoutVPN       bool   `json:"withoutVPN,omitempty"`
+	// WithoutAccount runs the job without the YouTube account, after the
+	// account failed for it once.
+	WithoutAccount bool      `json:"withoutAccount,omitempty"`
+	File           string    `json:"file,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
+	FinishedAt     time.Time `json:"finishedAt,omitzero"`
 	*Metadata
 	Progress   *Progress `json:"progress,omitempty"`
 	Committing bool      `json:"committing,omitempty"`
@@ -50,6 +54,9 @@ type View struct {
 	Admitted     bool   `json:"admitted"`
 	Jobs         []Job  `json:"jobs"`
 	Sample       bool   `json:"sample,omitempty"`
+	// YouTubeAccount is empty without an account, AccountSignedIn, or
+	// AccountRenew once YouTube stopped accepting it.
+	YouTubeAccount string `json:"youtubeAccount,omitempty"`
 }
 
 func (v View) NeedsVPN() bool {
@@ -65,23 +72,28 @@ type disk struct {
 	Jobs   []Job `json:"jobs"`
 }
 type Service struct {
-	Dir, Library  string
-	Execute       func(context.Context, Input, string, string) error
-	VPN           func() (string, error)
-	MountOK       func() bool
-	mu            sync.Mutex
-	state         disk
-	wake          chan struct{}
-	vpnCheckAfter time.Time
-	running       *runningJob
-	undo          map[string]undoJob
+	Dir, Library string
+	Execute      func(context.Context, Input, string, string) error
+	VPN          func() (string, error)
+	// Account is the path of the YouTube account cookies, or empty.
+	Account func() string
+	// refusedAccount is the account that YouTube stopped accepting, by
+	// accountID. A new paste has a new ID.
+	refusedAccount string
+	MountOK        func() bool
+	mu             sync.Mutex
+	state          disk
+	wake           chan struct{}
+	vpnCheckAfter  time.Time
+	running        *runningJob
+	undo           map[string]undoJob
 	// watchers are the open event streams. Each hears when the queue changes.
 	watchMu  sync.Mutex
 	watchers map[chan struct{}]struct{}
 }
 
 func New(dir, library string) (*Service, error) {
-	s := &Service{Dir: dir, Library: library, Execute: download, VPN: vpnProxy, wake: make(chan struct{}, 1)}
+	s := &Service{Dir: dir, Library: library, Execute: download, VPN: vpnProxy, Account: accountPath, wake: make(chan struct{}, 1)}
 	s.MountOK = func() bool {
 		out, err := exec.Command("findmnt", "--mountpoint", library, "--noheadings", "--output", "FSTYPE").Output()
 		return err == nil && strings.TrimSpace(string(out)) == "cifs"
@@ -197,7 +209,63 @@ func (s *Service) Status() View {
 	}
 	view.Admitted = s.admitted()
 	view.StorageReady = s.MountOK()
+	view.YouTubeAccount = s.accountState()
 	return view
+}
+
+func (s *Service) account() string {
+	if s.Account == nil {
+		return ""
+	}
+	return s.Account()
+}
+
+func (s *Service) accountState() string {
+	path := s.account()
+	if path == "" {
+		return ""
+	}
+	s.mu.Lock()
+	refused := s.refusedAccount
+	s.mu.Unlock()
+	if refused != "" && refused == accountID(path) {
+		return AccountRenew
+	}
+	return AccountSignedIn
+}
+
+// jobAccount is the account a job runs with: only YouTube jobs, and not
+// after the account failed for this job or was refused.
+func (s *Service) jobAccount(j Job) account {
+	u, err := url.Parse(j.URL)
+	if err != nil || j.WithoutAccount || !youtubeHost(u.Host) {
+		return account{}
+	}
+	path := s.account()
+	if path == "" {
+		return account{}
+	}
+	id := accountID(path)
+	s.mu.Lock()
+	refused := s.refusedAccount == id
+	s.mu.Unlock()
+	if refused {
+		return account{}
+	}
+	return account{path: path, refused: func() {
+		s.mu.Lock()
+		s.refusedAccount = id
+		s.mu.Unlock()
+		s.notify()
+	}}
+}
+
+func youtubeHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "youtube.com", "www.youtube.com", "music.youtube.com", "youtu.be":
+		return true
+	}
+	return false
 }
 
 func (s *Service) wakeQueue() {
@@ -383,6 +451,7 @@ func (s *Service) step(ctx context.Context) bool {
 	s.running = run
 	s.mu.Unlock()
 	ctx = context.WithValue(ctx, reportKey{}, progressReporter(func(update TrackUpdate) { s.report(run, update) }))
+	ctx = withAccount(ctx, s.jobAccount(j))
 	file, err := s.process(ctx, j, proxy, run)
 
 	s.mu.Lock()
@@ -402,6 +471,15 @@ func (s *Service) step(ctx context.Context) bool {
 	j.State = "succeeded"
 	j.File = file
 	j.FinishedAt = time.Now()
+	if errors.Is(err, errAccount) {
+		j.State, j.File, j.FinishedAt, j.WithoutAccount = "queued", "", time.Time{}, true
+		s.state.Jobs[index] = j
+		if s.save() != nil {
+			s.state.Paused = true
+			return false
+		}
+		return true
+	}
 	if err != nil {
 		j.State = "failed"
 		j.Error = err.Error()

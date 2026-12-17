@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 )
 
 func saveAccount(t *testing.T, text string) string {
@@ -53,17 +52,26 @@ func TestAccountArguments(t *testing.T) {
 // yt-dlp rewrites its cookie file, so it gets a private copy.
 func TestAccountCopyIsPrivate(t *testing.T) {
 	src := saveAccount(t, "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tx\n")
-	stage := t.TempDir()
-	copied, err := copyAccount(src, stage)
+	run := t.TempDir()
+	copied, err := copyAccount(src, run)
 	if err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(copied)
-	if err != nil || info.Mode().Perm() != 0o600 || filepath.Dir(copied) != stage {
+	if err != nil || info.Mode().Perm() != 0o600 || filepath.Dir(copied) != run {
 		t.Fatalf("copy %s: %v %v", copied, info, err)
 	}
-	if _, err := copyAccount(saveAccount(t, ""), stage); err == nil {
+	if _, err := copyAccount(saveAccount(t, ""), run); err == nil {
 		t.Fatal("copied an empty account")
+	}
+	// A crash leaves a copy. The next start removes it.
+	clearAccountCopies(run)
+	if _, err := os.Stat(copied); !os.IsNotExist(err) {
+		t.Fatalf("copy left after a restart: %v", err)
+	}
+	t.Setenv("RUNTIME_DIRECTORY", "")
+	if accountDir() != "" {
+		t.Fatal("an account folder without a tmpfs")
 	}
 }
 
@@ -79,6 +87,10 @@ func TestAccountRefusal(t *testing.T) {
 	if accountRefused("ERROR: [youtube] 12345678901: Video unavailable") {
 		t.Fatal("an unavailable video is not a refused account")
 	}
+	bot := "ERROR: [youtube] x: Sign in to confirm you're not a bot"
+	if !retryWithoutAccount(bot, false) || retryWithoutAccount(bot, true) {
+		t.Fatal("over the VPN a sign in check is a block, not an account problem")
+	}
 	if !signInAsked("ERROR: [youtube] x: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication") {
 		t.Fatal("missed the sign in check")
 	}
@@ -92,6 +104,7 @@ func TestAccountRetryAndRenewal(t *testing.T) {
 	os.WriteFile(filepath.Join(s.Dir, "admit-until"), []byte("-1"), 0o644)
 	path := saveAccount(t, "cookies")
 	s.Account = func() string { return path }
+	s.AccountDir = t.TempDir()
 	if got := s.Status().YouTubeAccount; got != AccountSignedIn {
 		t.Fatalf("state = %q", got)
 	}
@@ -125,11 +138,14 @@ func TestAccountRetryAndRenewal(t *testing.T) {
 	if !slices.Equal(runs, []bool{false}) {
 		t.Fatalf("runs after the refusal: %v", runs)
 	}
-	// A new paste is a new account.
-	later := time.Now().Add(time.Minute)
-	os.Chtimes(path, later, later)
-	if got := s.Status().YouTubeAccount; got != AccountSignedIn {
-		t.Fatalf("state after a new paste = %q", got)
+	// A new account comes with a restart.
+	restarted, err := New(s.Dir, s.Library)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted.Account = s.Account
+	if got := restarted.Status().YouTubeAccount; got != AccountSignedIn {
+		t.Fatalf("state after a restart = %q", got)
 	}
 	// Archive.org never gets it.
 	runs = nil

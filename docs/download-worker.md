@@ -81,17 +81,22 @@ of a signed-in browser session. Iglo-OS seals it on the host and passes it
 as the systemd credential `youtube_cookies`, in RAM only. Without it the
 worker runs as before.
 
-- Only YouTube jobs use it. Each run gets a private copy in its staging
-  folder, because yt-dlp rewrites its cookie file when it ends. The copy is
-  removed as soon as yt-dlp exits.
+- Only YouTube jobs use it. Each run gets a private copy, because yt-dlp
+  rewrites its cookie file when it ends. The copy goes to the worker's
+  `RuntimeDirectory` (`$RUNTIME_DIRECTORY`, a tmpfs under `/run`), never to
+  staging on the SSD, and is removed as soon as yt-dlp exits. The worker
+  clears leftovers at start. Without that folder it does not use the account.
 - With the account, yt-dlp adds the `web_music` client and waits one second
   between requests.
-- A YouTube job that fails with the account, because the cookies were
-  refused or YouTube asked to sign in, runs once more without it.
+- A YouTube job runs once more without the account when yt-dlp refuses the
+  cookies, or when YouTube asks to sign in on a direct run. Over the VPN a
+  sign in check is about the address. It stays a block, and **Run without
+  VPN** still uses the account.
 - When yt-dlp says the cookies are no longer valid, or cannot load them,
   the status shows `youtubeAccount: "renew"` and YouTube jobs run without
-  the account until a new one is saved. `"signed-in"` means the account is
-  in use. The field is left out without an account.
+  the account. A new account comes with a restart of the worker, which
+  clears it. `"signed-in"` means the account is in use. The field is left
+  out without an account.
 
 ## PO token plugin
 

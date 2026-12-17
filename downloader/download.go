@@ -75,6 +75,10 @@ func proxyFromConnection(connection string) (string, error) {
 // errAccount sends the job back to the queue to run once without the account.
 var errAccount = errors.New("The download with the YouTube account failed")
 
+func retryWithoutAccount(output string, viaVPN bool) bool {
+	return accountRefused(output) || (!viaVPN && signInAsked(output))
+}
+
 func signInAsked(output string) bool {
 	lower := strings.ToLower(output)
 	return strings.Contains(lower, "sign in to confirm") || strings.Contains(lower, "are being asked to sign in")
@@ -214,7 +218,8 @@ func downloadCommand(ctx context.Context, binary string, in Input, stage, proxy,
 		// With account cookies and the web_music client, YouTube serves a
 		// Premium account its 256 kbps AAC stream, format 141
 		// (extractor/youtube/_video.py of yt-dlp 2026.12.12, checked
-		// 2026-12-17). bestaudio picks it over Opus by bitrate. The pause
+		// 2026-12-17). Whether bestaudio ranks it over Opus depends on the
+		// audio quality YouTube reports, to be seen on a real run. The pause
 		// between requests keeps the account from looking like a bot.
 		args = append(args, "--cookies", cookies,
 			"--extractor-args", "youtube:player_client=default,web_music", "--sleep-requests", "1")
@@ -261,7 +266,7 @@ func download(ctx context.Context, in Input, stage, proxy string) error {
 	acct, signedIn := accountFrom(ctx)
 	if signedIn {
 		var err error
-		if cookies, err = copyAccount(acct.path, stage); err != nil {
+		if cookies, err = copyAccount(acct.path, acct.dir); err != nil {
 			return errAccount
 		}
 	}
@@ -276,8 +281,10 @@ func download(ctx context.Context, in Input, stage, proxy string) error {
 		if accountRefused(string(output.data)) && acct.refused != nil {
 			acct.refused()
 		}
-		// With the account, a refusal is tried once more without it.
-		if err != nil && (accountRefused(string(output.data)) || signInAsked(string(output.data))) {
+		// With the account, a refusal is tried once more without it. Over the
+		// VPN a sign in check is about the address, not the account: that
+		// stays a block, and Run without VPN keeps the account.
+		if err != nil && retryWithoutAccount(string(output.data), proxy != "") {
 			return errAccount
 		}
 	}

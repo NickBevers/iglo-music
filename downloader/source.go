@@ -36,7 +36,7 @@ func Canonical(raw string) (string, error) {
 			}
 		}
 		if videoID.MatchString(id) {
-			return "https://www.youtube.com/watch?v=" + id, nil
+			return youtubeWatch + id, nil
 		}
 	case "archive.org", "www.archive.org":
 		if (len(parts) != 2 && len(parts) != 3) || parts[0] != "details" || !archiveID.MatchString(parts[1]) {

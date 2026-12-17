@@ -66,7 +66,7 @@ func TestDownloadCommandCapsAndProxy(t *testing.T) {
 		{"https://artist.bandcamp.com/track/track", "1", "--no-playlist", "bandcamp,bandcamp:album"},
 		{"https://www.youtube.com/watch?v=12345678901", "1", "--no-playlist", "youtube"},
 	} {
-		cmd := downloadCommand(t.Context(), "/bin/false", Input{URL: tc.url}, t.TempDir(), proxy)
+		cmd := downloadCommand(t.Context(), "/bin/false", Input{URL: tc.url}, t.TempDir(), proxy, "")
 		pos := slices.Index(cmd.Args, "--playlist-end")
 		if pos < 0 || cmd.Args[pos+1] != tc.cap || !slices.Contains(cmd.Args, tc.playlist) {
 			t.Errorf("%s: incorrect playlist options", tc.url)
@@ -86,7 +86,7 @@ func TestDownloadCommandCapsAndProxy(t *testing.T) {
 			t.Fatal("missing original audio preference")
 		}
 	}
-	direct := downloadCommand(t.Context(), "/bin/false", Input{URL: "https://www.youtube.com/watch?v=12345678901"}, t.TempDir(), "")
+	direct := downloadCommand(t.Context(), "/bin/false", Input{URL: "https://www.youtube.com/watch?v=12345678901"}, t.TempDir(), "", "")
 	index := slices.Index(direct.Args, "--proxy")
 	if index < 0 || direct.Args[index+1] != "" || slices.Contains(direct.Args, "--config-locations") {
 		t.Fatal("direct approval did not disable the proxy")

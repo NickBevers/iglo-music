@@ -177,7 +177,7 @@ wait
 		if err := os.WriteFile(filepath.Join(stage, "clip.mp3"), []byte("partial"), 0600); err != nil {
 			return err
 		}
-		cmd := downloadCommand(ctx, script, in, stage, proxy)
+		cmd := downloadCommand(ctx, script, in, stage, proxy, "")
 		cmd.Dir = stage
 		cmd.Env = append(cmd.Env, "MUSIC_TEST_SENTINEL="+sentinel)
 		if err := cmd.Start(); err != nil {

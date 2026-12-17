@@ -72,6 +72,18 @@ func proxyFromConnection(connection string) (string, error) {
 	return u.String(), nil
 }
 
+// errAccount sends the job back to the queue to run once without the account.
+var errAccount = errors.New("The download with the YouTube account failed")
+
+func retryWithoutAccount(output string, viaVPN bool) bool {
+	return accountRefused(output) || (!viaVPN && signInAsked(output))
+}
+
+func signInAsked(output string) bool {
+	lower := strings.ToLower(output)
+	return strings.Contains(lower, "sign in to confirm") || strings.Contains(lower, "are being asked to sign in")
+}
+
 type BlockedError string
 
 func (e BlockedError) Error() string { return string(e) }
@@ -147,7 +159,12 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func downloadCommand(ctx context.Context, binary string, in Input, stage, proxy string) *exec.Cmd {
+// pluginDir holds the PO token plugin that Iglo-OS installs. yt-dlp 2026.12.12
+// loads plugins from --plugin-dirs in the PyInstaller binary too (plugins.py,
+// checked 2026-12-17). --no-plugin-dirs before it drops the default folders.
+var pluginDir = "/usr/local/lib/iglo-music/yt-dlp-plugins"
+
+func downloadCommand(ctx context.Context, binary string, in Input, stage, proxy, cookies string) *exec.Cmd {
 	u, _ := url.Parse(in.URL)
 	extractors, format := "youtube", "bestaudio"
 	switch {
@@ -194,6 +211,19 @@ func downloadCommand(ctx context.Context, binary string, in Input, stage, proxy 
 		args = append(args, "--extract-audio", "--audio-format", "best")
 	}
 	args = append(args, "--format", format)
+	if info, err := os.Stat(pluginDir); err == nil && info.IsDir() {
+		args = append(args, "--plugin-dirs", pluginDir)
+	}
+	if cookies != "" {
+		// With account cookies and the web_music client, YouTube serves a
+		// Premium account its 256 kbps AAC stream, format 141
+		// (extractor/youtube/_video.py of yt-dlp 2026.12.12, checked
+		// 2026-12-17). Whether bestaudio ranks it over Opus depends on the
+		// audio quality YouTube reports, to be seen on a real run. The pause
+		// between requests keeps the account from looking like a bot.
+		args = append(args, "--cookies", cookies,
+			"--extractor-args", "youtube:player_client=default,web_music", "--sleep-requests", "1")
+	}
 	config := ""
 	if proxy != "" {
 		// yt-dlp 2026.10.21 options.py and utils/_utils.py accept explicit
@@ -232,12 +262,32 @@ func download(ctx context.Context, in Input, stage, proxy string) error {
 		}
 		conn.Close()
 	}
-	cmd := downloadCommand(ctx, "/usr/local/bin/yt-dlp", in, stage, proxy)
+	cookies := ""
+	acct, signedIn := accountFrom(ctx)
+	if signedIn {
+		var err error
+		if cookies, err = copyAccount(acct.path, acct.dir); err != nil {
+			return errAccount
+		}
+	}
+	cmd := downloadCommand(ctx, "/usr/local/bin/yt-dlp", in, stage, proxy, cookies)
 	output := downloadOutput{report: func(update TrackUpdate) { ReportTrack(ctx, update) }}
 	cmd.Stdout = &output
 	cmd.Stderr = &output
 	err := cmd.Run()
 	output.flush()
+	if cookies != "" {
+		os.Remove(cookies)
+		if accountRefused(string(output.data)) && acct.refused != nil {
+			acct.refused()
+		}
+		// With the account, a refusal is tried once more without it. Over the
+		// VPN a sign in check is about the address, not the account: that
+		// stays a block, and Run without VPN keeps the account.
+		if err != nil && retryWithoutAccount(string(output.data), proxy != "") {
+			return errAccount
+		}
+	}
 	if durationRejected(err, string(output.data)) {
 		return errors.New("A track is live or exceeds 20 minutes")
 	}

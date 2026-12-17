@@ -73,6 +73,37 @@ the agent reports that no VPN is set up. A configured VPN outage keeps the
 job waiting. Approval applies to one attempt for that job. The site can
 see your public IP address. The worker logs the approval without job data.
 
+## YouTube account
+
+A YouTube Premium account gets YouTube Music's 256 kbps AAC stream, format
+141, next to the Opus stream everyone gets. The account is the cookie export
+of a signed-in browser session. Iglo-OS seals it on the host and passes it
+as the systemd credential `youtube_cookies`, in RAM only. Without it the
+worker runs as before.
+
+- Only YouTube jobs use it. Each run gets a private copy, because yt-dlp
+  rewrites its cookie file when it ends. The copy goes to the worker's
+  `RuntimeDirectory` (`$RUNTIME_DIRECTORY`, a tmpfs under `/run`), never to
+  staging on the SSD, and is removed as soon as yt-dlp exits. The worker
+  clears leftovers at start. Without that folder it does not use the account.
+- With the account, yt-dlp adds the `web_music` client and waits one second
+  between requests.
+- A YouTube job runs once more without the account when yt-dlp refuses the
+  cookies, or when YouTube asks to sign in on a direct run. Over the VPN a
+  sign in check is about the address. It stays a block, and **Run without
+  VPN** still uses the account.
+- When yt-dlp says the cookies are no longer valid, or cannot load them,
+  the status shows `youtubeAccount: "renew"` and YouTube jobs run without
+  the account. A new account comes with a restart of the worker, which
+  clears it. `"signed-in"` means the account is in use. The field is left
+  out without an account.
+
+## PO token plugin
+
+When `/usr/local/lib/iglo-music/yt-dlp-plugins` exists, yt-dlp loads its
+plugins from there and nowhere else. Iglo-OS puts the bgutil PO token
+plugin there, which asks a local token server on `127.0.0.1:4416`.
+
 ## Staging and publication
 
 The worker runs yt-dlp in `/var/lib/iglo-music/staging/<job ID>` on SSD.

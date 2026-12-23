@@ -19,8 +19,12 @@ import (
 )
 
 const (
-	maxTracks  = 50
-	maxSeconds = 1200
+	maxTracks = 50
+	// maxSeconds lets a DJ mix of two hours and more through. At YouTube's
+	// 256 kbps, three hours is about 350 MB, under the 512 MiB file cap.
+	maxSeconds = 3 * 60 * 60
+	// jobTimeout is the limit of one link, or of one song of a playlist.
+	jobTimeout = 90 * time.Minute
 	proxyPort  = "8878"
 )
 
@@ -121,12 +125,7 @@ func downloadError(output string, viaVPN bool) error {
 			case tunnel, strings.Contains(line, "http error 503"),
 				strings.Contains(line, "connection refused"), strings.Contains(line, "connection reset by peer"):
 				return proxyUnavailable
-			case strings.Contains(line, "confirm your age"):
-				// An age gate is about the video, not the VPN address
-				// (extractor/youtube/_video.py of yt-dlp 2026.12.12,
-				// checked 2026-12-23).
-				return errors.New("The video is age-restricted")
-			case strings.Contains(line, "sign in to confirm"), strings.Contains(line, "requiring a captcha challenge"):
+			case strings.Contains(line, "sign in to confirm") && !strings.Contains(line, "confirm your age"), strings.Contains(line, "requiring a captcha challenge"):
 				return BlockedError("The site asked for a sign in or a safety check")
 			case strings.Contains(line, "http error 403"):
 				return BlockedError("The site refused the request (HTTP 403)")
@@ -138,15 +137,53 @@ func downloadError(output string, viaVPN bool) error {
 			}
 		}
 	}
+	// Reasons about the video itself, with or without the VPN. YouTube's
+	// playability reason reaches the error line as it is, as in the tests
+	// of extractor/youtube/_video.py of yt-dlp 2026.12.12 (checked
+	// 2026-12-23).
+	for line := range strings.Lines(strings.ToLower(output)) {
+		if !strings.HasPrefix(line, "error:") {
+			continue
+		}
+		switch {
+		case strings.Contains(line, "confirm your age"), strings.Contains(line, "age-restricted"):
+			return errors.New("The video is age-restricted")
+		case strings.Contains(line, "private video"):
+			return errors.New("The video is private")
+		case strings.Contains(line, "video unavailable"), strings.Contains(line, "has been removed"),
+			strings.Contains(line, "this video is not available"):
+			return errors.New("The video is unavailable or removed")
+		case strings.Contains(line, "join this channel"), strings.Contains(line, "members-only"):
+			return errors.New("The video is for channel members only")
+		case strings.Contains(line, "not made this video available in your country"),
+			strings.Contains(line, "not available from your location"):
+			// Over the VPN this was a block above. Directly it is the
+			// home country, which another try won't change.
+			return errors.New("The video is not offered in this country")
+		case !viaVPN && (strings.Contains(line, "http error 429") || strings.Contains(line, "rate-limited")):
+			return errDirectLimited
+		case !viaVPN && strings.Contains(line, "sign in to confirm"):
+			return errDirectSignIn
+		}
+	}
 	return errors.New("The download failed")
 }
+
+// Without the VPN these are about the home address, so they stop a whole
+// playlist instead of skipping every song after them.
+var (
+	errDirectLimited = errors.New("YouTube is limiting requests from this address. Try again later")
+	errDirectSignIn  = errors.New("YouTube asked for a sign in. Sign in again, then retry")
+)
+
+var durationFilter = "duration <=? " + strconv.Itoa(maxSeconds) + " & !is_live"
 
 func durationRejected(err error, output string) bool {
 	// yt-dlp 2026.10.21 __init__.py returns 101 for DownloadCancelled.
 	// This command's only break condition is its duration and live filter.
 	var exit *exec.ExitError
 	return (errors.As(err, &exit) && exit.ExitCode() == 101) ||
-		strings.Contains(output, "does not pass filter (duration <=? 1200 & !is_live)")
+		strings.Contains(output, "does not pass filter ("+durationFilter+")")
 }
 
 type tail struct{ data []byte }
@@ -204,7 +241,7 @@ func downloadCommand(ctx context.Context, binary string, in Input, stage, proxy,
 		"--progress-template", tickTemplate,
 		"--socket-timeout", "20", "--retries", "0", "--fragment-retries", "0", "--extractor-retries", "0",
 		"--abort-on-error", "--abort-on-unavailable-fragments", "--concurrent-fragments", "1",
-		"--max-filesize", "512M", "--break-on-reject", "--match-filters", "duration <=? 1200 & !is_live",
+		"--max-filesize", "512M", "--break-on-reject", "--match-filters", durationFilter,
 		"--paths", stage, "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg",
 		"--postprocessor-args", "ffmpeg:-threads 2",
 	}
@@ -314,7 +351,7 @@ func download(ctx context.Context, in Input, stage, proxy string) error {
 		}
 	}
 	if durationRejected(err, string(output.data)) {
-		return errors.New("A track is live or exceeds 20 minutes")
+		return errors.New("A track is live or longer than 3 hours")
 	}
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -342,7 +379,7 @@ func download(ctx context.Context, in Input, stage, proxy string) error {
 		data, err := probe.Output()
 		seconds, parseErr := strconv.ParseFloat(strings.TrimSpace(string(data)), 64)
 		if err != nil || parseErr != nil || !(seconds > 0 && seconds <= maxSeconds) {
-			return errors.New("The file has an unknown duration or exceeds 20 minutes")
+			return errors.New("The file has an unknown duration or is longer than 3 hours")
 		}
 	}
 	if IsAlbum(in.URL) {

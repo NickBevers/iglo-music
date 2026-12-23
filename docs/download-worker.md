@@ -21,8 +21,8 @@ It treats audio and video as separate jobs for the same link.
 | Bandcamp | One track or an album from an artist page. |
 
 Audio keeps the best available source codec where supported. Video jobs
-produce MP4 files with sound at up to 1080p. Each job has 30 minutes and
-selects up to 50 tracks. A playlist has its own limits, below. Each track can last up to 20 minutes and use up to
+produce MP4 files with sound at up to 1080p. Each job has 90 minutes and
+selects up to 50 tracks. A playlist has its own limits, below. Each track can last up to 3 hours, so DJ mixes fit, and use up to
 512 MiB. The worker rejects live streams.
 
 The worker runs one job at a time. By default the container has two CPU
@@ -41,11 +41,13 @@ the job. Mixes (`RD…`) are refused because they never end. Each song has the
 limits of a single link, and the whole playlist has 12 hours. A playlist
 downloads as audio only.
 
-A song that fails on its own, like a removed or age-restricted video, is
-skipped and marked failed. **Retry** on the finished playlist tries the
+A song that fails on its own, like a removed, private or age-restricted
+video, is skipped and marked failed with its reason. The job keeps the
+title the playlist lists for each song, so a skipped song still has a name. **Retry** on the finished playlist tries the
 skipped songs again and rewrites its own playlist file. Three songs in a
 row that fail without a reason stop the playlist, because that is more
-likely the network. A block, a VPN failure or a lost share stops the whole
+likely the network. Without the VPN, a rate limit or a sign in check also
+stops it, since every song after it would fail the same way. A block, a VPN failure or a lost share stops the whole
 playlist too. A
 pause or a host hold waits until the current song is published. In every
 case the songs on the share stay, and a retry or the next run goes on with

@@ -8,6 +8,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import com.nickbevers.iglomusic.connection.PlayerConnection
 import com.nickbevers.iglomusic.library.LibraryConnection
+import com.nickbevers.iglomusic.library.LibraryDeletes
+import com.nickbevers.iglomusic.library.LibraryError
 import com.nickbevers.iglomusic.library.defaultNetwork
 import com.nickbevers.iglomusic.offline.OfflineDownloadSettings
 import com.nickbevers.iglomusic.offline.OfflineFileStore
@@ -125,6 +127,18 @@ open class IgloMusicApplication : Application() {
             loadPlaylistForPin = { playlistRepository.loadForPin(it) },
             onTracksMoved = { ids -> withContext(Dispatchers.Main) { queueStore.remapTracks(ids) } },
             browseScope = playbackScope,
+        )
+    }
+
+    internal val libraryDeletes by lazy {
+        LibraryDeletes(
+            connection::canWrite,
+            connect = {
+                val pin = connection.uploadPin() ?: throw LibraryError.TrustRequired()
+                connection.uploadClient(connection.resolveUpload(pin).requireConnected().address, pin)
+            },
+            forgetPhoneCopies = offlineRepository::forgetDeletedSongs,
+            scope = playbackScope,
         )
     }
 

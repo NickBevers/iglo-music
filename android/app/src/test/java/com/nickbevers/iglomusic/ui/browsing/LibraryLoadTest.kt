@@ -204,6 +204,35 @@ class LibraryLoadTest {
 
     private fun LibraryLoad<String>.loaded() = state.value as LibraryState.Loaded
 
+    @Test
+    fun aLibraryChangeReloadsVisibleLoadsNowAndHiddenOnesWhenShown() = runTest {
+        val fixture = Fixture(this)
+        fixture.reachable = true
+        var visibleReads = 0
+        var hiddenReads = 0
+        val visible = fixture.load { visibleReads++ }
+        val hidden = fixture.load { hiddenReads++ }
+        visible.show(fixture.source)
+        hidden.show(fixture.source)
+        runCurrent()
+        hidden.hide()
+        assertEquals("online", visible.loaded().data)
+        assertEquals(1 to 1, visibleReads to hiddenReads)
+
+        fixture.source.changed()
+        runCurrent()
+        assertEquals(2 to 1, visibleReads to hiddenReads)
+        assertEquals("online", visible.loaded().data)
+
+        hidden.show(fixture.source)
+        runCurrent()
+        assertEquals(2, hiddenReads)
+        hidden.hide()
+        hidden.show(fixture.source)
+        runCurrent()
+        assertEquals(2, hiddenReads)
+    }
+
     private class Fixture(private val test: TestScope) {
         private val client = LibraryClient(LibraryAddress.parse("http://127.0.0.1:1"), FakeTokenStore())
         val network = MutableStateFlow<Any?>("wifi")

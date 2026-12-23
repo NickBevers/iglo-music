@@ -104,6 +104,9 @@ class LibraryConnection internal constructor(
         pins.fingerprint()?.takeIf { readAddress(HOME)?.isEncrypted == true }
     }
 
+    /** A direct, pinned library connection with a token can upload and delete. */
+    internal fun canWrite(): Boolean = synchronized(lock) { uploadPin() != null && tokenStore.has() }
+
     internal fun uploadPins() = callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(uploadPin()) }
         preferences.registerOnSharedPreferenceChangeListener(listener)

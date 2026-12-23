@@ -29,6 +29,8 @@ class KeystoreTokenStore(
         token
     }
 
+    override fun has(): Boolean = synchronized(lock) { preferences.contains(CIPHERTEXT) }
+
     private fun decrypt(): String? {
         return try {
             val ciphertext = preferences.getString(CIPHERTEXT, null) ?: return null

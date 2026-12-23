@@ -11,6 +11,7 @@ import com.nickbevers.iglomusic.ui.cover.CoverLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -42,6 +43,9 @@ internal class FrameViewModel(application: Application) : AndroidViewModel(appli
                 preferences.getBoolean("use_phone", false) -> Tab.LIBRARY.graph
                 else -> Routes.CONNECT
             }
+        }
+        viewModelScope.launch {
+            (application as IgloMusicApplication).libraryDeletes.changes.drop(1).collect { librarySource.value?.changed() }
         }
     }
 

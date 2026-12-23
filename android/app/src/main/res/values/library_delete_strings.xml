@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_delete">Delete from library</string>
+    <string name="library_delete_song_title">Delete song from library?</string>
+    <string name="library_delete_album_title">Delete album from library?</string>
+    <string name="library_delete_song_message">This deletes the file of %1$s from the Music share for every device. It cannot be undone. Playlists keep the song as unavailable. Its download on this phone is removed too.</string>
+    <plurals name="library_delete_album_message">
+        <item quantity="one">This deletes %2$s and its %1$d song from the Music share for every device. It cannot be undone. Playlists keep the song as unavailable. Its download on this phone is removed too.</item>
+        <item quantity="other">This deletes %2$s and its %1$d songs from the Music share for every device. It cannot be undone. Playlists keep the songs as unavailable. Their downloads on this phone are removed too.</item>
+    </plurals>
+    <string name="library_delete_description">Delete %1$s from the library for every device</string>
+    <string name="library_delete_done">Deleted %1$s from the library</string>
+    <string name="library_delete_missing">This is no longer in the library.</string>
+    <string name="library_delete_changed">The library changed. Try again.</string>
+    <string name="library_delete_partial">Some files could not be deleted. The library shows what is left.</string>
+    <string name="library_delete_no_token">The library needs a token to delete songs. Set one in Iglo-OS.</string>
+    <string name="library_delete_wrong_token">The library token was rejected. Pair with the library again.</string>
+    <string name="library_delete_error">Could not delete. Try again.</string>
+</resources>

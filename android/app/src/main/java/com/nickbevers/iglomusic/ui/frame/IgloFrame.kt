@@ -180,6 +180,13 @@ internal fun IgloFrame(
             }
         }
     }
+    LaunchedEffect(app, lifecycle, resources) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            app.libraryDeletes.done.collect { title ->
+                launch { snackbar.showSnackbar(resources.getString(R.string.library_delete_done, title)) }
+            }
+        }
+    }
     LaunchedEffect(downloads, lifecycle, context, resources) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             downloads.events.collect { event ->
@@ -485,6 +492,9 @@ internal fun IgloFrame(
                             onQueueAdd = onQueueAdd,
                             onPlaylistAdd = playlists::add,
                             savedPin = savedPin,
+                            onAlbumDeleted = {
+                                if (navController.currentBackStackEntry === detailEntry) navController.popBackStack()
+                            },
                         )
                     }
                 }

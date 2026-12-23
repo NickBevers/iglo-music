@@ -6,9 +6,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -16,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.library.model.AlbumView
 import com.nickbevers.iglomusic.playback.PlayContext
 import com.nickbevers.iglomusic.playback.PlayContextKind
 import com.nickbevers.iglomusic.playback.PlaybackController
@@ -39,7 +43,11 @@ import com.nickbevers.iglomusic.ui.downloadedtiles.rememberDownloadedTiles
 import com.nickbevers.iglomusic.ui.downloads.DownloadsViewModel
 import com.nickbevers.iglomusic.ui.downloads.rememberPinnedTracks
 import com.nickbevers.iglomusic.ui.downloads.downloadbutton.DownloadButton
+import com.nickbevers.iglomusic.ui.confirmationsheet.rememberConfirmationSheetState
 import com.nickbevers.iglomusic.ui.heading.ScreenHeading
+import com.nickbevers.iglomusic.ui.librarydelete.LibraryDeleteSheet
+import com.nickbevers.iglomusic.ui.librarydelete.libraryDeleteActions
+import com.nickbevers.iglomusic.ui.librarydelete.rememberLibraryDeletes
 import com.nickbevers.iglomusic.ui.library.offlinenotice.OfflineNoticeLayout
 import com.nickbevers.iglomusic.ui.library.tracklist.trackList
 import com.nickbevers.iglomusic.ui.library.trackrow.trackCover
@@ -59,6 +67,7 @@ internal fun LibraryDetailScreen(
     onQueueAdd: (QueueAddResult) -> Unit,
     onPlaylistAdd: (PlaybackTrack) -> Unit,
     savedPin: PinEntity? = null,
+    onAlbumDeleted: () -> Unit = {},
 ) {
     val unknownGenre = stringResource(R.string.offline_library_unknown_genre)
     val app = LocalContext.current.applicationContext as IgloMusicApplication
@@ -68,6 +77,8 @@ internal fun LibraryDetailScreen(
         onPauseOrDispose { model.hide() }
     }
     LibrarySyncRefresh(downloads, model.detail::refreshOffline)
+    val deletes = rememberLibraryDeletes()
+    val albumDelete = rememberConfirmationSheetState(id, "library")
     val trackDownloads by downloads.trackDownloads.collectAsStateWithLifecycle()
     val state by model.detail.state.collectAsStateWithLifecycle()
     val loaded = state as? LibraryState.Loaded
@@ -195,6 +206,7 @@ internal fun LibraryDetailScreen(
                     }
                     is LibraryDetail.AlbumPage -> {
                         val album = page.album
+                        val canDelete = !loaded.offline && album.trackList.isNotEmpty() && deletes.available(album.id)
                         fullWidth("album-heading") { AlbumHeader(album, loaded.client, covers, offline) }
                         fullWidth("album-play-actions") {
                             PlayActions(
@@ -211,6 +223,7 @@ internal fun LibraryDetailScreen(
                                         uploadIds = if (id.isPhoneId()) album.trackList.map { it.id } else emptyList(),
                                         cover = trackCover(covers, loaded.client, album.id, downloads.repository, 56.dp),
                                         subtitle = album.artist,
+                                        actions = libraryDeleteActions(canDelete, albumDelete::open),
                                     ) { playback.add(it) }
                                 },
                             )
@@ -239,5 +252,21 @@ internal fun LibraryDetailScreen(
                 }
             }
         }
+    }
+    // Keep the album while the sheet is open, even when a reload drops the page.
+    val loadedAlbum = (loaded?.data as? LibraryDetail.AlbumPage)?.album
+    val lastAlbum = remember(id) { mutableStateOf<AlbumView?>(null) }
+    SideEffect { if (loadedAlbum != null) lastAlbum.value = loadedAlbum }
+    val deletedAlbum = loadedAlbum ?: lastAlbum.value
+    if (albumDelete.visible && deletedAlbum != null && !id.isPhoneId()) {
+        val count = deletedAlbum.trackList.size
+        LibraryDeleteSheet(
+            title = R.string.library_delete_album_title,
+            message = pluralStringResource(R.plurals.library_delete_album_message, count, count, deletedAlbum.name),
+            description = stringResource(R.string.library_delete_description, deletedAlbum.name),
+            onDismiss = albumDelete::dismiss,
+            delete = { deletes.deleteAlbum(deletedAlbum.id, deletedAlbum.name, deletedAlbum.trackList.map { it.id }) },
+            onDeleted = onAlbumDeleted,
+        )
     }
 }

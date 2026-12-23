@@ -140,6 +140,49 @@ class OfflineRepositoryTest {
     }
 
     @Test
+    fun forgettingDeletedSongsRemovesTheirCopiesButKeepsTheRestOfOtherDownloads() = exercise { repo, files ->
+        responses["/api/tracks?ids=a"] = JSONArray(listOf(track("a"))).toString()
+        serveAlbum("album1", track("a"), track("b"))
+        servePlaylist(track("a"), track("kept", "album2"))
+        repo.pin(PinKind.SONG, "a", "a")
+        repo.pin(PinKind.ALBUM, "album1", "Album")
+        repo.pin(PinKind.PLAYLIST, "Road trip", "Road trip")
+        val deleted = files.song("a", "flac").writeBytes(4)
+        val sibling = files.song("b", "flac").writeBytes(4)
+        val kept = files.song("kept", "flac").writeBytes(4)
+
+        repo.forgetDeletedSongs(listOf("a", "b"), albumId = "album1")
+
+        assertFalse(deleted.exists())
+        assertFalse(sibling.exists())
+        assertTrue(kept.exists())
+        assertTrue(repo.songPinIds.first().isEmpty())
+        assertEquals(listOf(PinKind.PLAYLIST), repo.pins.first().map { it.kind })
+        assertEquals(listOf("kept"), trackIds(PinKind.PLAYLIST, "Road trip"))
+        assertEquals(setOf("kept"), storage.trackRows.keys)
+        assertEquals(0, canceled)
+
+        repo.forgetDeletedSongs(listOf("kept"))
+        assertFalse(kept.exists())
+        assertEquals(emptyList<String>(), trackIds(PinKind.PLAYLIST, "Road trip"))
+
+        assertEquals(0, canceled)
+    }
+
+    @Test
+    fun forgettingTheLastDownloadedSongStopsTheDownloads() = exercise { repo, files ->
+        responses["/api/tracks?ids=a"] = JSONArray(listOf(track("a"))).toString()
+        repo.pin(PinKind.SONG, "a", "a")
+        val song = files.song("a", "flac").writeBytes(4)
+
+        repo.forgetDeletedSongs(listOf("a"))
+
+        assertFalse(song.exists())
+        assertTrue(repo.pins.first().isEmpty())
+        assertEquals(1, canceled)
+    }
+
+    @Test
     fun songMissingFromLibraryKeepsItsFileOnRefresh() = exercise { repo, files ->
         responses["/api/tracks?ids=a"] = JSONArray(listOf(track("a"))).toString()
         val pin = repo.pin(PinKind.SONG, "a", "a", "Artist")

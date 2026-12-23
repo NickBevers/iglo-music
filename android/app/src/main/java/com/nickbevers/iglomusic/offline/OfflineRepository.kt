@@ -473,6 +473,33 @@ class OfflineRepository internal constructor(
             }
         }
 
+    /**
+     * Removes the phone copies of songs deleted from the library: their song
+     * pins, the album pin of a deleted album, and the songs in other downloads.
+     * The rest of an album, artist or playlist download stays.
+     */
+    internal suspend fun forgetDeletedSongs(trackIds: Collection<String>, albumId: String? = null) {
+        val ids = trackIds.distinct()
+        if (ids.isEmpty() && albumId == null) return
+        pinChanges.withLock {
+            withStorageLock {
+                withContext(NonCancellable) {
+                    val (removed, hasPins) = storage.transaction {
+                        ids.forEach { pinDao.delete(PinKind.SONG, it) }
+                        if (albumId != null) pinDao.delete(PinKind.ALBUM, albumId)
+                        ids.chunked(FORGET_BATCH_SIZE).forEach { pinDao.forgetTracks(it) }
+                        removeUnused().files to pinDao.hasPins()
+                    }
+                    try {
+                        deleteFiles(removed)
+                    } finally {
+                        if (!hasPins) scheduler.cancelAll()
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun deletePin(kind: PinKind, key: String): Boolean = deletePins(kind, listOf(key))
 
     private suspend fun deletePins(
@@ -770,3 +797,6 @@ private fun List<PlaylistEntity>.findPlaylist(key: String): PlaylistEntity? =
 
 private fun List<PlaylistEntryEntity>.availableTracks(): List<TrackEntity> =
     filterNot { it.unavailable }.distinctBy { it.trackId }.map(PlaylistEntryEntity::downloadTrack)
+
+// SQLite allows 999 bound values in one statement on older Android versions.
+private const val FORGET_BATCH_SIZE = 500

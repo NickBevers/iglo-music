@@ -128,6 +128,31 @@ class LibraryClient internal constructor(
     suspend fun deletePlaylist(name: String, version: String): PlaylistWriteResult<Unit> =
         playlistWrite("playlists/${encode(name)}", "DELETE", version) {}
 
+    /** Deletes the song's file from the share for every device. There is no undo. */
+    suspend fun deleteTrack(id: String): LibraryDeleteResult = deleteFromLibrary("tracks/${encode(id)}")
+
+    /** Deletes every song of the album from the share for every device. There is no undo. */
+    suspend fun deleteAlbum(id: String): LibraryDeleteResult = deleteFromLibrary("albums/${encode(id)}")
+
+    // Like uploads, a delete needs the token, so it never goes over plain HTTP.
+    private suspend fun deleteFromLibrary(path: String): LibraryDeleteResult {
+        if (!address.isEncrypted) fail(LibraryError.TrustRequired())
+        return request(
+            path, "DELETE", requireToken = true,
+            onConnection = { it.readTimeout = DELETE_TIMEOUT_MS },
+            onResponse = { code, _ ->
+                when (code) {
+                    401 -> LibraryDeleteResult.WRONG_TOKEN
+                    403 -> LibraryDeleteResult.NO_TOKEN
+                    404 -> LibraryDeleteResult.MISSING
+                    409 -> LibraryDeleteResult.CHANGED
+                    500 -> LibraryDeleteResult.PARTIAL
+                    else -> null
+                }
+            },
+        ) { LibraryDeleteResult.DONE }
+    }
+
     private suspend fun <T> playlistWrite(
         path: String,
         method: String,
@@ -299,11 +324,12 @@ class LibraryClient internal constructor(
         body: String? = null,
         onResponse: ((Int, HttpURLConnection) -> T?)? = null,
         onConnection: (HttpURLConnection) -> Unit = {},
+        requireToken: Boolean = false,
         read: suspend (HttpURLConnection) -> T,
     ): T = withContext(Dispatchers.IO) {
         var receivedResponse = false
         try {
-            val connection = openRequest(path, method, headers)
+            val connection = openRequest(path, method, headers, requireToken)
             try {
                 onConnection(connection)
                 ensureActive()
@@ -417,6 +443,8 @@ class LibraryClient internal constructor(
     internal companion object {
         const val TRACK_BATCH_SIZE = 100
         private const val UPLOAD_TIMEOUT_MS = 30 * 60_000
+        // The library scans before it answers a delete.
+        private const val DELETE_TIMEOUT_MS = 5 * 60_000
         private const val TIMEOUT_MS = 5_000
     }
 }

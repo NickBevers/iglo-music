@@ -7,7 +7,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -31,6 +34,7 @@ import com.nickbevers.iglomusic.ui.home.label
 import com.nickbevers.iglomusic.ui.itemsheet.ItemAction
 import com.nickbevers.iglomusic.ui.itemsheet.ItemSheet
 import com.nickbevers.iglomusic.ui.itemsheet.queueAddActions
+import com.nickbevers.iglomusic.ui.librarydelete.libraryDeleteActions
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.playback.rememberPlaybackList
 import kotlinx.coroutines.flow.first
@@ -46,8 +50,11 @@ internal fun HomeTileMenu(
     onQueueAdd: (QueueAddResult) -> Unit,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
+    onDeleteAlbum: ((trackIds: List<String>) -> Unit)? = null,
 ) {
     val app = LocalContext.current.applicationContext as IgloMusicApplication
+    // Only a track list read from the library can say how many songs a delete removes.
+    var fromLibrary by remember(tile.kind, tile.id, client) { mutableStateOf(false) }
     val tracks by produceState<List<PlaybackTrack?>>(emptyList(), tile.kind, tile.id, client) {
         value = if (tile.kind == HomeKind.PLAYLIST) {
             app.playlistRepository.observe(tile.id).first()?.takeUnless { it.playlist.deleted }
@@ -58,6 +65,7 @@ internal fun HomeTileMenu(
             } catch (_: LibraryError) {
                 null
             }
+            fromLibrary = online != null && !tile.id.isPhoneId()
             online ?: offline.downloadedLibrary.first().tracksFor(tile)
         }
     }
@@ -94,7 +102,10 @@ internal fun HomeTileMenu(
             ItemAction(R.string.local_play, R.drawable.ic_playback_play, run = if (playback.canStart) ({ playback.start(false) }) else null),
             ItemAction(R.string.local_shuffle, R.drawable.ic_playback_shuffle, run = if (playback.canStart) ({ playback.start(true) }) else null),
             open,
-        ),
+        ) + libraryDeleteActions(
+            onDeleteAlbum != null && tile.kind == HomeKind.ALBUM && fromLibrary && tracks.isNotEmpty() &&
+                app.libraryDeletes.available(tile.id),
+        ) { onDeleteAlbum?.invoke(tracks.mapNotNull { it?.id }) },
     )
 }
 

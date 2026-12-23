@@ -52,6 +52,17 @@ internal class LibrarySource(
         return running?.await()?.getOrThrow() ?: client ?: probe(notify = false).await().getOrThrow()
     }
 
+    /** Counts [changed] calls, so a hidden view can tell that its data is out of date. */
+    var changes = 0
+        private set
+
+    /** The library changed, for example after a delete. Visible views load it again. */
+    fun changed() {
+        changes++
+        val current = client ?: return
+        listeners.toList().forEach { it(Result.success(current)) }
+    }
+
     fun isCurrent(loaded: LibraryClient?): Boolean = loaded != null && loaded === client
 
     fun forget(failed: LibraryClient) {

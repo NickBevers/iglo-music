@@ -17,6 +17,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.library.LibraryDeletes
 import com.nickbevers.iglomusic.offline.PinState
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
@@ -103,6 +104,7 @@ internal fun TrackDownloadMenu(
     }
     if (libraryDelete.visible && !id.isPhoneId()) {
         LibraryDeleteSheet(
+            deletes, LibraryDeletes.trackKey(id),
             title = R.string.library_delete_song_title,
             message = stringResource(R.string.library_delete_song_message, title),
             description = stringResource(R.string.library_delete_description, title),

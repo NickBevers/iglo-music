@@ -2,12 +2,15 @@ package com.nickbevers.iglomusic.ui.librarydelete
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryDeleteResult
@@ -35,9 +38,13 @@ internal fun rememberLibraryDeletes(): LibraryDeletes =
 /**
  * Asks before a delete from the library, and stays open while it runs.
  * A failure shows in the sheet. Success closes it; the frame says so.
+ * A sheet that opens while a delete for [key] still runs waits for that
+ * delete instead of sending a second one.
  */
 @Composable
 internal fun LibraryDeleteSheet(
+    deletes: LibraryDeletes,
+    key: String,
     @StringRes title: Int,
     message: String,
     description: String,
@@ -46,8 +53,36 @@ internal fun LibraryDeleteSheet(
     onDeleted: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
+    val inFlight by deletes.inFlight.collectAsStateWithLifecycle()
+    var waiting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
+    val busy = waiting || key in inFlight
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val latestDeleted by rememberUpdatedState(onDeleted)
+
+    suspend fun finish(run: suspend () -> LibraryDeleteResult?) {
+        waiting = true
+        val failure = try {
+            run()?.failure()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: LibraryError) {
+            failed.stringRes()
+        } catch (_: Exception) {
+            R.string.library_delete_error
+        }
+        waiting = false
+        if (failure == null) {
+            latestDismiss()
+            latestDeleted()
+        } else {
+            error = failure
+        }
+    }
+
+    LaunchedEffect(deletes, key) {
+        if (key in deletes.inFlight.value) finish { deletes.join(key) }
+    }
     ConfirmationSheet(
         title = title,
         message = message,
@@ -56,26 +91,9 @@ internal fun LibraryDeleteSheet(
         onDismiss = { if (!busy) onDismiss() },
         onConfirm = {
             if (!busy) {
-                busy = true
                 error = null
-                scope.launch {
-                    val failure = try {
-                        delete().failure()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failed: LibraryError) {
-                        failed.stringRes()
-                    } catch (_: Exception) {
-                        R.string.library_delete_error
-                    }
-                    busy = false
-                    if (failure == null) {
-                        onDismiss()
-                        onDeleted()
-                    } else {
-                        error = failure
-                    }
-                }
+                waiting = true
+                scope.launch { finish(delete) }
             }
         },
         busy = busy,

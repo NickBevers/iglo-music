@@ -12,6 +12,8 @@
     <string name="library_delete_done">Deleted %1$s from the library</string>
     <string name="library_delete_missing">This is no longer in the library.</string>
     <string name="library_delete_changed">The library changed. Try again.</string>
+    <string name="library_delete_album_changed">The album changed. Reload it and try again.</string>
+    <string name="library_delete_split_album">The songs of this album are in more than one folder. Delete them one by one.</string>
     <string name="library_delete_partial">Some files could not be deleted. The library shows what is left.</string>
     <string name="library_delete_no_token">The library needs a token to delete songs. Set one in Iglo-OS.</string>
     <string name="library_delete_wrong_token">The library token was rejected. Pair with the library again.</string>

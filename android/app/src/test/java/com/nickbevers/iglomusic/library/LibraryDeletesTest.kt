@@ -3,6 +3,8 @@ package com.nickbevers.iglomusic.library
 import com.nickbevers.iglomusic.library.tls.LIBRARY_PIN
 import com.nickbevers.iglomusic.library.tls.PinnedTls
 import com.nickbevers.iglomusic.library.tls.TestTlsLibrary
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,8 +14,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -44,7 +49,7 @@ class LibraryDeletesTest {
 
         assertEquals(LibraryDeleteResult.DONE, deletes.deleteAlbum("album1", "Album", listOf("a", "b")))
 
-        assertEquals(listOf("/api/albums/album1"), paths)
+        assertEquals(listOf("/api/albums/album1?count=2"), paths)
         assertEquals(listOf(listOf("a", "b") to "album1"), forgotten)
         assertEquals(1, deletes.changes.value)
         assertEquals("Album", done.await())
@@ -59,7 +64,7 @@ class LibraryDeletesTest {
 
     @Test
     fun aFailedDeleteKeepsThePhoneCopy() {
-        for (code in listOf(404, 409, 500)) {
+        for (code in listOf(409, 500)) {
             forgotten.clear()
             respond(code) { deletes, _ ->
                 assertTrue(deletes.deleteTrack("a", "Song") != LibraryDeleteResult.DONE)
@@ -74,6 +79,42 @@ class LibraryDeletesTest {
             assertTrue(forgotten.isEmpty())
             assertEquals(0, deletes.changes.value)
         }
+    }
+
+    @Test
+    fun aSongTheLibraryNoLongerHasLosesItsPhoneCopy() = respond(404) { deletes, _ ->
+        val done = scope.async(start = CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(200) { deletes.done.first() } }
+        assertEquals(LibraryDeleteResult.MISSING, deletes.deleteAlbum("album1", "Album", listOf("a")))
+        assertEquals(listOf(listOf("a") to "album1"), forgotten)
+        assertEquals(1, deletes.changes.value)
+        assertNull(done.await())
+    }
+
+    @Test
+    fun aSecondConfirmationJoinsTheRunningDeleteAndSendsNoSecondRequest() = runBlocking {
+        val requests = AtomicInteger()
+        val answer = CountDownLatch(1)
+        TestTlsLibrary { request ->
+            requests.incrementAndGet()
+            answer.await(5, TimeUnit.SECONDS)
+            request.reply(204, "")
+        }.use { server ->
+            val client = LibraryClient(server.address, { "test_bearer" }, { PinnedTls(LIBRARY_PIN) })
+            val deletes = deletes { client }
+            val first = scope.async { deletes.deleteTrack("a", "Song") }
+            withTimeout(5_000) { deletes.inFlight.first { LibraryDeletes.trackKey("a") in it } }
+            val second = scope.async { deletes.deleteTrack("a", "Song") }
+            val joined = scope.async { deletes.join(LibraryDeletes.trackKey("a")) }
+            answer.countDown()
+            assertEquals(LibraryDeleteResult.DONE, first.await())
+            assertEquals(LibraryDeleteResult.DONE, second.await())
+            assertEquals(LibraryDeleteResult.DONE, joined.await())
+            assertEquals(1, requests.get())
+            assertEquals(1, forgotten.size)
+            assertTrue(deletes.inFlight.value.isEmpty())
+            assertNull(deletes.join(LibraryDeletes.trackKey("a")))
+        }
+        scope.cancel()
     }
 
     @Test
@@ -107,7 +148,8 @@ class LibraryDeletesTest {
     private fun respond(code: Int, block: suspend (LibraryDeletes, List<String>) -> Unit) = runBlocking {
         val paths = mutableListOf<String>()
         TestTlsLibrary { request ->
-            synchronized(paths) { paths += request.requestURI.rawPath }
+            val query = request.requestURI.rawQuery?.let { "?$it" }.orEmpty()
+            synchronized(paths) { paths += request.requestURI.rawPath + query }
             request.reply(code, if (code == 204) "" else """{"error":"No"}""")
         }.use { server ->
             val client = LibraryClient(server.address, { "test_bearer" }, { PinnedTls(LIBRARY_PIN) })

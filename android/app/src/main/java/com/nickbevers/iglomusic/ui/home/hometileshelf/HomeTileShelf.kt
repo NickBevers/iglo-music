@@ -14,6 +14,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
+import com.nickbevers.iglomusic.library.LibraryDeletes
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
@@ -99,6 +100,7 @@ internal fun HomeTileShelf(
     albumDelete?.let { (tile, ids) ->
         val deletes = rememberLibraryDeletes()
         LibraryDeleteSheet(
+            deletes, LibraryDeletes.albumKey(tile.id),
             title = R.string.library_delete_album_title,
             message = pluralStringResource(R.plurals.library_delete_album_message, ids.size, ids.size, tile.title),
             description = stringResource(R.string.library_delete_description, tile.title),

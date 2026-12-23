@@ -15,16 +15,17 @@ class LibraryClientDeleteTest {
     fun deletesSendTheMethodPathTokenAndRequestHeader() = runBlocking {
         val requests = LinkedBlockingQueue<List<String?>>()
         TestTlsLibrary { request ->
-            requests.add(listOf(request.method, request.requestURI.rawPath, request.header("X-Iglo-Request")))
+            requests.add(listOf(request.method, request.requestURI.rawPath, request.requestURI.rawQuery,
+                request.header("X-Iglo-Request")))
             request.reply(204, "")
         }.use { server ->
             val client = LibraryClient(server.address, { "test_bearer" }, { PinnedTls(LIBRARY_PIN) })
             assertEquals(LibraryDeleteResult.DONE, client.deleteTrack("a b.c"))
-            assertEquals(LibraryDeleteResult.DONE, client.deleteAlbum("album/1"))
+            assertEquals(LibraryDeleteResult.DONE, client.deleteAlbum("album/1", 3))
             assertEquals(
                 listOf(
-                    listOf("DELETE", "/api/tracks/a%20b%2Ec", "1"),
-                    listOf("DELETE", "/api/albums/album%2F1", "1"),
+                    listOf("DELETE", "/api/tracks/a%20b%2Ec", null, "1"),
+                    listOf("DELETE", "/api/albums/album%2F1", "count=3", "1"),
                 ),
                 requests.toList(),
             )
@@ -50,8 +51,30 @@ class LibraryClientDeleteTest {
                 assertEquals(code.toString(), result, client.deleteTrack(code.toString()))
                 assertEquals(message, result.message)
             }
-            val unexpected = runCatching { client.deleteAlbum("502") }.exceptionOrNull()
+            val unexpected = runCatching { client.deleteAlbum("502", 1) }.exceptionOrNull()
             assertTrue(unexpected is LibraryError.Server && unexpected.code == 502)
+        }
+    }
+
+    @Test
+    fun anAlbumConflictSaysWhyWithoutTheServerText() = runBlocking {
+        val bodies = mapOf(
+            "split" to """{"error":"the songs of this album are in more than one folder; delete them one by one"}""",
+            "count" to """{"error":"the album changed; reload it and try again"}""",
+            "other" to """{"error":"something else"}""",
+            "empty" to "",
+        )
+        TestTlsLibrary { request ->
+            request.reply(409, bodies.getValue(request.requestURI.rawPath.substringAfterLast('/')))
+        }.use { server ->
+            val client = LibraryClient(server.address, { "test_bearer" }, { PinnedTls(LIBRARY_PIN) })
+            assertEquals(LibraryDeleteResult.SPLIT_ALBUM, client.deleteAlbum("split", 2))
+            assertEquals(LibraryDeleteResult.ALBUM_CHANGED, client.deleteAlbum("count", 2))
+            assertEquals(LibraryDeleteResult.CHANGED, client.deleteAlbum("other", 2))
+            assertEquals(LibraryDeleteResult.CHANGED, client.deleteAlbum("empty", 2))
+            assertEquals(LibraryDeleteResult.CHANGED, client.deleteTrack("split"))
+            assertEquals(R.string.library_delete_split_album, LibraryDeleteResult.SPLIT_ALBUM.message)
+            assertEquals(R.string.library_delete_album_changed, LibraryDeleteResult.ALBUM_CHANGED.message)
         }
     }
 
@@ -72,6 +95,6 @@ class LibraryClientDeleteTest {
             assertTrue(server.authorizationHeaders.isEmpty())
         }
         val plain = LibraryClient(LibraryAddress.parse("http://127.0.0.1:1"), { "test_bearer" })
-        assertTrue(runCatching { plain.deleteAlbum("a") }.exceptionOrNull() is LibraryError.TrustRequired)
+        assertTrue(runCatching { plain.deleteAlbum("a", 1) }.exceptionOrNull() is LibraryError.TrustRequired)
     }
 }

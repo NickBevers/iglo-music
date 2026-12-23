@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nickbevers.iglomusic.IgloMusicApplication
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.library.LibraryDeletes
 import com.nickbevers.iglomusic.library.model.AlbumView
 import com.nickbevers.iglomusic.playback.PlayContext
 import com.nickbevers.iglomusic.playback.PlayContextKind
@@ -261,6 +262,7 @@ internal fun LibraryDetailScreen(
     if (albumDelete.visible && deletedAlbum != null && !id.isPhoneId()) {
         val count = deletedAlbum.trackList.size
         LibraryDeleteSheet(
+            deletes, LibraryDeletes.albumKey(deletedAlbum.id),
             title = R.string.library_delete_album_title,
             message = pluralStringResource(R.plurals.library_delete_album_message, count, count, deletedAlbum.name),
             description = stringResource(R.string.library_delete_description, deletedAlbum.name),

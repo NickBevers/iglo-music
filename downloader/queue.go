@@ -37,6 +37,8 @@ func (b Batch) Canonical() (Batch, []BatchResult) {
 		canonical, err := Canonical(link)
 		if err != nil {
 			results[i].Error = err.Error()
+		} else if b.Video && IsPlaylist(canonical) {
+			results[i].Error = "A YouTube playlist downloads as audio only"
 		} else {
 			clean.Links = append(clean.Links, canonical)
 		}
@@ -279,5 +281,5 @@ func (s *Service) Act(action Action) (ActionResult, error) {
 }
 
 func requeue(job Job, now time.Time) Job {
-	return Job{ID: job.ID, Input: job.Input, State: "queued", CreatedAt: now, Metadata: job.Metadata}
+	return Job{ID: job.ID, Input: job.Input, State: "queued", CreatedAt: now, Metadata: job.Metadata, Songs: job.Songs}
 }

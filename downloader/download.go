@@ -181,6 +181,12 @@ func downloadCommand(ctx context.Context, binary string, in Input, stage, proxy,
 		format = "ba*[format_note=original][ext=flac]/ba*[format_note=original][ext=mp3]/ba*"
 	case bandcampHost.MatchString(u.Host):
 		extractors = "bandcamp,bandcamp:album"
+	case u.Path == "/playlist":
+		// A YouTube album is a playlist, which youtube:tab lists
+		// (extractor/youtube/_tab.py of yt-dlp 2026.12.12). --use-extractors
+		// matches whole names (utils/_utils.py orderedSet_from_options),
+		// so youtube alone would refuse it. Checked 2026-12-23.
+		extractors = "youtube,youtube:tab"
 	}
 
 	args := []string{
@@ -224,6 +230,12 @@ func downloadCommand(ctx context.Context, binary string, in Input, stage, proxy,
 		args = append(args, "--cookies", cookies,
 			"--extractor-args", "youtube:player_client=default,web_music", "--sleep-requests", "1")
 	}
+	return ytDLP(ctx, binary, args, in.URL, proxy)
+}
+
+// ytDLP starts yt-dlp for one URL with the proxy, a clean environment and
+// its own process group, so a cancel stops its helpers too.
+func ytDLP(ctx context.Context, binary string, args []string, link, proxy string) *exec.Cmd {
 	config := ""
 	if proxy != "" {
 		// yt-dlp 2026.10.21 options.py and utils/_utils.py accept explicit
@@ -234,7 +246,7 @@ func downloadCommand(ctx context.Context, binary string, in Input, stage, proxy,
 	} else {
 		args = append(args, "--proxy", "")
 	}
-	args = append(args, "--", in.URL)
+	args = append(args, "--", link)
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/var/lib/iglo-music", "LANG=C.UTF-8"}
 	cmd.Stdin = strings.NewReader(config)
@@ -249,18 +261,26 @@ func downloadCommand(ctx context.Context, binary string, in Input, stage, proxy,
 	return cmd
 }
 
+// dialProxy checks that the proxy listens before yt-dlp starts.
+func dialProxy(ctx context.Context, proxy string) error {
+	if proxy == "" {
+		return nil
+	}
+	u, err := url.Parse(proxy)
+	if err != nil {
+		return proxyUnavailable
+	}
+	dialer := net.Dialer{Timeout: 2 * time.Second}
+	conn, err := dialer.DialContext(ctx, "tcp4", u.Host)
+	if err != nil {
+		return proxyUnavailable
+	}
+	return conn.Close()
+}
+
 func download(ctx context.Context, in Input, stage, proxy string) error {
-	if proxy != "" {
-		u, err := url.Parse(proxy)
-		if err != nil {
-			return proxyUnavailable
-		}
-		dialer := net.Dialer{Timeout: 2 * time.Second}
-		conn, err := dialer.DialContext(ctx, "tcp4", u.Host)
-		if err != nil {
-			return proxyUnavailable
-		}
-		conn.Close()
+	if err := dialProxy(ctx, proxy); err != nil {
+		return err
 	}
 	cookies := ""
 	acct, signedIn := accountFrom(ctx)

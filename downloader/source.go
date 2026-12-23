@@ -9,14 +9,18 @@ import (
 )
 
 var (
-	videoID      = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
+	videoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
+	// A playlist someone made (PL) or an album (OLAK5uy_). Mixes (RD) never
+	// end, and the other kinds of _PLAYLIST_ID_RE in yt-dlp 2026.12.12
+	// (extractor/youtube/_base.py) are feeds. Checked 2026-12-23.
+	playlistID   = regexp.MustCompile(`^(?:PL|OLAK5uy_)[A-Za-z0-9_-]{10,64}$`)
 	archiveID    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
 	bandcampHost = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.bandcamp\.com$`)
 	bandcampSlug = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 )
 
 func Canonical(raw string) (string, error) {
-	invalid := errors.New("use an HTTPS link to one YouTube video, an Archive.org item or file, or a Bandcamp track or album")
+	invalid := errors.New("use an HTTPS link to a YouTube video, playlist or album, an Archive.org item or file, or a Bandcamp track or album")
 	u, err := url.Parse(raw)
 	if err != nil || len(raw) > 1800 || u.Scheme != "https" || u.User != nil ||
 		strings.ContainsAny(u.Host, ":[]") || strings.Contains(raw, "#") {
@@ -34,6 +38,12 @@ func Canonical(raw string) (string, error) {
 			if queryErr == nil && len(query["v"]) == 1 {
 				id = query.Get("v")
 			}
+		} else if host != "youtu.be" && u.EscapedPath() == "/playlist" {
+			query, queryErr := url.ParseQuery(u.RawQuery)
+			if queryErr == nil && len(query["list"]) == 1 && playlistID.MatchString(query.Get("list")) {
+				return youtubePlaylist + query.Get("list"), nil
+			}
+			return "", invalid
 		}
 		if videoID.MatchString(id) {
 			return youtubeWatch + id, nil
@@ -69,7 +79,14 @@ func IsAlbum(canonical string) bool {
 		return false
 	}
 	return (u.Host == "archive.org" && strings.Count(u.Path, "/") == 2) ||
-		(bandcampHost.MatchString(u.Host) && strings.HasPrefix(u.Path, "/album/"))
+		(bandcampHost.MatchString(u.Host) && strings.HasPrefix(u.Path, "/album/")) ||
+		strings.HasPrefix(canonical, youtubePlaylist+"OLAK5uy_")
+}
+
+// IsPlaylist takes a canonical URL. A playlist is not an album: each song
+// goes to its own artist, and a .m3u8 file keeps the order.
+func IsPlaylist(canonical string) bool {
+	return strings.HasPrefix(canonical, youtubePlaylist+"PL")
 }
 
 func sourceLabel(canonical string) string {
@@ -77,7 +94,7 @@ func sourceLabel(canonical string) string {
 	if err != nil {
 		return "Untitled"
 	}
-	if id := u.Query().Get("v"); id != "" {
+	if id := firstText(u.Query().Get("v"), u.Query().Get("list")); id != "" {
 		return safeName(id, "Untitled")
 	}
 	label := u.Path[strings.LastIndex(u.Path, "/")+1:]

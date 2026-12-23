@@ -15,8 +15,12 @@ import (
 // is saved, so most installs have none.
 const accountCredential = "youtube_cookies"
 
-// youtubeWatch starts every canonical YouTube URL (Canonical).
-const youtubeWatch = "https://www.youtube.com/watch?v="
+// youtubeWatch starts every canonical YouTube video URL, and
+// youtubePlaylist every playlist and album (Canonical).
+const (
+	youtubeWatch    = "https://www.youtube.com/watch?v="
+	youtubePlaylist = "https://www.youtube.com/playlist?list="
+)
 
 // maxAccountBytes caps the copy. A YouTube session export is a few KiB.
 const maxAccountBytes = 256 << 10

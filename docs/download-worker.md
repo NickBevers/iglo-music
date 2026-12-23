@@ -14,17 +14,42 @@ It treats audio and video as separate jobs for the same link.
 
 | Source | What the worker downloads |
 | --- | --- |
-| YouTube or YouTube Music | One video. The worker ignores playlist details. |
+| YouTube or YouTube Music video | One video. The worker ignores the playlist of a `watch` link. |
+| YouTube or YouTube Music album | A `playlist?list=OLAK5uy_…` link, downloaded like a Bandcamp album. |
+| YouTube or YouTube Music playlist | A `playlist?list=PL…` link of up to 200 songs. See [Playlists](#playlists). |
 | Archive.org | An item or one file from an item. Audio prefers original FLAC, then original MP3. |
 | Bandcamp | One track or an album from an artist page. |
 
 Audio keeps the best available source codec where supported. Video jobs
 produce MP4 files with sound at up to 1080p. Each job has 30 minutes and
-selects up to 50 tracks. Each track can last up to 20 minutes and use up to
+selects up to 50 tracks. A playlist has its own limits, below. Each track can last up to 20 minutes and use up to
 512 MiB. The worker rejects live streams.
 
 The worker runs one job at a time. By default the container has two CPU
 cores and 1024 MiB of memory. systemd limits the service to 768 MiB.
+
+## Playlists
+
+A playlist link downloads each song as a single, into the folder of its own
+artist. The worker then writes the playlist as `playlists/Name.m3u8` in the
+same order, so it shows under Playlists in Iglo Music. A taken name gets a
+suffix such as ` (2)`. The worker never changes a playlist file.
+
+The worker lists the playlist once, up to 200 songs, and saves the list with
+the job. Mixes (`RD…`) are refused because they never end. Each song has the
+limits of a single link, and the whole playlist has 12 hours. A playlist
+downloads as audio only.
+
+A song that fails on its own, like a removed video, is skipped and marked
+failed. A block, a VPN failure or a lost share stops the whole playlist. A
+pause or a host hold waits until the current song is published. In every
+case the songs on the share stay, and a retry or the next run goes on with
+the next song. A song that the queue already downloaded in the same mode,
+as a single or in another playlist, is used again when its file is still
+on the share.
+
+With a YouTube account, the worker uses it for the listing and for every
+song, as for single videos.
 
 ## Queue and states
 

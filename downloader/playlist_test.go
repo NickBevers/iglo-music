@@ -1,0 +1,261 @@
+package downloader
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/NickBevers/iglo-music/internal/playlist"
+)
+
+const testPlaylist = "PLRBp0Fe2GpgmgoscNFLxNyBVSFVdYmFkq"
+
+func TestPlaylistLinks(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://music.youtube.com/playlist?list=" + testPlaylist:                  youtubePlaylist + testPlaylist,
+		"https://www.youtube.com/playlist?list=" + testPlaylist + "&si=x":          youtubePlaylist + testPlaylist,
+		"https://music.youtube.com/playlist?list=OLAK5uy_l1m0thk3g31NmIIz_vMIbWty": youtubePlaylist + "OLAK5uy_l1m0thk3g31NmIIz_vMIbWty",
+	} {
+		if got, err := Canonical(raw); err != nil || got != want {
+			t.Errorf("%s: %q %v", raw, got, err)
+		}
+	}
+	for _, raw := range []string{
+		"https://music.youtube.com/playlist?list=RDCLAK5uy_kmPRjHDECIcuVwnKsx2Ng7fyNgFKWNJFs",
+		"https://music.youtube.com/playlist?list=LM",
+		"https://music.youtube.com/playlist?list=" + testPlaylist + "&list=" + testPlaylist,
+		"https://youtu.be/playlist?list=" + testPlaylist,
+		"https://music.youtube.com/playlist/?list=" + testPlaylist,
+	} {
+		if got, err := Canonical(raw); err == nil {
+			t.Errorf("accepted %s as %s", raw, got)
+		}
+	}
+	if !IsPlaylist(youtubePlaylist+testPlaylist) || IsAlbum(youtubePlaylist+testPlaylist) {
+		t.Fatal("a PL list is a playlist")
+	}
+	if album := youtubePlaylist + "OLAK5uy_l1m0thk3g31NmIIz_vMIbWty"; IsPlaylist(album) || !IsAlbum(album) {
+		t.Fatal("an OLAK5uy_ list is an album")
+	}
+	results, err := fixture(t).SubmitBatch(Batch{Links: []string{"https://music.youtube.com/playlist?list=" + testPlaylist}, Video: true})
+	if err != nil || results[0].Job != nil || !strings.Contains(results[0].Error, "audio only") {
+		t.Fatalf("queued a video playlist: %+v %v", results, err)
+	}
+}
+
+func TestPlaylistAlbumUsesTheTabExtractor(t *testing.T) {
+	cmd := downloadCommand(context.Background(), "yt-dlp", Input{URL: youtubePlaylist + "OLAK5uy_l1m0thk3g31NmIIz_vMIbWty"}, t.TempDir(), "", "")
+	args := strings.Join(cmd.Args, " ")
+	if !strings.Contains(args, "--use-extractors youtube,youtube:tab") || !strings.Contains(args, "--yes-playlist") {
+		t.Fatal(args)
+	}
+}
+
+func TestParseListing(t *testing.T) {
+	out := listSongPrefix + "aaaaaaaaaaa\n" + listSongPrefix + "not-an-id\n" + listSongPrefix + "aaaaaaaaaaa\n" +
+		"[youtube:tab] noise\n" + listSongPrefix + "bbbbbbbbbbb\r\n" + listTitlePrefix + `"Road \u0007Trip"` + "\n"
+	listing, err := parseListing([]byte(out))
+	if err != nil || listing.Title != "Road Trip" || !slices.Equal(listing.IDs, []string{"aaaaaaaaaaa", "bbbbbbbbbbb"}) {
+		t.Fatalf("%+v %v", listing, err)
+	}
+	if _, err := parseListing([]byte(listTitlePrefix + `"Empty"`)); err == nil {
+		t.Fatal("accepted a playlist without songs")
+	}
+}
+
+// playlistFixture is a signed-in worker with a fake playlist of the IDs.
+func playlistFixture(t *testing.T, ids ...string) (*Service, *[]string) {
+	t.Helper()
+	s := fixture(t)
+	os.WriteFile(filepath.Join(s.Dir, "admit-until"), []byte("-1"), 0644)
+	cookies := saveAccount(t, "cookies")
+	s.Account = func() string { return cookies }
+	s.AccountDir = t.TempDir()
+	s.List = func(ctx context.Context, link, _ string) (Listing, error) {
+		if _, signedIn := accountFrom(ctx); !signedIn || link != youtubePlaylist+testPlaylist {
+			t.Errorf("listed %s, signed in %v", link, signedIn)
+		}
+		return Listing{Title: "Road Trip", IDs: ids}, nil
+	}
+	var downloads []string
+	s.Execute = func(ctx context.Context, in Input, stage, _ string) error {
+		if _, signedIn := accountFrom(ctx); !signedIn {
+			t.Error("a playlist song ran without the account")
+		}
+		id := strings.TrimPrefix(in.URL, youtubeWatch)
+		downloads = append(downloads, id)
+		ReportTrack(ctx, TrackUpdate{Index: 1, Count: 1, Title: "Song " + id[:1], Artist: "Artist " + id[:1]})
+		return os.WriteFile(filepath.Join(stage, "clip.m4a"), []byte("song "+id), 0600)
+	}
+	if _, err := s.Submit(Input{URL: "https://music.youtube.com/playlist?list=" + testPlaylist}); err != nil {
+		t.Fatal(err)
+	}
+	return s, &downloads
+}
+
+func TestPlaylistDownloadsEachSongAndWritesTheList(t *testing.T) {
+	s, downloads := playlistFixture(t, "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
+	execute := s.Execute
+	s.Execute = func(ctx context.Context, in Input, stage, proxy string) error {
+		if strings.HasSuffix(in.URL, "bbbbbbbbbbb") {
+			*downloads = append(*downloads, "bbbbbbbbbbb")
+			return errors.New("The download failed")
+		}
+		return execute(ctx, in, stage, proxy)
+	}
+	s.step(context.Background())
+	job := s.Status().Jobs[0]
+	if job.State != "succeeded" || job.File != "playlists/Road Trip.m3u8" || job.Metadata == nil || job.Metadata.Title != "Road Trip" {
+		t.Fatalf("%+v", job)
+	}
+	data, err := os.ReadFile(filepath.Join(s.Library, job.File))
+	want := "#EXTM3U\n../audio/Artist a/Song a.m4a\n../audio/Artist c/Song c.m4a\n"
+	if err != nil || string(data) != want {
+		t.Fatalf("%q %v", data, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(s.Library, "audio", "Artist c", "Song c.m4a")); err != nil || string(got) != "song ccccccccccc" {
+		t.Fatal("the song is not in its artist folder", err)
+	}
+	if len(job.Songs) != 3 || !job.Songs[1].Failed || job.Songs[1].File != "" || job.Songs[2].File != "audio/Artist c/Song c.m4a" {
+		t.Fatalf("%+v", job.Songs)
+	}
+}
+
+func TestPlaylistGoesOnWhereItStopped(t *testing.T) {
+	s, downloads := playlistFixture(t, "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
+	listed := 0
+	list := s.List
+	s.List = func(ctx context.Context, link, proxy string) (Listing, error) {
+		listed++
+		return list(ctx, link, proxy)
+	}
+	execute := s.Execute
+	limited := true
+	s.Execute = func(ctx context.Context, in Input, stage, proxy string) error {
+		if limited && strings.HasSuffix(in.URL, "bbbbbbbbbbb") {
+			return BlockedError("The site is limiting requests")
+		}
+		return execute(ctx, in, stage, proxy)
+	}
+	s.step(context.Background())
+	job := s.Status().Jobs[0]
+	if job.State != "blocked" || job.Songs[0].File == "" || job.Songs[1].File != "" || job.Songs[1].Failed {
+		t.Fatalf("a block must stop the playlist, not skip the song: %+v", job)
+	}
+	restarted, err := New(s.Dir, s.Library)
+	if err != nil || len(restarted.Status().Jobs[0].Songs) != 3 {
+		t.Fatal("the songs were not saved", err)
+	}
+	limited = false
+	if err := s.Approve(job.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.step(context.Background())
+	job = s.Status().Jobs[0]
+	if job.State != "succeeded" || listed != 1 || !slices.Equal(*downloads, []string{"aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"}) {
+		t.Fatalf("listed %d times, downloaded %v: %+v", listed, *downloads, job)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(s.Library, "audio")); len(entries) != 3 {
+		t.Fatalf("a song was downloaded twice: %v", entries)
+	}
+}
+
+func TestPlaylistWaitsWhilePaused(t *testing.T) {
+	s, downloads := playlistFixture(t, "aaaaaaaaaaa", "bbbbbbbbbbb")
+	execute := s.Execute
+	s.Execute = func(ctx context.Context, in Input, stage, proxy string) error {
+		s.Pause(true)
+		return execute(ctx, in, stage, proxy)
+	}
+	s.step(context.Background())
+	if job := s.Status().Jobs[0]; job.State != "queued" || len(*downloads) != 1 {
+		t.Fatalf("a pause must hold the playlist after the song: %+v", job)
+	}
+	s.Execute = execute
+	s.Pause(false)
+	s.step(context.Background())
+	if job := s.Status().Jobs[0]; job.State != "succeeded" || len(*downloads) != 2 {
+		t.Fatalf("%v %+v", *downloads, job)
+	}
+}
+
+func TestPlaylistReusesSongsOnTheShare(t *testing.T) {
+	s, downloads := playlistFixture(t, "aaaaaaaaaaa", "bbbbbbbbbbb")
+	single := Job{ID: strings.Repeat("1", 32), Input: Input{URL: youtubeWatch + "bbbbbbbbbbb"}, State: "succeeded", File: "audio/Old/Song b.opus"}
+	os.MkdirAll(filepath.Join(s.Library, "audio", "Old"), 0700)
+	os.WriteFile(filepath.Join(s.Library, single.File), []byte("old"), 0600)
+	s.mu.Lock()
+	s.state.Jobs = append(s.state.Jobs, single)
+	s.mu.Unlock()
+	s.step(context.Background())
+	job := s.Status().Jobs[0]
+	if job.State != "succeeded" || !slices.Equal(*downloads, []string{"aaaaaaaaaaa"}) || job.Songs[1].File != single.File {
+		t.Fatalf("%v %+v", *downloads, job)
+	}
+}
+
+func TestPlaylistFileNeverReplacesOne(t *testing.T) {
+	library := t.TempDir()
+	first, err := writePlaylist(library, "Mix", []string{"audio/A/a.m4a"})
+	if err != nil || first != "playlists/Mix.m3u8" {
+		t.Fatal(first, err)
+	}
+	second, err := writePlaylist(library, "Mix", []string{"audio/B/b.m4a"})
+	if err != nil || second != "playlists/Mix (2).m3u8" {
+		t.Fatal(second, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(library, first)); string(data) != "#EXTM3U\n../audio/A/a.m4a\n" {
+		t.Fatalf("%q", data)
+	}
+
+	escaped := t.TempDir()
+	library = t.TempDir()
+	os.Symlink(escaped, filepath.Join(library, playlistFolder))
+	if _, err := writePlaylist(library, "Mix", []string{"audio/A/a.m4a"}); err == nil {
+		t.Fatal("followed a link out of the library")
+	}
+	if entries, _ := os.ReadDir(escaped); len(entries) != 0 {
+		t.Fatal("wrote outside the library")
+	}
+}
+
+func TestPlaylistProgressCountsEverySong(t *testing.T) {
+	ids := make([]string, 60)
+	for i := range ids {
+		ids[i] = "a" + strings.Repeat("0", 10-len(strconv.Itoa(i))) + strconv.Itoa(i)
+	}
+	s, downloads := playlistFixture(t, ids...)
+	var last Progress
+	execute := s.Execute
+	s.Execute = func(ctx context.Context, in Input, stage, proxy string) error {
+		err := execute(ctx, in, stage, proxy)
+		if p := s.Status().Jobs[0].Progress; p != nil {
+			last = *p
+		}
+		return err
+	}
+	s.step(context.Background())
+	if len(*downloads) != 60 || last.TrackCount != 60 || last.TrackIndex != 60 {
+		t.Fatalf("%d songs, progress %+v", len(*downloads), last)
+	}
+}
+
+// The library service reads the file as the share is laid out on the host:
+// songs under audio, playlists next to it.
+func TestPlaylistFileOpensInTheLibraryService(t *testing.T) {
+	library := t.TempDir()
+	rel, err := writePlaylist(library, "Road Trip", []string{"audio/Artist a/Song a.m4a", "audio/Artist c/Song c.m4a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &playlist.Store{Dir: filepath.Join(library, playlistFolder), Library: filepath.Join(library, "audio"), StateFile: filepath.Join(t.TempDir(), "ids.json")}
+	file, err := store.Read(strings.TrimSuffix(filepath.Base(rel), ".m3u8"))
+	if err != nil || len(file.Entries) != 2 || file.Entries[0].Path != "Artist a/Song a.m4a" || file.Entries[1].Path != "Artist c/Song c.m4a" {
+		t.Fatalf("%+v %v", file, err)
+	}
+}

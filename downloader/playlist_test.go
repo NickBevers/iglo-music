@@ -57,10 +57,11 @@ func TestPlaylistAlbumUsesTheTabExtractor(t *testing.T) {
 }
 
 func TestParseListing(t *testing.T) {
-	out := listSongPrefix + "aaaaaaaaaaa\n" + listSongPrefix + "not-an-id\n" + listSongPrefix + "aaaaaaaaaaa\n" +
-		"[youtube:tab] noise\n" + listSongPrefix + "bbbbbbbbbbb\r\n" + listTitlePrefix + `"Road \u0007Trip"` + "\n"
+	out := listSongPrefix + `aaaaaaaaaaa "Two Hour Mix"` + "\n" + listSongPrefix + "not-an-id\n" + listSongPrefix + "aaaaaaaaaaa\n" +
+		"[youtube:tab] noise\n" + listSongPrefix + "bbbbbbbbbbb NA\r\n" + listTitlePrefix + `"Road \u0007Trip"` + "\n"
 	listing, err := parseListing([]byte(out))
-	if err != nil || listing.Title != "Road Trip" || !slices.Equal(listing.IDs, []string{"aaaaaaaaaaa", "bbbbbbbbbbb"}) {
+	if err != nil || listing.Title != "Road Trip" || !slices.Equal(listing.IDs, []string{"aaaaaaaaaaa", "bbbbbbbbbbb"}) ||
+		!slices.Equal(listing.Titles, []string{"Two Hour Mix", ""}) {
 		t.Fatalf("%+v %v", listing, err)
 	}
 	if _, err := parseListing([]byte(listTitlePrefix + `"Empty"`)); err == nil {
@@ -121,7 +122,8 @@ func TestPlaylistDownloadsEachSongAndWritesTheList(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(s.Library, "audio", "Artist c", "Song c.m4a")); err != nil || string(got) != "song ccccccccccc" {
 		t.Fatal("the song is not in its artist folder", err)
 	}
-	if len(job.Songs) != 3 || !job.Songs[1].Failed || job.Songs[1].File != "" || job.Songs[2].File != "audio/Artist c/Song c.m4a" {
+	if len(job.Songs) != 3 || !job.Songs[1].Failed || job.Songs[1].Error != "The download failed" || job.Songs[1].File != "" ||
+		job.Songs[2].File != "audio/Artist c/Song c.m4a" || job.Songs[2].Error != "" {
 		t.Fatalf("%+v", job.Songs)
 	}
 }
@@ -417,5 +419,28 @@ func TestBlockedJobRetriesOverTheVPN(t *testing.T) {
 	s.step(context.Background())
 	if got := s.Status().Jobs[0]; got.State != "succeeded" || got.WithoutVPN {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestSongReasonsWithAndWithoutTheVPN(t *testing.T) {
+	for line, want := range map[string]string{
+		"ERROR: [youtube] x: Private video. Sign in if you've been granted access to this video\n": "The video is private",
+		"ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader\n":     "The video is unavailable or removed",
+		"ERROR: [youtube] x: Join this channel to get access to members-only content\n":            "The video is for channel members only",
+		"ERROR: [youtube] x: Sign in to confirm your age\n":                                        "The video is age-restricted",
+	} {
+		for _, vpn := range []bool{true, false} {
+			if err := downloadError(line, vpn); err.Error() != want || !songFailure(err) {
+				t.Errorf("vpn %v, %q: %v", vpn, line, err)
+			}
+		}
+	}
+	for _, line := range []string{"ERROR: [youtube] x: Sign in to confirm you're not a bot\n", "ERROR: HTTP Error 429: Too Many Requests\n"} {
+		if err := downloadError(line, false); songFailure(err) {
+			t.Errorf("%q without the VPN skips the song instead of stopping: %v", line, err)
+		}
+	}
+	if !strings.Contains(durationFilter, "duration <=? 10800 ") {
+		t.Fatal(durationFilter)
 	}
 }

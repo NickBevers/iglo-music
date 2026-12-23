@@ -445,7 +445,7 @@ func (s *Service) step(ctx context.Context) bool {
 		s.mu.Unlock()
 		return false
 	}
-	limit := 30 * time.Minute
+	limit := jobTimeout
 	if IsPlaylist(j.URL) {
 		limit = playlistTimeout
 	}

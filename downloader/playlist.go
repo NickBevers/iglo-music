@@ -22,7 +22,7 @@ const (
 	// run, so 200 songs take one to two hours.
 	maxPlaylistSongs = 200
 	// songTimeout is the limit of one song, the same as a single link.
-	songTimeout = 30 * time.Minute
+	songTimeout = jobTimeout
 	// playlistTimeout bounds the whole playlist job.
 	playlistTimeout = 12 * time.Hour
 	// playlistFolder is where the library service reads the playlists.
@@ -35,15 +35,21 @@ const (
 // Song is one song of a playlist job. File is where it went in the
 // library. A retry skips the songs that have a file.
 type Song struct {
-	ID     string `json:"id"`
+	ID string `json:"id"`
+	// Title is the title the playlist lists, before the song downloads.
+	Title  string `json:"title,omitempty"`
 	File   string `json:"file,omitempty"`
 	Failed bool   `json:"failed,omitempty"`
+	// Error says why a failed song was skipped.
+	Error string `json:"error,omitempty"`
 }
 
-// Listing is what a playlist holds: its title and the IDs of its videos.
+// Listing is what a playlist holds: its title and the IDs of its videos,
+// with their titles in the same order.
 type Listing struct {
-	Title string
-	IDs   []string
+	Title  string
+	IDs    []string
+	Titles []string
 }
 
 // errHeld stops a playlist between two songs when the queue is paused, the
@@ -72,7 +78,7 @@ func listPlaylist(ctx context.Context, link, proxy string) (Listing, error) {
 		"--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--use-extractors", "youtube:tab",
 		"--no-cache-dir", "--no-color", "--flat-playlist", "--playlist-end", strconv.Itoa(maxPlaylistSongs),
 		"--socket-timeout", "20", "--retries", "0", "--extractor-retries", "0",
-		"--print", listSongPrefix + "%(id)s", "--print", "playlist:" + listTitlePrefix + "%(title)j",
+		"--print", listSongPrefix + "%(id)s %(title)j", "--print", "playlist:" + listTitlePrefix + "%(title)j",
 	}
 	acct, signedIn := accountFrom(ctx)
 	cookies := ""
@@ -117,10 +123,16 @@ func parseListing(data []byte) (Listing, error) {
 	seen := map[string]bool{}
 	for line := range strings.Lines(string(data)) {
 		line = strings.TrimRight(line, "\r\n")
-		if id, ok := strings.CutPrefix(line, listSongPrefix); ok {
+		if entry, ok := strings.CutPrefix(line, listSongPrefix); ok {
+			id, title, _ := strings.Cut(entry, " ")
 			if videoID.MatchString(id) && !seen[id] && len(listing.IDs) < maxPlaylistSongs {
 				seen[id] = true
+				var text string
+				if json.Unmarshal([]byte(title), &text) != nil {
+					text = ""
+				}
 				listing.IDs = append(listing.IDs, id)
+				listing.Titles = append(listing.Titles, metadataText(text))
 			}
 		} else if title, ok := strings.CutPrefix(line, listTitlePrefix); ok {
 			var text string
@@ -165,8 +177,12 @@ func (s *Service) processPlaylist(ctx context.Context, j Job, proxy string, run 
 			return "", err
 		}
 		title = listing.Title
-		for _, id := range listing.IDs {
-			songs = append(songs, Song{ID: id})
+		for i, id := range listing.IDs {
+			song := Song{ID: id}
+			if i < len(listing.Titles) {
+				song.Title = listing.Titles[i]
+			}
+			songs = append(songs, song)
 		}
 		if err := s.recordSongs(j.ID, songs, title); err != nil {
 			return "", err
@@ -188,7 +204,7 @@ func (s *Service) processPlaylist(ctx context.Context, j Job, proxy string, run 
 		if !s.mayContinue() {
 			return "", errHeld
 		}
-		songs[i].Failed = false
+		songs[i].Failed, songs[i].Error = false, ""
 		if file := s.knownSong(songs[i].ID, j.ID, j.Video); file != "" {
 			songs[i].File = file
 		} else {
@@ -200,7 +216,7 @@ func (s *Service) processPlaylist(ctx context.Context, j Job, proxy string, run 
 			case ctx.Err() != nil:
 				return "", ctx.Err()
 			case songFailure(err):
-				songs[i].Failed = true
+				songs[i].Failed, songs[i].Error = true, err.Error()
 				// Errors yt-dlp gives no reason for, many in a row, are more
 				// likely the network than the songs. Stop and let a retry
 				// try them again.
@@ -298,7 +314,8 @@ func songFailure(err error) bool {
 	var blocked BlockedError
 	var retry proxyRetry
 	switch {
-	case errors.Is(err, errAccount), errors.Is(err, refusedDestination), errors.As(err, &retry):
+	case errors.Is(err, errAccount), errors.Is(err, refusedDestination), errors.As(err, &retry),
+		errors.Is(err, errDirectLimited), errors.Is(err, errDirectSignIn):
 		return false
 	case errors.As(err, &blocked):
 		return blocked == geoBlocked

@@ -386,3 +386,29 @@ func TestEventsKeepAliveAndServerClose(t *testing.T) {
 		t.Fatalf("keepalive missing: %s", w.Body)
 	}
 }
+
+func TestProxyNeverDeletesSongs(t *testing.T) {
+	forwarded := []string{}
+	s := newServer(t, Options{LibraryToken: "library-token", Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		forwarded = append(forwarded, r.Method+" "+r.URL.Path)
+		return &http.Response{StatusCode: 204, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})})
+	for _, target := range []string{
+		"/library/api/tracks/abc", "/library/api/albums/abc", "/library/api//albums/abc",
+		"/library/api/x/../tracks/abc", "/library/api%2Ftracks%2Fabc", "/library/api/%74racks/abc",
+	} {
+		r := httptest.NewRequest("DELETE", target, nil)
+		r.Header.Set("X-Iglo-Request", "1")
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s: %d", target, w.Code)
+		}
+	}
+	r := httptest.NewRequest("DELETE", "/library/api/playlists/Mix", nil)
+	r.Header.Set("X-Iglo-Request", "1")
+	s.Handler().ServeHTTP(httptest.NewRecorder(), r)
+	if len(forwarded) != 1 || forwarded[0] != "DELETE /api/playlists/Mix" {
+		t.Fatalf("forwarded %v", forwarded)
+	}
+}

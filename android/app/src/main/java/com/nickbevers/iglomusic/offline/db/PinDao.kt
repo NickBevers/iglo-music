@@ -104,6 +104,9 @@ interface PinDao {
     @Query("DELETE FROM pin_track WHERE kind = :kind AND `key` = :key")
     suspend fun clearTracks(kind: PinKind, key: String)
 
+    @Query("DELETE FROM pin_track WHERE trackId IN (:trackIds)")
+    suspend fun forgetTracks(trackIds: List<String>)
+
     @Insert
     suspend fun insertTracks(tracks: List<PinTrackEntity>)
 

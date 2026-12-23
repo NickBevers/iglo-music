@@ -110,6 +110,10 @@ internal class FakeOfflineStorage : OfflineStorage {
             links.removeAll { it.kind == kind && it.key == key }
         }
 
+        override suspend fun forgetTracks(trackIds: List<String>) {
+            links.removeAll { it.trackId in trackIds }
+        }
+
         override suspend fun insertTracks(tracks: List<PinTrackEntity>) {
             links.addAll(tracks)
         }

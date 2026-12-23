@@ -1,6 +1,9 @@
 package com.nickbevers.iglomusic.ui.itemsheet
 
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.library.LibraryDeleteResult
+import com.nickbevers.iglomusic.ui.librarydelete.failure
+import com.nickbevers.iglomusic.ui.librarydelete.libraryDeleteActions
 import com.nickbevers.iglomusic.playback.PlaybackTrack
 import com.nickbevers.iglomusic.ui.downloads.TrackDownloads
 import com.nickbevers.iglomusic.ui.library.trackdownloadmenu.actionFor
@@ -13,9 +16,28 @@ import com.nickbevers.iglomusic.ui.playlists.playlisttrackrow.playlistTrackActio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ItemActionsTest {
+    @Test
+    fun libraryDeleteIsDestructiveAndOnlyOfferedWhenAvailable() {
+        assertEquals(emptyList<ItemAction>(), libraryDeleteActions(available = false) {})
+        val action = libraryDeleteActions(available = true) {}.single()
+        assertEquals(R.string.library_delete, action.label)
+        assertEquals(R.drawable.ic_sheet_delete, action.icon)
+        assertTrue(action.destructive)
+        assertNotNull(action.run)
+    }
+
+    @Test
+    fun onlyAFullDeleteHasNoFailureMessage() {
+        assertNull(LibraryDeleteResult.DONE.failure())
+        LibraryDeleteResult.entries.filter { it != LibraryDeleteResult.DONE }.forEach {
+            assertEquals(it.message, it.failure())
+        }
+    }
+
     @Test
     fun downloadedSongOffersRemovalForItsOwnPin() {
         val actions = downloadItems(downloaded = true, pinned = true, online = true)

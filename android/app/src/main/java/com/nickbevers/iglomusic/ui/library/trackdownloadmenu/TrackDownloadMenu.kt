@@ -17,6 +17,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickbevers.iglomusic.R
+import com.nickbevers.iglomusic.library.LibraryDeletes
 import com.nickbevers.iglomusic.offline.PinState
 import com.nickbevers.iglomusic.offline.db.PinEntity
 import com.nickbevers.iglomusic.offline.db.PinKind
@@ -32,6 +33,9 @@ import com.nickbevers.iglomusic.ui.itemsheet.itemSubtitle
 import com.nickbevers.iglomusic.ui.itemsheet.queueAddActions
 import com.nickbevers.iglomusic.ui.itemsheet.saveToPlaylistAction
 import com.nickbevers.iglomusic.ui.itemsheet.songDetailActions
+import com.nickbevers.iglomusic.ui.librarydelete.LibraryDeleteSheet
+import com.nickbevers.iglomusic.ui.librarydelete.libraryDeleteActions
+import com.nickbevers.iglomusic.ui.librarydelete.rememberLibraryDeletes
 
 @Composable
 internal fun TrackDownloadMenu(
@@ -56,6 +60,8 @@ internal fun TrackDownloadMenu(
 ) {
     var expanded by menuState
     val removal = rememberConfirmationSheetState(id)
+    val libraryDelete = rememberConfirmationSheetState(id, "library")
+    val deletes = rememberLibraryDeletes()
     val action = if (showDownloadActions) state?.actionFor(id) else null
     val item = PinEntity(PinKind.SONG, id, title, artist, 0, null)
     if (showButton) {
@@ -92,7 +98,18 @@ internal fun TrackDownloadMenu(
                     if ((action as? SongDownloadAction.Remove)?.owner == null) removal.open()
                     else downloads.removeSong(item, allowFileRemoval = false)
                 },
-            ) + songDetailActions(onOpenAlbum, onOpenArtist) + extraItems,
+            ) + songDetailActions(onOpenAlbum, onOpenArtist) + extraItems +
+                libraryDeleteActions(deletes.available(id), libraryDelete::open),
+        )
+    }
+    if (libraryDelete.visible && !id.isPhoneId()) {
+        LibraryDeleteSheet(
+            deletes, LibraryDeletes.trackKey(id),
+            title = R.string.library_delete_song_title,
+            message = stringResource(R.string.library_delete_song_message, title),
+            description = stringResource(R.string.library_delete_description, title),
+            onDismiss = libraryDelete::dismiss,
+            delete = { deletes.deleteTrack(id, title) },
         )
     }
     if (removal.visible && action is SongDownloadAction.Remove) {

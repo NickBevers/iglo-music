@@ -10,7 +10,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.nickbevers.iglomusic.R
 import com.nickbevers.iglomusic.library.LibraryClient
+import com.nickbevers.iglomusic.library.LibraryDeletes
 import com.nickbevers.iglomusic.offline.db.PinKind
 import com.nickbevers.iglomusic.playback.PlaybackController
 import com.nickbevers.iglomusic.playback.PlaybackTrack
@@ -25,6 +29,8 @@ import com.nickbevers.iglomusic.ui.home.homesongmenu.HomeSongMenu
 import com.nickbevers.iglomusic.ui.home.hometile.HomeTileCard
 import com.nickbevers.iglomusic.ui.home.hometilemenu.HomeTileMenu
 import com.nickbevers.iglomusic.ui.library.detail.DetailKind
+import com.nickbevers.iglomusic.ui.librarydelete.LibraryDeleteSheet
+import com.nickbevers.iglomusic.ui.librarydelete.rememberLibraryDeletes
 import com.nickbevers.iglomusic.ui.playback.PlaybackList
 import com.nickbevers.iglomusic.ui.playback.QueueAddResult
 import com.nickbevers.iglomusic.ui.theme.IgloSpacing
@@ -49,6 +55,8 @@ internal fun HomeTileShelf(
         shelf.tiles.mapNotNull { it.song?.id }.withIndex().associate { it.value to it.index }
     }
     var menuTile by remember(shelf.section) { mutableStateOf<HomeTile?>(null) }
+    // The item sheet closes before its action runs, so the confirmation lives here.
+    var albumDelete by remember(shelf.section) { mutableStateOf<Pair<HomeTile, List<String>>?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(IgloSpacing.sm)) {
         HomeSectionHeading(shelf.section)
         LazyRow(
@@ -86,6 +94,18 @@ internal fun HomeTileShelf(
             controller, onQueueAdd,
             onOpen = { onOpenTile(tile) },
             onDismiss = { menuTile = null },
+            onDeleteAlbum = { ids -> albumDelete = tile to ids },
+        )
+    }
+    albumDelete?.let { (tile, ids) ->
+        val deletes = rememberLibraryDeletes()
+        LibraryDeleteSheet(
+            deletes, LibraryDeletes.albumKey(tile.id),
+            title = R.string.library_delete_album_title,
+            message = pluralStringResource(R.plurals.library_delete_album_message, ids.size, ids.size, tile.title),
+            description = stringResource(R.string.library_delete_description, tile.title),
+            onDismiss = { albumDelete = null },
+            delete = { deletes.deleteAlbum(tile.id, tile.title, ids) },
         )
     }
 }

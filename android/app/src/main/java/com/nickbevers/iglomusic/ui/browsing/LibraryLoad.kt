@@ -61,6 +61,7 @@ internal class LibraryLoad<T>(
     private var manual = false
     private var awaitingRetry = false
     private var queuedProbe: Result<LibraryClient>? = null
+    private var seenChanges = 0
 
     fun show(
         source: LibrarySource?,
@@ -102,6 +103,8 @@ internal class LibraryLoad<T>(
         if (sameRequest) {
             val current = state.value
             when {
+                source != null && source.changes != seenChanges && current is LibraryState.Loaded ->
+                    load(debounceMs, reconnect = false, keepData = true)
                 (revalidate || (returning && phone != null)) && source != null -> revalidate()
                 keepPreviousResults && returning && pending -> load(debounceMs, reconnect = false)
                 current is LibraryState.Loaded && current.offline && returning -> {
@@ -192,6 +195,7 @@ internal class LibraryLoad<T>(
             return null
         }
         val value = checkNotNull(argument)
+        seenChanges = current?.changes ?: 0
         val offlineOnly = current == null || (current.unreachable && !reconnect && probeResult == null)
         manual = reconnect || refreshOnline != null
         awaitingRetry = reconnect

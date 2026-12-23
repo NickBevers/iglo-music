@@ -147,6 +147,19 @@ class LibraryConnectionTest {
     }
 
     @Test
+    fun onlyAPinnedHttpsLibraryWithATokenCanWrite() = runTest {
+        val store = FakeTokenStore()
+        val connection = LibraryConnection(memoryPreferences(), store)
+        assertFalse(connection.canWrite())
+        connection.save(LibraryAddress.parse("http://home.local"), null, "test_bearer", LIBRARY_PIN)
+        assertFalse(connection.canWrite())
+        connection.save(LibraryAddress.parse("https://home.local"), null, fingerprint = LIBRARY_PIN)
+        assertTrue(connection.canWrite())
+        connection.removeToken()
+        assertFalse(connection.canWrite())
+    }
+
+    @Test
     fun refusesAChangedKeyEvenOnTheAwayAddress() = runTest {
         val connection = LibraryConnection(memoryPreferences(), FakeTokenStore("test_bearer"))
         FakeLibrary({ it.reply(401, "{}") }).use { home ->

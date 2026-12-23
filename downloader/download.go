@@ -328,7 +328,7 @@ func download(ctx context.Context, in Input, stage, proxy string) error {
 	acct, signedIn := accountFrom(ctx)
 	if signedIn {
 		var err error
-		if cookies, err = copyAccount(acct.path, acct.dir); err != nil {
+		if cookies, err = checkoutAccount(acct); err != nil {
 			return errAccount
 		}
 	}
@@ -339,8 +339,9 @@ func download(ctx context.Context, in Input, stage, proxy string) error {
 	err := cmd.Run()
 	output.flush()
 	if cookies != "" {
-		os.Remove(cookies)
-		if accountRefused(string(output.data)) && acct.refused != nil {
+		refused := accountRefused(string(output.data))
+		checkinAccount(acct, cookies, refused)
+		if refused && acct.refused != nil {
 			acct.refused()
 		}
 		// With the account, a refusal is tried once more without it. Over the

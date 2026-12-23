@@ -1,12 +1,16 @@
 package downloader
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // The YouTube account is the cookies of a signed-in browser session. systemd
@@ -85,25 +89,112 @@ func accountFrom(ctx context.Context) (account, bool) {
 	return a, ok && a.path != "" && a.dir != ""
 }
 
-// copyAccount gives one run its own copy of the cookies. yt-dlp 2026.12.12
-// truncates and rewrites its cookie file when it closes (YoutubeDL.py close,
-// cookies.py save, checked 2026-12-17), so the credential stays out of its
-// reach. The copy goes to dir, a tmpfs. The caller removes it as soon as
-// yt-dlp ends.
-func copyAccount(src, dir string) (string, error) {
-	in, err := os.Open(src)
+// YouTube rotates the sign in cookies as a security measure, and yt-dlp
+// 2026.12.12 writes the rotated ones back to its cookie file when it closes
+// (YoutubeDL.py close and save_cookies). A run that starts from the
+// original export again, after another run rotated it, shows YouTube an old
+// cookie, and YouTube ends the session ("They have likely been rotated",
+// extractor/youtube/_base.py). Checked 2026-12-23.
+//
+// So the worker keeps the newest cookies in the jar, in its tmpfs runtime
+// folder, next to the hash of the export they came from. A new export
+// starts a new jar. The jar never reaches a disk.
+const (
+	jarFile    = "jar-current"
+	jarSource  = "jar-source"
+	jarHeader  = "# Netscape HTTP Cookie File"
+	jarHeader2 = "# HTTP Cookie File"
+)
+
+var jarMu sync.Mutex
+
+// checkoutAccount gives one run its own copy of the newest cookies. yt-dlp
+// truncates and rewrites that copy, so the export stays out of its reach.
+// The copy goes to dir, a tmpfs. checkinAccount takes it back.
+func checkoutAccount(a account) (string, error) {
+	jarMu.Lock()
+	defer jarMu.Unlock()
+	export, err := readBounded(a.path)
 	if err != nil {
 		return "", err
+	}
+	sum := sha256.Sum256(export)
+	source := hex.EncodeToString(sum[:])
+	data := export
+	if saved, err := os.ReadFile(filepath.Join(a.dir, jarSource)); err == nil && string(saved) == source {
+		if jar, err := readBounded(filepath.Join(a.dir, jarFile)); err == nil && validJar(jar) {
+			data = jar
+		}
+	} else if err := writeJar(a.dir, export, source); err != nil {
+		return "", err
+	}
+	return writeTemp(a.dir, "account-*", data)
+}
+
+// checkinAccount keeps what yt-dlp saved in the copy as the newest cookies,
+// and removes the copy. Cookies that YouTube refused clear the jar, so the
+// next run starts from the export.
+func checkinAccount(a account, copy string, refused bool) {
+	jarMu.Lock()
+	defer jarMu.Unlock()
+	defer os.Remove(copy)
+	if refused {
+		os.Remove(filepath.Join(a.dir, jarFile))
+		os.Remove(filepath.Join(a.dir, jarSource))
+		return
+	}
+	data, err := readBounded(copy)
+	source, sourceErr := os.ReadFile(filepath.Join(a.dir, jarSource))
+	if err != nil || sourceErr != nil || !validJar(data) {
+		return
+	}
+	writeJar(a.dir, data, string(source))
+}
+
+func validJar(data []byte) bool {
+	return bytes.HasPrefix(data, []byte(jarHeader)) || bytes.HasPrefix(data, []byte(jarHeader2))
+}
+
+// writeJar replaces the jar and its source through renames, so a crash
+// leaves the old jar or the new one.
+func writeJar(dir string, data []byte, source string) error {
+	temp, err := writeTemp(dir, ".jar-*", data)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(temp, filepath.Join(dir, jarFile)); err != nil {
+		os.Remove(temp)
+		return err
+	}
+	temp, err = writeTemp(dir, ".jar-*", []byte(source))
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(temp, filepath.Join(dir, jarSource)); err != nil {
+		os.Remove(temp)
+		return err
+	}
+	return nil
+}
+
+func readBounded(path string) ([]byte, error) {
+	in, err := os.Open(path)
+	if err != nil {
+		return nil, err
 	}
 	defer in.Close()
 	data, err := io.ReadAll(io.LimitReader(in, maxAccountBytes+1))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(data) == 0 || len(data) > maxAccountBytes {
-		return "", errors.New("the saved YouTube account is empty or too large")
+		return nil, errors.New("the saved YouTube account is empty or too large")
 	}
-	f, err := os.CreateTemp(dir, "account-*")
+	return data, nil
+}
+
+func writeTemp(dir, pattern string, data []byte) (string, error) {
+	f, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return "", err
 	}

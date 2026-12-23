@@ -53,7 +53,7 @@ func TestAccountArguments(t *testing.T) {
 func TestAccountCopyIsPrivate(t *testing.T) {
 	src := saveAccount(t, "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tx\n")
 	run := t.TempDir()
-	copied, err := copyAccount(src, run)
+	copied, err := checkoutAccount(account{path: src, dir: run})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestAccountCopyIsPrivate(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 || filepath.Dir(copied) != run {
 		t.Fatalf("copy %s: %v %v", copied, info, err)
 	}
-	if _, err := copyAccount(saveAccount(t, ""), run); err == nil {
+	if _, err := checkoutAccount(account{path: saveAccount(t, ""), dir: t.TempDir()}); err == nil {
 		t.Fatal("copied an empty account")
 	}
 	// A crash leaves a copy. The next start removes it.
@@ -158,5 +158,59 @@ func TestAccountRetryAndRenewal(t *testing.T) {
 	s.Account = func() string { return "" }
 	if got := s.Status().YouTubeAccount; got != "" {
 		t.Fatalf("state without an account = %q", got)
+	}
+}
+
+// YouTube rotates its cookies. The next run gets what yt-dlp saved, not the
+// export again, until a new export arrives or YouTube refuses the jar.
+func TestAccountKeepsRotatedCookies(t *testing.T) {
+	const header = "# Netscape HTTP Cookie File\n"
+	src := filepath.Join(t.TempDir(), accountCredential)
+	os.WriteFile(src, []byte(header+"export one\n"), 0o600)
+	a := account{path: src, dir: t.TempDir()}
+	read := func() string {
+		t.Helper()
+		copied, err := checkoutAccount(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(copied)
+		os.Remove(copied)
+		return string(data)
+	}
+	run := func(saved string, refused bool) {
+		t.Helper()
+		copied, err := checkoutAccount(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(copied, []byte(saved), 0o600) // what yt-dlp writes on close
+		checkinAccount(a, copied, refused)
+		if _, err := os.Stat(copied); !os.IsNotExist(err) {
+			t.Fatal("the copy was kept")
+		}
+	}
+	if got := read(); got != header+"export one\n" {
+		t.Fatalf("first run got %q", got)
+	}
+	run(header+"rotated\n", false)
+	if got := read(); got != header+"rotated\n" {
+		t.Fatalf("the rotated cookies were not kept: %q", got)
+	}
+	run("not a cookie file", false)
+	if got := read(); got != header+"rotated\n" {
+		t.Fatalf("a broken save replaced the jar: %q", got)
+	}
+	os.WriteFile(src, []byte(header+"export two\n"), 0o600)
+	if got := read(); got != header+"export two\n" {
+		t.Fatalf("a new export did not replace the jar: %q", got)
+	}
+	run(header+"rotated again\n", true)
+	if got := read(); got != header+"export two\n" {
+		t.Fatalf("refused cookies stayed in the jar: %q", got)
+	}
+	clearAccountCopies(a.dir)
+	if _, err := os.Stat(filepath.Join(a.dir, jarFile)); err != nil {
+		t.Fatal("clearing copies removed the jar", err)
 	}
 }

@@ -119,6 +119,13 @@ worker runs as before.
   `RuntimeDirectory` (`$RUNTIME_DIRECTORY`, a tmpfs under `/run`), never to
   staging on the SSD, and is removed as soon as yt-dlp exits. The worker
   clears leftovers at start. Without that folder it does not use the account.
+- YouTube rotates the sign in cookies, and yt-dlp writes the rotated ones
+  to its copy. The worker keeps them as the newest cookies in the same
+  folder (`jar-current`, with the hash of the export in `jar-source`), and
+  the next run starts from them. Starting each run from the export again
+  showed YouTube an old cookie, and it ended the session within minutes. A
+  new export starts a new jar, and refused cookies clear it. A restart of
+  the worker empties the folder, so it starts from the export again.
 - With the account, yt-dlp adds the `web_music` client and waits one second
   between requests.
 - A YouTube job runs once more without the account when yt-dlp refuses the

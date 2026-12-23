@@ -212,8 +212,10 @@ func (s *Service) Act(action Action) (ActionResult, error) {
 		jobs = slices.Delete(jobs, index, index+1)
 	case "retry":
 		job := jobs[index]
-		if job.State != "failed" && job.State != "canceled" && !(job.State == "succeeded" && failedSongs(job)) {
-			return conflict("Only failed or canceled jobs, or playlists that skipped a song, can be retried")
+		// A blocked job can try the VPN again, for example after a new
+		// YouTube sign in.
+		if job.State != "failed" && job.State != "canceled" && job.State != "blocked" && !(job.State == "succeeded" && failedSongs(job)) {
+			return conflict("Only failed, canceled or blocked jobs, or playlists that skipped a song, can be retried")
 		}
 		if duplicate(jobs, job.Input, job.ID) {
 			return conflict(duplicateLink)

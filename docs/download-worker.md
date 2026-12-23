@@ -70,7 +70,7 @@ counts as a duplicate while it remains in the queue.
 | `queued` | The job waits its turn. The queue must be active, the host must allow work and the Music share must be mounted. |
 | `vpn` | Waiting for the media VPN and its proxy. |
 | `running` | Downloading, checking files or publishing to the share. |
-| `blocked` | The site refused the VPN request. The job waits for a decision. |
+| `blocked` | The site refused the VPN request. The job waits for a decision. **Retry** tries the VPN again, for example after a new YouTube sign in. |
 | `succeeded` | The job shows the path to the published single or album. |
 | `failed` | The job shows a short reason. You can retry it. |
 | `canceled` | The worker stopped the job. You can retry or remove it. |

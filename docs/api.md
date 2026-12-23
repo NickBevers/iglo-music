@@ -62,6 +62,8 @@ expect the warning once and compare the fingerprint before trusting it.
 | `GET /api/tracks` | all tracks in library order, or `?ids=a,b,c` in that order |
 | `GET /api/tracks?bpm=120-130&genre=ID` | the tracks in a tempo range, also at half or double tempo; `bpm=128` is 127 to 129; `genre` is optional |
 | `GET /api/tracks/{id}` | one track |
+| `DELETE /api/tracks/{id}` | 204. Deletes the song's file from the share for good; see below |
+| `DELETE /api/albums/{id}` | 204. Deletes every song of the album for good; see below |
 | `GET /api/search?q=` | up to 50 artists, albums and tracks that hold every word |
 
 Tracks without tags still show: the title is the file name, the artist
@@ -80,6 +82,22 @@ while the library remembers that path. The library remembers up to 10,000
 missing paths. A new song or a move the scan cannot match gets the scan
 time, such as a move with new tags or several identical files moved at once.
 The field is omitted when the date is unknown.
+
+## Delete songs and albums
+
+`DELETE /api/tracks/{id}` and `DELETE /api/albums/{id}` need
+`X-Iglo-Request: 1`, and like uploads a service started with
+`-token-file`. Without a token they return 403. They delete the files from the share, with no trash
+folder and no undo. A folder that holds nothing else afterwards, or only a
+folder cover like `cover.jpg`, is removed too, up to the library folder.
+The library then scans, so the answer comes once the index has forgotten
+the songs.
+
+Playlists keep their lines for deleted songs. Those show as unavailable,
+like a song that was removed on the share. 404 means the ID is not in the
+library. 409 means the track changed under the request; read it again. 500
+means some files could not be deleted; the scan still runs, so the index
+shows what is left.
 
 ## Upload a song
 

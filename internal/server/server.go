@@ -64,6 +64,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/tracks", s.tracks)
 	mux.HandleFunc("GET /api/tracks/{id}", s.track)
+	mux.HandleFunc("DELETE /api/tracks/{id}", changing(s.deleteTrack))
+	mux.HandleFunc("DELETE /api/albums/{id}", changing(s.deleteAlbum))
 	mux.HandleFunc("GET /api/tracks/{id}/pcm", s.pcm)
 	mux.HandleFunc("GET /api/tracks/{id}/file", s.file)
 	mux.HandleFunc("GET /api/search", s.search)
@@ -318,4 +320,43 @@ func nonNil[T any](list []T) []T {
 		return []T{}
 	}
 	return list
+}
+
+// deleteTrack removes a song from the share for good.
+func (s *Server) deleteTrack(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.Library.Index().Track(r.PathValue("id"))
+	if !ok {
+		fail(w, http.StatusNotFound, "no track with that ID")
+		return
+	}
+	s.deleteTracks(w, r, []api.Track{t})
+}
+
+// deleteAlbum removes the songs of an album from the share for good.
+func (s *Server) deleteAlbum(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.Library.Index().Album(r.PathValue("id"))
+	if !ok || len(v.TrackList) == 0 {
+		fail(w, http.StatusNotFound, "no album with that ID")
+		return
+	}
+	s.deleteTracks(w, r, v.TrackList)
+}
+
+func (s *Server) deleteTracks(w http.ResponseWriter, r *http.Request, tracks []api.Track) {
+	// Like uploads, a delete needs the token, so an open service on the
+	// network can't empty the share.
+	if s.Token == "" {
+		fail(w, http.StatusForbidden, "Deleting needs a library token. Set one with -token-file.")
+		return
+	}
+	err := s.Library.Delete(r.Context(), tracks)
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, library.ErrNotIndexed) && len(tracks) == 1:
+		fail(w, http.StatusConflict, "the library changed; reload it and try again")
+	default:
+		log.Printf("delete: %v", err)
+		fail(w, http.StatusInternalServerError, "some files could not be deleted")
+	}
 }

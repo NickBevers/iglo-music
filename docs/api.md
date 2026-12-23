@@ -93,11 +93,18 @@ folder cover like `cover.jpg`, is removed too, up to the library folder.
 The library then scans, so the answer comes once the index has forgotten
 the songs.
 
+An album is deleted only when all its songs are in one folder, since an
+album is a name in the tags. Otherwise the answer is 409; delete the songs
+one by one. Send `?count=N`, the number of songs the user confirmed, and a
+different count gives 409, so a song that arrived since is not deleted.
+The player's `/library/` proxy never forwards these deletes. The phone
+sends them to the library over HTTPS.
+
 Playlists keep their lines for deleted songs. Those show as unavailable,
 like a song that was removed on the share. 404 means the ID is not in the
 library. 409 means the track changed under the request; read it again. 500
-means some files could not be deleted; the scan still runs, so the index
-shows what is left.
+means some files could not be deleted, or a song of an album changed under
+the request; the scan still runs, so the index shows what is left.
 
 ## Upload a song
 

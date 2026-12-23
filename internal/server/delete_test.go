@@ -145,8 +145,47 @@ func TestDeleteRefusesALinkOutOfTheLibrary(t *testing.T) {
 	path := filepath.Join(s.Library.Root, track.Path)
 	os.Remove(path)
 	os.Symlink(outside, path)
-	deleteRequest(s.Handler(), "/api/tracks/"+track.ID, true)
+	if w := deleteRequest(s.Handler(), "/api/tracks/"+track.ID, true); w.Code != http.StatusInternalServerError {
+		t.Fatal("a link was reported as deleted:", w.Code)
+	}
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatal("followed a link out of the library", err)
+	}
+	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("the link itself went", err)
+	}
+}
+
+func TestDeleteAlbumOnlyInOneFolderAndAsConfirmed(t *testing.T) {
+	s := deleteServer(t, "test-library-token")
+	id := albumID(t, s, "First")
+	if w := deleteRequest(s.Handler(), "/api/albums/"+id+"?count=3", true); w.Code != http.StatusConflict {
+		t.Fatal("deleted more songs than were confirmed:", w.Code)
+	}
+	// A second copy of the album in another folder has the same tags.
+	copyPath := filepath.Join(s.Library.Root, "Copies/First/01 One.m4a")
+	os.MkdirAll(filepath.Dir(copyPath), 0o755)
+	os.WriteFile(copyPath, []byte("copy"), 0o644)
+	probe := s.Library.Probe
+	s.Library.Probe = func(ctx context.Context, path string) (library.Meta, error) {
+		m, err := probe(ctx, path)
+		if strings.Contains(path, "Copies") {
+			m.Album = "First"
+		}
+		return m, err
+	}
+	s.Library.Scan(context.Background())
+	if w := deleteRequest(s.Handler(), "/api/albums/"+id, true); w.Code != http.StatusConflict {
+		t.Fatal("deleted an album spread over two folders:", w.Code)
+	}
+	for _, p := range []string{copyPath, filepath.Join(s.Library.Root, "Artist/First/01 One.m4a")} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.RemoveAll(filepath.Join(s.Library.Root, "Copies"))
+	s.Library.Scan(context.Background())
+	if w := deleteRequest(s.Handler(), "/api/albums/"+id+"?count=2", true); w.Code != http.StatusNoContent {
+		t.Fatal(w.Code, w.Body)
 	}
 }

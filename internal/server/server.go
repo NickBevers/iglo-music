@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -337,6 +338,22 @@ func (s *Server) deleteAlbum(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.Library.Index().Album(r.PathValue("id"))
 	if !ok || len(v.TrackList) == 0 {
 		fail(w, http.StatusNotFound, "no album with that ID")
+		return
+	}
+	// An album is a name in the tags, not a folder. Delete it only when its
+	// songs share one folder, so untagged songs or a second copy elsewhere
+	// never go with it.
+	folder := filepath.Dir(v.TrackList[0].Path)
+	for _, t := range v.TrackList {
+		if filepath.Dir(t.Path) != folder {
+			fail(w, http.StatusConflict, "the songs of this album are in more than one folder; delete them one by one")
+			return
+		}
+	}
+	// The client sends the number of songs it showed, so a song that
+	// arrived after the confirmation is not deleted with it.
+	if count := r.URL.Query().Get("count"); count != "" && count != strconv.Itoa(len(v.TrackList)) {
+		fail(w, http.StatusConflict, "the album changed; reload it and try again")
 		return
 	}
 	s.deleteTracks(w, r, v.TrackList)

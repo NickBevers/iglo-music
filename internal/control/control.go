@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -187,6 +188,13 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, https bool) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/library/") {
+		// The proxy adds the library token, and the player token is
+		// optional. A delete of songs is for good, so it never goes through
+		// here: the phone sends it to the library over HTTPS itself.
+		if r.Method == http.MethodDelete && libraryDelete(r.URL) {
+			fail(w, http.StatusForbidden, "delete songs and albums on the library itself")
+			return
+		}
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete:
 			s.proxy.ServeHTTP(w, r)
@@ -356,4 +364,19 @@ func fail(w http.ResponseWriter, code int, message string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
+// libraryDelete says whether a request deletes songs or albums. It reads
+// the escaped path too, so %2F or dot segments can't hide it.
+func libraryDelete(u *url.URL) bool {
+	for _, raw := range []string{u.Path, u.EscapedPath()} {
+		clean := path.Clean("/" + raw)
+		if unescaped, err := url.PathUnescape(clean); err == nil {
+			clean = path.Clean(unescaped)
+		}
+		if strings.HasPrefix(clean, "/library/api/tracks/") || strings.HasPrefix(clean, "/library/api/albums/") {
+			return true
+		}
+	}
+	return false
 }

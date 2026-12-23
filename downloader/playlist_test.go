@@ -391,3 +391,31 @@ func TestLongPlaylistNamesStayValid(t *testing.T) {
 		t.Fatalf("%q is not a valid playlist name", base)
 	}
 }
+
+func TestBlockedJobRetriesOverTheVPN(t *testing.T) {
+	s := fixture(t)
+	os.WriteFile(filepath.Join(s.Dir, "admit-until"), []byte("-1"), 0644)
+	blocked := true
+	s.Execute = func(_ context.Context, _ Input, stage, proxy string) error {
+		if blocked {
+			return BlockedError("The site asked for a sign in or a safety check")
+		}
+		if proxy == "" {
+			t.Error("the retry left the VPN")
+		}
+		return os.WriteFile(filepath.Join(stage, "clip.m4a"), []byte("song"), 0600)
+	}
+	job, _ := s.Submit(Input{URL: "https://youtu.be/12345678901"})
+	s.step(context.Background())
+	if got := s.Status().Jobs[0]; got.State != "blocked" {
+		t.Fatalf("%+v", got)
+	}
+	blocked = false
+	if result, err := s.Act(Action{ID: job.ID, Kind: "retry"}); err != nil || result.Error != "" {
+		t.Fatal(result, err)
+	}
+	s.step(context.Background())
+	if got := s.Status().Jobs[0]; got.State != "succeeded" || got.WithoutVPN {
+		t.Fatalf("%+v", got)
+	}
+}

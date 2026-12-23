@@ -43,6 +43,10 @@ type Job struct {
 	CreatedAt      time.Time `json:"createdAt"`
 	FinishedAt     time.Time `json:"finishedAt,omitzero"`
 	*Metadata
+	// Songs are the songs of a playlist, in its order. Playlist is the
+	// .m3u8 file the job wrote, which a retry replaces.
+	Songs      []Song    `json:"songs,omitempty"`
+	Playlist   string    `json:"playlist,omitempty"`
 	Progress   *Progress `json:"progress,omitempty"`
 	Committing bool      `json:"committing,omitempty"`
 }
@@ -73,7 +77,9 @@ type disk struct {
 type Service struct {
 	Dir, Library string
 	Execute      func(context.Context, Input, string, string) error
-	VPN          func() (string, error)
+	// List reads the songs of a playlist.
+	List func(ctx context.Context, link, proxy string) (Listing, error)
+	VPN  func() (string, error)
 	// Account is the path of the YouTube account cookies, or empty.
 	Account func() string
 	// AccountDir is the tmpfs for the per-run copies, or empty.
@@ -94,7 +100,7 @@ type Service struct {
 }
 
 func New(dir, library string) (*Service, error) {
-	s := &Service{Dir: dir, Library: library, Execute: download, VPN: vpnProxy, Account: accountPath, AccountDir: accountDir(), wake: make(chan struct{}, 1)}
+	s := &Service{Dir: dir, Library: library, Execute: download, List: listPlaylist, VPN: vpnProxy, Account: accountPath, AccountDir: accountDir(), wake: make(chan struct{}, 1)}
 	clearAccountCopies(s.AccountDir)
 	s.MountOK = func() bool {
 		out, err := exec.Command("findmnt", "--mountpoint", library, "--noheadings", "--output", "FSTYPE").Output()
@@ -236,11 +242,12 @@ func (s *Service) accountState() string {
 	return AccountSignedIn
 }
 
-// jobAccount is the account a job runs with: only YouTube jobs, and not
+// jobAccount is the account a job runs with: only YouTube jobs (videos,
+// playlists and albums), and not
 // after the account failed for this job or was refused.
 func (s *Service) jobAccount(j Job) account {
 	canonical, err := Canonical(j.URL)
-	if err != nil || j.WithoutAccount || !strings.HasPrefix(canonical, youtubeWatch) {
+	if err != nil || j.WithoutAccount || !strings.HasPrefix(canonical, "https://www.youtube.com/") {
 		return account{}
 	}
 	path := s.account()
@@ -438,9 +445,13 @@ func (s *Service) step(ctx context.Context) bool {
 		s.mu.Unlock()
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	limit := 30 * time.Minute
+	if IsPlaylist(j.URL) {
+		limit = playlistTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	run := &runningJob{id: j.ID, cancel: cancel, album: IsAlbum(j.URL)}
+	run := &runningJob{id: j.ID, cancel: cancel, album: IsAlbum(j.URL), playlist: IsPlaylist(j.URL)}
 	s.running = run
 	s.mu.Unlock()
 	ctx = context.WithValue(ctx, reportKey{}, progressReporter(func(update TrackUpdate) { s.report(run, update) }))
@@ -460,13 +471,29 @@ func (s *Service) step(ctx context.Context) bool {
 	if run.metadata != nil {
 		j.Metadata = run.metadata
 	}
+	// A playlist saved its songs while it ran.
+	j.Songs = s.state.Jobs[index].Songs
+	if errors.Is(err, errHeld) {
+		j.State, j.Error = "queued", ""
+		s.state.Jobs[index] = j
+		if s.save() != nil {
+			s.state.Paused = true
+			return false
+		}
+		return false
+	}
 
 	j.State = "succeeded"
 	j.File = file
 	j.FinishedAt = time.Now()
+	if run.playlist && err == nil {
+		j.Playlist = file
+	}
 	if errors.Is(err, errAccount) {
 		j.State, j.File, j.FinishedAt, j.WithoutAccount = "queued", "", time.Time{}, true
-		j.Metadata = nil
+		if !run.playlist {
+			j.Metadata = nil
+		}
 		s.state.Jobs[index] = j
 		if s.save() != nil {
 			s.state.Paused = true
@@ -513,6 +540,9 @@ func (s *Service) process(ctx context.Context, j Job, proxy string, run *running
 		return "", err
 	}
 	defer os.RemoveAll(stage)
+	if IsPlaylist(canonical) {
+		return s.processPlaylist(ctx, j, proxy, run)
+	}
 	if err := s.Execute(ctx, j.Input, stage, proxy); err != nil {
 		return "", err
 	}

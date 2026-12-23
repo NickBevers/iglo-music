@@ -49,6 +49,7 @@ type runningJob struct {
 	committing bool
 	committed  bool
 	album      bool
+	playlist   bool
 	metadata   *Metadata
 	progress   Progress
 	lastEvent  time.Time
@@ -58,7 +59,11 @@ type runningJob struct {
 const progressInterval = 5 * time.Second
 
 func (s *Service) report(run *runningJob, update TrackUpdate) {
-	if update.Index < 1 || update.Index > maxTracks {
+	limit := maxTracks
+	if run.playlist {
+		limit = maxPlaylistSongs
+	}
+	if update.Index < 1 || update.Index > limit {
 		return
 	}
 	s.mu.Lock()
@@ -67,7 +72,7 @@ func (s *Service) report(run *runningJob, update TrackUpdate) {
 		return
 	}
 	n := update.Index - 1
-	count := max(run.progress.TrackCount, update.Index, min(maxTracks, update.Count))
+	count := max(run.progress.TrackCount, update.Index, min(limit, update.Count))
 	trackStarted := update.Index != run.progress.TrackIndex
 	changed := count != run.progress.TrackCount || trackStarted
 	if count > run.progress.TrackCount {
@@ -92,7 +97,7 @@ func (s *Service) report(run *runningJob, update TrackUpdate) {
 		meta := run.metadata
 		artist := metadataText(update.Artist)
 		track := cleanTrackTitle(metadataText(firstText(update.Track, update.Title)), artist)
-		if n == 0 {
+		if n == 0 && !run.playlist {
 			meta.Artist = artist
 			if run.album {
 				meta.Artist = metadataText(firstText(update.AlbumArtist, artist))

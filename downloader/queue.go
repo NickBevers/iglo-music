@@ -37,6 +37,8 @@ func (b Batch) Canonical() (Batch, []BatchResult) {
 		canonical, err := Canonical(link)
 		if err != nil {
 			results[i].Error = err.Error()
+		} else if b.Video && IsPlaylist(canonical) {
+			results[i].Error = "A YouTube playlist downloads as audio only"
 		} else {
 			clean.Links = append(clean.Links, canonical)
 		}
@@ -210,8 +212,8 @@ func (s *Service) Act(action Action) (ActionResult, error) {
 		jobs = slices.Delete(jobs, index, index+1)
 	case "retry":
 		job := jobs[index]
-		if job.State != "failed" && job.State != "canceled" {
-			return conflict("Only failed or canceled jobs can be retried")
+		if job.State != "failed" && job.State != "canceled" && !(job.State == "succeeded" && failedSongs(job)) {
+			return conflict("Only failed or canceled jobs, or playlists that skipped a song, can be retried")
 		}
 		if duplicate(jobs, job.Input, job.ID) {
 			return conflict(duplicateLink)
@@ -240,6 +242,11 @@ func (s *Service) Act(action Action) (ActionResult, error) {
 			return conflict("Undo is no longer available")
 		}
 		job := entry.job
+		// A playlist saved songs after the cancel. Keep them, or they
+		// download again.
+		if index >= 0 && len(jobs[index].Songs) > 0 {
+			job.Songs, job.Playlist = jobs[index].Songs, jobs[index].Playlist
+		}
 		if duplicate(jobs, job.Input, job.ID) && job.State != "failed" && job.State != "canceled" {
 			return conflict(duplicateLink)
 		}
@@ -279,5 +286,5 @@ func (s *Service) Act(action Action) (ActionResult, error) {
 }
 
 func requeue(job Job, now time.Time) Job {
-	return Job{ID: job.ID, Input: job.Input, State: "queued", CreatedAt: now, Metadata: job.Metadata}
+	return Job{ID: job.ID, Input: job.Input, State: "queued", CreatedAt: now, Metadata: job.Metadata, Songs: job.Songs, Playlist: job.Playlist}
 }

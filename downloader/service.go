@@ -43,8 +43,10 @@ type Job struct {
 	CreatedAt      time.Time `json:"createdAt"`
 	FinishedAt     time.Time `json:"finishedAt,omitzero"`
 	*Metadata
-	// Songs are the songs of a playlist, in its order.
+	// Songs are the songs of a playlist, in its order. Playlist is the
+	// .m3u8 file the job wrote, which a retry replaces.
 	Songs      []Song    `json:"songs,omitempty"`
+	Playlist   string    `json:"playlist,omitempty"`
 	Progress   *Progress `json:"progress,omitempty"`
 	Committing bool      `json:"committing,omitempty"`
 }
@@ -484,6 +486,9 @@ func (s *Service) step(ctx context.Context) bool {
 	j.State = "succeeded"
 	j.File = file
 	j.FinishedAt = time.Now()
+	if run.playlist && err == nil {
+		j.Playlist = file
+	}
 	if errors.Is(err, errAccount) {
 		j.State, j.File, j.FinishedAt, j.WithoutAccount = "queued", "", time.Time{}, true
 		if !run.playlist {

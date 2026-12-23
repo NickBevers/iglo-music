@@ -27,6 +27,9 @@ const (
 	playlistTimeout = 12 * time.Hour
 	// playlistFolder is where the library service reads the playlists.
 	playlistFolder = "playlists"
+	// maxUnknownFailures stops a playlist after that many unexplained
+	// failures in a row.
+	maxUnknownFailures = 3
 )
 
 // Song is one song of a playlist job. File is where it went in the
@@ -154,7 +157,10 @@ func (s *Service) processPlaylist(ctx context.Context, j Job, proxy string, run 
 		title = j.Metadata.Title
 	}
 	if len(songs) == 0 {
-		listing, err := s.List(ctx, j.URL, proxy)
+		listing, err := s.List(withAccount(ctx, s.jobAccount(j)), j.URL, proxy)
+		if errors.Is(err, errAccount) {
+			listing, err = s.List(withAccount(ctx, account{}), j.URL, proxy)
+		}
 		if err != nil {
 			return "", err
 		}
@@ -170,7 +176,11 @@ func (s *Service) processPlaylist(ctx context.Context, j Job, proxy string, run 
 	run.metadata = &Metadata{Title: title, Album: title, Tracks: make([]string, len(songs))}
 	s.mu.Unlock()
 	stage := filepath.Join(s.Dir, "staging", j.ID)
+	unknown := 0
 	for i := range songs {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		if songs[i].File != "" {
 			s.report(run, TrackUpdate{Index: i + 1, Count: len(songs), Done: true})
 			continue
@@ -186,10 +196,21 @@ func (s *Service) processPlaylist(ctx context.Context, j Job, proxy string, run 
 			switch {
 			case err == nil:
 				songs[i].File = file
+				unknown = 0
 			case ctx.Err() != nil:
 				return "", ctx.Err()
 			case songFailure(err):
 				songs[i].Failed = true
+				// Errors yt-dlp gives no reason for, many in a row, are more
+				// likely the network than the songs. Stop and let a retry
+				// try them again.
+				if err.Error() == "The download failed" {
+					unknown++
+				}
+				if unknown >= maxUnknownFailures {
+					s.recordSongs(j.ID, songs, title)
+					return "", errors.New("Several songs in a row failed. Retry goes on with them")
+				}
 			default:
 				return "", err
 			}
@@ -211,7 +232,16 @@ func (s *Service) processPlaylist(ctx context.Context, j Job, proxy string, run 
 	if !s.MountOK() {
 		return "", errors.New("output share is unavailable; the playlist file was not written")
 	}
-	return writePlaylist(s.Library, safeName(title, safeName(strings.TrimPrefix(j.URL, youtubePlaylist), "YouTube playlist")), files)
+	// The write goes through commit, so a cancel can't land during or after
+	// it and leave a file that a retry writes again.
+	name := safeName(title, safeName(strings.TrimPrefix(j.URL, youtubePlaylist), "YouTube playlist"))
+	var written string
+	err := s.commit(ctx, run, func() error {
+		var err error
+		written, err = writePlaylist(s.Library, name, files, j.Playlist)
+		return err
+	})
+	return written, err
 }
 
 // playlistSong downloads and publishes one song, like a single link.
@@ -235,7 +265,19 @@ func (s *Service) playlistSong(ctx context.Context, j Job, run *runningJob, stag
 		s.report(run, update)
 	}))
 	song := Input{URL: youtubeWatch + id, Video: j.Video}
-	if err := s.Execute(ctx, song, stage, proxy); err != nil {
+	// The account is looked up per song, so one that YouTube refused is
+	// left out of the songs after it.
+	err := s.Execute(withAccount(ctx, s.jobAccount(j)), song, stage, proxy)
+	if errors.Is(err, errAccount) {
+		// Like a single, try this song once without the account. The songs
+		// after it keep the account.
+		if err = os.RemoveAll(stage); err == nil {
+			if err = os.MkdirAll(stage, 0700); err == nil {
+				err = s.Execute(withAccount(ctx, account{}), song, stage, proxy)
+			}
+		}
+	}
+	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return "", errors.New("The download timed out")
 		}
@@ -347,8 +389,10 @@ func (s *Service) knownSong(id, except string, video bool) string {
 
 // writePlaylist writes name.m3u8 in the playlists folder, with lines
 // relative to that folder like the library service writes them. It never
-// replaces a file: a taken name gets a suffix such as " (2)".
-func writePlaylist(library, name string, files []string) (string, error) {
+// replaces a file of someone else: a taken name gets a suffix such as
+// " (2)". previous is the file this job wrote before, which a retry
+// replaces.
+func writePlaylist(library, name string, files []string, previous string) (string, error) {
 	var body strings.Builder
 	body.WriteString("#EXTM3U\n")
 	for _, file := range files {
@@ -365,7 +409,15 @@ func writePlaylist(library, name string, files []string) (string, error) {
 	if info, err := root.Lstat(playlistFolder); err != nil || !info.IsDir() {
 		return "", errors.New("the playlists folder is not a folder")
 	}
-	name = strings.TrimLeft(limitText(name, 90), ". ")
+	if previous != "" {
+		dir, base := path.Split(previous)
+		if info, err := root.Lstat(filepath.FromSlash(previous)); err == nil && info.Mode().IsRegular() &&
+			dir == playlistFolder+"/" && strings.HasSuffix(base, ".m3u8") && !strings.HasPrefix(base, ".") {
+			return previous, replaceFile(root, filepath.FromSlash(previous), body.String())
+		}
+	}
+	// The library service shows only names that playlist.ValidName takes.
+	name = strings.Trim(limitText(name, 90), ". ")
 	if name == "" {
 		name = "YouTube playlist"
 	}
@@ -393,4 +445,29 @@ func writePlaylist(library, name string, files []string) (string, error) {
 		return filepath.ToSlash(rel), nil
 	}
 	return "", errors.New("too many playlists of this name")
+}
+
+// replaceFile writes a hidden file next to rel and renames it over rel.
+func replaceFile(root *os.Root, rel, body string) error {
+	temp := filepath.Join(filepath.Dir(rel), "."+filepath.Base(rel)+".tmp")
+	f, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o664)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(body)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = root.Rename(temp, rel)
+	}
+	if err != nil {
+		root.Remove(temp)
+	}
+	return err
+}
+
+// failedSongs says whether a playlist job skipped a song.
+func failedSongs(j Job) bool {
+	return slices.ContainsFunc(j.Songs, func(song Song) bool { return song.Failed })
 }

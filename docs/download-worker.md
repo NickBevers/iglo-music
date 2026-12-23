@@ -33,15 +33,20 @@ cores and 1024 MiB of memory. systemd limits the service to 768 MiB.
 A playlist link downloads each song as a single, into the folder of its own
 artist. The worker then writes the playlist as `playlists/Name.m3u8` in the
 same order, so it shows under Playlists in Iglo Music. A taken name gets a
-suffix such as ` (2)`. The worker never changes a playlist file.
+suffix such as ` (2)`. The worker changes no playlist file but the one its
+own job wrote.
 
 The worker lists the playlist once, up to 200 songs, and saves the list with
 the job. Mixes (`RD…`) are refused because they never end. Each song has the
 limits of a single link, and the whole playlist has 12 hours. A playlist
 downloads as audio only.
 
-A song that fails on its own, like a removed video, is skipped and marked
-failed. A block, a VPN failure or a lost share stops the whole playlist. A
+A song that fails on its own, like a removed or age-restricted video, is
+skipped and marked failed. **Retry** on the finished playlist tries the
+skipped songs again and rewrites its own playlist file. Three songs in a
+row that fail without a reason stop the playlist, because that is more
+likely the network. A block, a VPN failure or a lost share stops the whole
+playlist too. A
 pause or a host hold waits until the current song is published. In every
 case the songs on the share stay, and a retry or the next run goes on with
 the next song. A song that the queue already downloaded in the same mode,
@@ -49,7 +54,8 @@ as a single or in another playlist, is used again when its file is still
 on the share.
 
 With a YouTube account, the worker uses it for the listing and for every
-song, as for single videos.
+song, as for single videos. A song that fails with the account is tried
+once without it; the songs after it keep the account.
 
 ## Queue and states
 

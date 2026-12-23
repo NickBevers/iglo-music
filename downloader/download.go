@@ -121,6 +121,11 @@ func downloadError(output string, viaVPN bool) error {
 			case tunnel, strings.Contains(line, "http error 503"),
 				strings.Contains(line, "connection refused"), strings.Contains(line, "connection reset by peer"):
 				return proxyUnavailable
+			case strings.Contains(line, "confirm your age"):
+				// An age gate is about the video, not the VPN address
+				// (extractor/youtube/_video.py of yt-dlp 2026.12.12,
+				// checked 2026-12-23).
+				return errors.New("The video is age-restricted")
 			case strings.Contains(line, "sign in to confirm"), strings.Contains(line, "requiring a captcha challenge"):
 				return BlockedError("The site asked for a sign in or a safety check")
 			case strings.Contains(line, "http error 403"):

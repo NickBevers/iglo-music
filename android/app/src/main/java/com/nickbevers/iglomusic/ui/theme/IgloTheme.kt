@@ -1,6 +1,7 @@
 package com.nickbevers.iglomusic.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -176,11 +177,11 @@ private val lightScheme = lightColorScheme(
 @Composable
 fun IgloTheme(dark: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalIgloColors provides if (dark) darkIgloColors else lightIgloColors) {
-        MaterialTheme(
-            colorScheme = if (dark) darkScheme else lightScheme,
-            typography = igloTypography,
-            shapes = igloShapes,
-            content = content,
-        )
+        val scheme = if (dark) darkScheme else lightScheme
+        MaterialTheme(colorScheme = scheme, typography = igloTypography, shapes = igloShapes) {
+            // Text and icons without a colour of their own take LocalContentColor. Only a
+            // Surface sets it, and elsewhere it is black, which is unreadable in dark mode.
+            CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
+        }
     }
 }
